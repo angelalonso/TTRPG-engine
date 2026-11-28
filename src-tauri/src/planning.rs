@@ -252,7 +252,9 @@ pub fn commitment_preview(game: &GameState, event_id: &str) -> Result<Commitment
     )?
     .max(0.0);
     crate::adjust_characteristic(&mut staged, "budget", conditional_payout);
-    if !obligations.is_empty() || event.payout_freq_type.eq_ignore_ascii_case("recurring") {
+    if (!obligations.is_empty() && !crate::is_one_time_job(event))
+        || event.payout_freq_type.eq_ignore_ascii_case("recurring")
+    {
         staged.player.active_events.push(active);
     }
     let context = crate::TriggerContext {
