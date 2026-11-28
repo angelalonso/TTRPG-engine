@@ -1,6 +1,6 @@
 # Save format and compatibility
 
-Dataset revision 104 is the current `gtr2career` dataset revision. It preserves
+Dataset revision 109 is the current `gtr2career` dataset revision. It preserves
 serialized campaign state while updating targeted event and championship HTML
 reward presentation. Revision 41 renamed the stable trailer
 definitions to `enclosed_trailer` and `motorhome`; revision 42 assigns
@@ -55,6 +55,11 @@ Revision 104 raises national sponsor retainers to at least £1,700 per month so
 the first professional sponsorship can cover £950 living costs and the £750
 Level 1 manager fee. The migration is state-preserving because it changes
 future sponsorship offers without changing serialized campaign state.
+Revision 109 makes one-time work jobs complete immediately instead of becoming
+quit-able active jobs, and raises their upfront stamina cost to 30 so a full
+100-stamina day supports at most three such jobs. Existing stale active entries
+for one-time work jobs are discarded when loading; no earned payout or other
+campaign state is changed.
 Revision 74 raises the 9-to-9 job wage, extends the personal and bank loan
 repayment schedules, and strengthens sponsor signing and race payments across
 the configured sponsor levels. Sponsor activity payouts are now paid as
@@ -167,6 +172,10 @@ dataset supplies the baseline catalog and future content; saved snapshots
 override matching definitions used by existing campaign state. Owned objects
 retain their captured purchase price, stable `definition_id` and `instance_id`,
 and mutable service, expiry, loan, and acquisition-day state.
+Championship trophies use stable generated definition IDs rather than catalog
+row IDs. Save writing snapshots their generated definition, and loading can
+reconstruct a missing snapshot from the achievement template and trophy ID;
+this keeps older saves containing dynamically generated trophies loadable.
 
 `engine_version` is diagnostic metadata. Migrations are selected by
 `save_version` and `schema_version`, not by the engine version.

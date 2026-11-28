@@ -1560,6 +1560,23 @@ fn event_has_obligation(game: &GameState, event_id: &str) -> bool {
         .any(|obligation| obligation.event_id == event_id)
 }
 
+fn is_one_time_job(event: &EventData) -> bool {
+    event.event_type.eq_ignore_ascii_case("work")
+        && event.payout_freq_type.eq_ignore_ascii_case("once")
+}
+
+fn remove_one_time_job_active_events(game: &mut GameState) -> bool {
+    let before = game.player.active_events.len();
+    game.player.active_events.retain(|active| {
+        game.catalog
+            .events
+            .iter()
+            .find(|event| event.id == active.event_id)
+            .is_none_or(|event| !is_one_time_job(event))
+    });
+    before != game.player.active_events.len()
+}
+
 fn job_start_blocked(game: &GameState, event: &EventData) -> bool {
     let Some(candidate_obligations) = obligations_for_event(game, &event.id) else {
         return false;
@@ -5160,6 +5177,15 @@ fn capture_frozen_definitions(game: &mut GameState) {
             .find(|object| object.id == owned.definition_id)
         {
             game.frozen_definitions.objects.push(definition.clone());
+        } else if let Some(definition) = dynamic_trophy_definition(
+            &game.catalog,
+            &owned.definition_id,
+            Some(&owned.name),
+            Some(&owned.trophy_championship),
+            Some(owned.trophy_position),
+            Some(owned.trophy_level),
+        ) {
+            game.frozen_definitions.objects.push(definition);
         }
     }
 
@@ -5243,6 +5269,54 @@ fn capture_frozen_definitions(game: &mut GameState) {
             game.frozen_definitions.events.push(event.clone());
         }
     }
+}
+
+fn dynamic_trophy_definition(
+    catalog: &GameCatalog,
+    definition_id: &str,
+    name: Option<&str>,
+    championship: Option<&str>,
+    position: Option<u32>,
+    level: Option<u32>,
+) -> Option<ObjectData> {
+    let suffix = definition_id.strip_prefix("trophy_")?;
+    let (quest_id, level_text) = suffix.rsplit_once("_level_")?;
+    let (quest_id, position_text) = quest_id.rsplit_once('_')?;
+    let position = position
+        .filter(|value| *value > 0)
+        .or_else(|| position_text.parse().ok())?;
+    let level = level
+        .filter(|value| *value > 0)
+        .or_else(|| level_text.parse().ok())?;
+    let base = catalog
+        .objects
+        .iter()
+        .find(|object| object.object_type == "achievements")?
+        .clone();
+    let quest_name = catalog
+        .quests
+        .iter()
+        .find(|quest| quest.id == quest_id)
+        .map(|quest| quest.name.as_str());
+    let championship = championship
+        .filter(|value| !value.trim().is_empty())
+        .or(quest_name)
+        .unwrap_or_default();
+    let mut definition = base;
+    definition.id = definition_id.to_string();
+    definition.name = name
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            format!(
+                "{} - {} place Trophy (Level {})",
+                championship, position, level
+            )
+        });
+    definition.trophy_championship = championship.to_string();
+    definition.trophy_position = position;
+    definition.trophy_level = level;
+    Some(definition)
 }
 
 fn compact_overlay_payload(
@@ -5400,6 +5474,10 @@ fn hydrate_overlay_payload(
             let mut hydrated = frozen_definition
                 .cloned()
                 .or_else(|| definition.and_then(|object| serde_json::to_value(object).ok()))
+                .or_else(|| {
+                    dynamic_trophy_definition(catalog, definition_id, None, None, None, None)
+                        .and_then(|object| serde_json::to_value(object).ok())
+                })
                 .ok_or_else(|| "Cannot hydrate object definition".to_string())?
                 .as_object()
                 .cloned()
@@ -5613,11 +5691,12 @@ fn decode_save_payload_for_dataset(
                     .map_err(|error| format!("Cannot hydrate save catalog: {error}"))?,
             );
     }
-    let state = serde_json::from_value(hydrated)
+    let mut state = serde_json::from_value(hydrated)
         .map_err(|error| format!("Cannot decode save state: {error}"))?;
+    let removed_one_time_jobs = remove_one_time_job_active_events(&mut state);
     Ok(DecodedSave {
         state,
-        needs_upgrade,
+        needs_upgrade: needs_upgrade || removed_one_time_jobs,
     })
 }
 
@@ -7601,7 +7680,7 @@ fn perform_event_in_place(
     adjust_characteristic(game, "budget", payout);
     if success
         && (action.payout_freq_type.eq_ignore_ascii_case("recurring")
-            || event_has_obligation(game, &action.id))
+            || (event_has_obligation(game, &action.id) && !is_one_time_job(&action)))
         && !action.event_type.eq_ignore_ascii_case("sponsor")
     {
         let start_day = game.current_day;
@@ -11940,14 +12019,15 @@ mod tests {
     use super::{
         advance_day, advance_one_day, apply_bound_effects, apply_event_effects,
         apply_numeric_modifier_target, build_owned_object, buy_object_for_sim,
-        compact_overlay_payload, configured_position_reward, consume_manager_sponsor_offer,
-        dataset_car_id, dynamic_cost_amount, event_allows_any_vehicle, event_reward,
-        hydrate_overlay_payload, legal_event_ids, mark_event_services_needed,
-        mark_object_service_needed, new_game_seeded, normalized, object_requirement_error,
-        perform_event_for_sim_with_policy, process_obligations, queue_progression_alert,
-        refresh_manager_sponsor_offers, resolve_encounter_for_sim_with_policy, rounded_cost,
-        sell_object_for_sim, validate_event_entry, validate_player_started_event,
-        validate_requirement_binding, ActiveEvent, QuestMembership,
+        capture_frozen_definitions, compact_overlay_payload, configured_position_reward,
+        consume_manager_sponsor_offer, dataset_car_id, dynamic_cost_amount,
+        event_allows_any_vehicle, event_reward, hydrate_overlay_payload, legal_event_ids,
+        mark_event_services_needed, mark_object_service_needed, new_game_seeded, normalized,
+        object_requirement_error, perform_event_for_sim_with_policy, process_obligations,
+        queue_progression_alert, refresh_manager_sponsor_offers,
+        resolve_encounter_for_sim_with_policy, rounded_cost, sell_object_for_sim,
+        validate_event_entry, validate_player_started_event, validate_requirement_binding,
+        ActiveEvent, QuestMembership,
     };
     use crate::engine::loader::{
         ConditionData, ConditionGroupData, EffectBindingData, EffectData, NumericModifierData,
@@ -12176,6 +12256,112 @@ mod tests {
             restored.player.inventory[0].purchase_price,
             definition.price
         );
+    }
+
+    #[test]
+    fn layered_save_repairs_dynamic_trophy_definition() {
+        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+        let mut game = new_game_seeded(dataset_path, 3);
+        let mut trophy = game
+            .catalog
+            .objects
+            .iter()
+            .find(|object| object.object_type == "achievements")
+            .cloned()
+            .expect("dataset should contain an achievement object");
+        trophy.id = "trophy_amateur_championship_1_level_1".into();
+        trophy.name = "Amateur Championship - 1 place Trophy (Level 1)".into();
+        trophy.trophy_championship = "Amateur Championship".into();
+        trophy.trophy_position = 1;
+        trophy.trophy_level = 1;
+        let owned_trophy = build_owned_object(&trophy, &mut game, false, 0);
+        game.player.inventory.push(owned_trophy);
+        capture_frozen_definitions(&mut game);
+        assert!(game
+            .frozen_definitions
+            .objects
+            .iter()
+            .any(|object| object.id == "trophy_amateur_championship_1_level_1"));
+
+        let mut payload = serde_json::to_value(&game).expect("game should serialize");
+        compact_overlay_payload(&mut payload, &game.catalog).expect("overlay should compact");
+        payload
+            .as_object_mut()
+            .expect("payload should be an object")
+            .remove("catalog");
+        payload["frozen_definitions"]["objects"] = serde_json::json!([]);
+
+        let mut current_catalog = game.catalog.clone();
+        current_catalog
+            .objects
+            .retain(|object| object.id != "trophy_amateur_championship_1_level_1");
+        hydrate_overlay_payload(&mut payload, &current_catalog).expect("trophy should hydrate");
+        payload
+            .as_object_mut()
+            .expect("payload should be an object")
+            .insert(
+                "catalog".into(),
+                serde_json::to_value(&current_catalog).expect("catalog should serialize"),
+            );
+        let restored: crate::GameState =
+            serde_json::from_value(payload).expect("hydrated save should decode");
+
+        let restored_trophy = &restored.player.inventory[0];
+        assert_eq!(
+            restored_trophy.definition_id,
+            "trophy_amateur_championship_1_level_1"
+        );
+        assert_eq!(restored_trophy.object_type, "achievements");
+        assert_eq!(restored_trophy.trophy_championship, "Amateur Championship");
+        assert_eq!(restored_trophy.trophy_position, 1);
+        assert_eq!(restored_trophy.trophy_level, 1);
+    }
+
+    #[test]
+    fn one_time_work_jobs_complete_without_active_quit_state_and_are_stamina_limited() {
+        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+        for event_id in [
+            "event_staffing_shift",
+            "temporary_job",
+            "small_repair_service",
+        ] {
+            let mut game = new_game_seeded(dataset_path, 4);
+            game.player.characteristics.insert("stamina".into(), 100.0);
+
+            for _ in 0..3 {
+                perform_event_for_sim_with_policy(&mut game, event_id, true)
+                    .expect("one-time work job should start");
+            }
+
+            assert_eq!(game.player.characteristics["stamina"], 10.0);
+            assert!(!game
+                .player
+                .active_events
+                .iter()
+                .any(|active| active.event_id == event_id));
+            assert!(
+                perform_event_for_sim_with_policy(&mut game, event_id, true).is_err(),
+                "a fourth one-time job should exceed the daily stamina budget"
+            );
+        }
+    }
+
+    #[test]
+    fn loading_removes_stale_one_time_work_job_active_entries() {
+        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+        let mut game = new_game_seeded(dataset_path, 5);
+        game.player.active_events.push(ActiveEvent {
+            event_id: "small_repair_service".into(),
+            start_day: game.current_day,
+            obligation_payments: 0,
+            obligation_faults: 0,
+            obligation_states: HashMap::new(),
+        });
+
+        let payload = serde_json::to_string(&game).expect("game should serialize");
+        let decoded = super::decode_save_payload(&payload).expect("save should load");
+        assert!(decoded.needs_upgrade);
+        assert!(decoded.state.player.active_events.is_empty());
     }
 
     #[test]
