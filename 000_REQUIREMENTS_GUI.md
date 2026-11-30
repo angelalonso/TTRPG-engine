@@ -202,6 +202,12 @@ The dashboard also provides an engagement-oriented action layer:
 These are presentation of existing dataset and campaign state. They do not
 add separate persisted goal fields.
 
+The dashboard order and responsive layout are intentional: Momentum is shown
+first at full width; Career Pulse and Career Goals share the next row at
+approximately half width each on wide screens; and those two action areas
+stack vertically on narrow screens. The player overview remains available
+below them at full width.
+
 ## 6. Inventory
 
 Inventory is divided into dataset-defined sub-tabs. If no sub-tabs are

@@ -144,7 +144,7 @@ textarea {
   font-display: swap;
 }
 
-/* GTR-inspired presentation: carbon texture, racing red rules, and angular controls. */
+/* GTR-inspired presentation with flat dark-grey surfaces and angular controls. */
 html,
 body,
 #root {
@@ -160,25 +160,14 @@ body {
 
 body::before,
 body::after {
-  position: fixed;
-  right: 1.5vw;
-  left: 1.5vw;
-  z-index: 2000;
-  height: 2px;
-  background: #e51d25;
-  box-shadow: 0 5px 0 rgb(229 29 37 / 45%);
-  content: '';
-  pointer-events: none;
+  display: none;
 }
-
-body::before { top: 2.2rem; }
-body::after { bottom: 1.1rem; }
 
 button,
 .button {
   border-radius: 0 !important;
   border-color: #737b82 !important;
-  background: linear-gradient(#272c31, #15181b) !important;
+  background: #272c31 !important;
   color: #f3f4f5 !important;
   font-family: 'Rajdhani', 'Arial Narrow', sans-serif !important;
   font-weight: 600;
@@ -190,7 +179,7 @@ button,
 button:hover,
 .button:hover {
   border-color: #f02a32 !important;
-  background: linear-gradient(#3a2023, #221417) !important;
+  background: #3a2023 !important;
   color: #ffffff !important;
 }
 
@@ -265,6 +254,47 @@ h2 { font-size: 1.35rem; }
 .app > nav button[style*='primary-accent'] {
   border-bottom-color: #e51d25 !important;
   background: rgb(229 29 37 / 13%) !important;
+}
+
+.dashboard-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+.dashboard-momentum,
+.dashboard-profile {
+  grid-column: 1 / -1;
+}
+
+.dashboard-momentum {
+  grid-row: 1;
+}
+
+.dashboard-career-pulse {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.dashboard-career-goals {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.dashboard-profile {
+  grid-row: 3;
+}
+
+@media (max-width: 760px) {
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .dashboard-momentum,
+  .dashboard-career-pulse,
+  .dashboard-career-goals,
+  .dashboard-profile {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }
 
 [style*='surface-background'] {
@@ -486,7 +516,7 @@ td {
 }
 
 [style*='primary-accent'] {
-  background: linear-gradient(#e5232b, #a80f16) !important;
+  background: #a80f16 !important;
   border-color: #ff5960 !important;
   color: #ffffff !important;
 }

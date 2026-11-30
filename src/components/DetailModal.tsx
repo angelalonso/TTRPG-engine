@@ -275,8 +275,7 @@ body {
   letter-spacing: .025em;
 }
 body::before {
-  position: absolute; top: .8rem; right: 0; left: 0; height: 2px;
-  background: var(--gtr-red); box-shadow: 0 5px 0 rgb(229 35 43 / 45%); content: '';
+  display: none;
 }
 h1, h2, h3, h4, dt, th, strong {
   color: var(--gtr-white); font-family: 'Rajdhani', 'Arial Narrow', sans-serif;
@@ -288,12 +287,12 @@ p, ul, ol, dl { max-width: 72ch; }
 a, a:visited { color: var(--gtr-yellow); }
 button, .button, a.button {
   display: inline-block; border: 1px solid #737b82; border-radius: 0;
-  background: linear-gradient(#272c31, #15181b); color: var(--gtr-white);
+  background: #272c31; color: var(--gtr-white);
   padding: .55rem 1rem; font: 600 1rem 'Rajdhani', 'Arial Narrow', sans-serif;
   letter-spacing: .055em; text-transform: uppercase; cursor: pointer; text-decoration: none;
 }
 button:hover, .button:hover, a.button:hover {
-  border-color: #ff5960; background: linear-gradient(#3a2023, #221417);
+  border-color: #ff5960; background: #3a2023;
 }
 button:disabled, .button:disabled { cursor: not-allowed; opacity: .55; }
 select, input, textarea {

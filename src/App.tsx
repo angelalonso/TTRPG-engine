@@ -1033,8 +1033,8 @@ export const App: React.FC = () => {
       .slice(0, 3);
 
     return (
-    <div style={styles.dashboardGrid}>
-      <section style={styles.careerPulse}>
+    <div className="dashboard-grid" style={styles.dashboardGrid}>
+      <section className="dashboard-career-pulse" style={styles.careerPulse}>
         <div style={styles.pulseHeader}>
           <div>
             <span style={styles.eyebrow}>Career pulse</span>
@@ -1088,7 +1088,7 @@ export const App: React.FC = () => {
           </div>
         </div>
       </section>
-      <section style={styles.momentumCard}>
+      <section className="dashboard-momentum" style={styles.momentumCard}>
         <div>
           <span style={styles.eyebrow}>Momentum</span>
           <h2 style={styles.momentumTitle}>
@@ -1110,7 +1110,7 @@ export const App: React.FC = () => {
         </div>
         <ResourceForecast state={gameState} compact />
       </section>
-      <section style={styles.dashboardCard}>
+      <section className="dashboard-career-goals" style={styles.dashboardCard}>
         <div style={styles.sectionHeader}>
           <div>
             <span style={styles.eyebrow}>Career goals</span>
@@ -1136,7 +1136,7 @@ export const App: React.FC = () => {
           <p style={styles.muted}>No dataset-defined goals are available yet.</p>
         )}
       </section>
-      <section style={styles.dashboardCard}>
+      <section className="dashboard-profile" style={styles.dashboardCard}>
         <div style={styles.portraitPanel}>
           <h2>{overviewName}</h2>
           {playerImage ? (
@@ -3878,7 +3878,7 @@ const styles: Record<string, React.CSSProperties> = {
   pillButton: { border: '1px solid var(--control-border)', borderRadius: '999px', background: 'var(--surface-background)', color: 'var(--secondary-text)', padding: '0.4rem 0.85rem', cursor: 'pointer' },
   main: { flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', paddingRight: '0.25rem' },
   dashboardGrid: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '1rem' },
-  careerPulse: { padding: '1.35rem', color: 'var(--white-text)', border: '1px solid var(--primary-accent-border)', borderRadius: '14px', background: 'linear-gradient(135deg, var(--primary-accent), color-mix(in srgb, var(--primary-accent) 58%, #101827))', boxShadow: '0 12px 30px var(--modal-overlay)' },
+  careerPulse: { padding: '1.35rem', color: 'var(--white-text)', border: '1px solid var(--primary-accent-border)', borderRadius: '14px', background: 'var(--primary-accent)', boxShadow: '0 12px 30px var(--modal-overlay)' },
   pulseHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' },
   eyebrow: { display: 'block', marginBottom: '0.35rem', color: 'color-mix(in srgb, var(--white-text) 72%, transparent)', fontSize: '0.75rem', fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase' },
   pulseTitle: { margin: 0, fontSize: 'clamp(1.25rem, 2vw, 1.8rem)' },
