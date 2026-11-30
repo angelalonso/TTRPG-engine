@@ -55,19 +55,8 @@ body {
 
 body::before,
 body::after {
-  position: fixed;
-  right: 1.5vw;
-  left: 1.5vw;
-  z-index: 10;
-  height: 2px;
-  background: var(--gtr-red);
-  box-shadow: 0 5px 0 rgb(229 35 43 / 45%);
-  content: '';
-  pointer-events: none;
+  display: none;
 }
-
-body::before { top: 2rem; }
-body::after { bottom: 1rem; }
 
 h1,
 h2,
@@ -142,7 +131,7 @@ main {
 }
 
 .card {
-  background: linear-gradient(135deg, var(--gtr-red), var(--gtr-red-dark)) !important;
+  background: var(--gtr-red-dark) !important;
   box-shadow: 0 16px 32px rgb(0 0 0 / 45%) !important;
 }
 
@@ -153,7 +142,7 @@ main {
 }
 
 .header {
-  background: linear-gradient(#272c31, #15181b) !important;
+  background: #272c31 !important;
   border-bottom: 2px solid var(--gtr-red) !important;
 }
 
@@ -234,7 +223,7 @@ select,
 textarea {
   border: 1px solid #737b82 !important;
   border-radius: 0 !important;
-  background: linear-gradient(#272c31, #15181b) !important;
+  background: #272c31 !important;
   color: var(--gtr-white) !important;
   font: 600 1rem 'Rajdhani', 'Arial Narrow', sans-serif !important;
   letter-spacing: 0.055em;
@@ -251,7 +240,7 @@ a.button {
 button:hover,
 a.button:hover {
   border-color: #ff5960 !important;
-  background: linear-gradient(#3a2023, #221417) !important;
+  background: #3a2023 !important;
 }
 
 img {

@@ -204,7 +204,7 @@ const styles: Record<string, React.CSSProperties> = {
   storyShade: {
     position: 'absolute',
     inset: 0,
-    background: 'linear-gradient(0deg, rgba(0,0,0,.82), rgba(0,0,0,.12))',
+    background: 'rgba(0, 0, 0, .62)',
     pointerEvents: 'none',
   },
   card: { width: 'min(1080px, 94vw)', padding: '2rem', background: 'rgba(15, 23, 42, .94)', border: '1px solid #64748b', borderRadius: 12 },
