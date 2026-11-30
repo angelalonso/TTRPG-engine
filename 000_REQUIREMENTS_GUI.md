@@ -37,7 +37,8 @@ The startup screen provides four choices:
 3. **Dataset Editor**
    - Opens the selected dataset's native car authoring screen.
 4. **Quit Game**
-   - Requests confirmation and closes the application.
+   - Requests confirmation with **Back to main**, **Exit**, and **Cancel**.
+   - **Back to main** returns to the Start Game screen without closing.
 
 Remembered dataset paths are stored by the application. Dataset content is
 read from the selected folder and is not copied into the program.
@@ -50,6 +51,8 @@ campaign:
 - player name;
 - dataset folder;
 - dataset validity state.
+- optional profile picture, defaulting to the bundled grey driver portrait when
+  no picture is selected.
 
 Creating a game loads the catalog and starts the intro plugin/content flow.
 Loading an existing save or opening an already joined championship does not
@@ -186,6 +189,19 @@ The program renders the same dashboard for other datasets. The dataset
 defines which characteristics, resource roles, labels, images, and forecast
 values exist.
 
+The dashboard also provides an engagement-oriented action layer:
+
+- **Career pulse** identifies the next scheduled opportunity, countdown,
+  readiness, entry cost, reward, and a direct route to act;
+- **Momentum** surfaces the latest result, reward change, and compact resource
+  forecast;
+- **Career goals** lists up to three dataset-defined quest/championship goals
+  that are currently joined or eligible, with a direct route to the relevant
+  content.
+
+These are presentation of existing dataset and campaign state. They do not
+add separate persisted goal fields.
+
 ## 6. Inventory
 
 Inventory is divided into dataset-defined sub-tabs. If no sub-tabs are
@@ -214,6 +230,11 @@ The inventory can also show dataset-specific concepts such as:
 - supplied or loaned vehicles/equipment;
 - companions or managers;
 - trophy results and achievement statistics.
+
+Championship trophies are informational achievement objects: they are not
+sellable and do not open a catalog HTML detail view when no trophy detail is
+configured. Other dataset-defined achievement objects retain their normal
+detail behavior.
 
 The program supplies the rendering and action flow. Object names, object
 types, service slots, descriptions, images, costs, and dataset-specific
@@ -313,6 +334,8 @@ Events may support:
 - pole position;
 - competitor/standings data;
 - pending-result review.
+- a transient approach choice such as safer/lower reward, balanced, or
+  riskier/higher reward when the dataset and resolution flow expose it;
 - race-result plugin entry first shows dataset-provided GTR2 instructions and
   requires Continue before result retrieval.
 - imported race results show the detected track.
@@ -541,6 +564,10 @@ and charisma rows. When position rewards are present, that block follows the
 entry row, starts on a new line, and includes the configured charisma value on
 the first-position reward.
 
+Championship detail HTML may expose runtime-populated, compact **Standings**,
+**Calendar**, and **Info** sections. These sections use the quest's configured
+scoring and dataset labels; they must not invent a separate scoring system.
+
 ## 14. GTR2 dependency screen/plugin
 
 The GTR2 dependency screen reads the selected dataset's `requirements.txt`.
@@ -578,6 +605,11 @@ The GUI must:
 - use dataset labels instead of hardcoded racing terminology where practical;
 - keep generic layout and interaction logic in the program;
 - keep racing-specific content in the dataset.
+
+Result flows should make successful, podium, milestone, and setback outcomes
+visibly distinct from ordinary ledger updates. Tutorial hints may be shown
+inline with dashboard momentum/resource guidance rather than as a separate
+permanent accounting panel.
 
 ## 16. Career progression and automatic-play diagnostics
 

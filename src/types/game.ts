@@ -173,6 +173,7 @@ export interface EventData {
 }
 
 export type ResolutionMethod = 'manual' | 'random' | 'encounter';
+export type EventApproach = 'conserve' | 'balanced' | 'push';
 
 export interface ActivityData {
   id: string;

@@ -31,6 +31,43 @@ pub(crate) fn default_true() -> bool {
     true
 }
 
+fn championship_rewards_html(value: &str) -> String {
+    let entries: Vec<(u32, String)> = value
+        .split(';')
+        .filter_map(|entry| {
+            let (position, amount) = entry.split_once(':')?;
+            let position = position.trim().parse::<u32>().ok()?;
+            if position == 0 || amount.trim().is_empty() {
+                return None;
+            }
+            Some((position, amount.trim().to_owned()))
+        })
+        .collect();
+    entries
+        .into_iter()
+        .map(|(position, amount)| {
+            format!(
+                "<li><span class=\"catalog-label\">{} PLACE</span><span class=\"catalog-value\">£{}</span></li>",
+                ordinal(position),
+                escape_dataset_html(&amount),
+            )
+        })
+        .collect()
+}
+
+fn ordinal(value: u32) -> String {
+    let suffix = match value % 100 {
+        11..=13 => "th",
+        _ => match value % 10 {
+            1 => "st",
+            2 => "nd",
+            3 => "rd",
+            _ => "th",
+        },
+    };
+    format!("{value}{suffix}")
+}
+
 fn default_object_level() -> u32 {
     1
 }
@@ -4572,6 +4609,16 @@ pub fn submit_event_for_sim_with_details(
     result: &str,
     player_position: Option<u32>,
 ) -> Result<EventResult, String> {
+    submit_event_for_sim_with_approach(game, entry_id, result, player_position, "balanced")
+}
+
+pub fn submit_event_for_sim_with_approach(
+    game: &mut GameState,
+    entry_id: &str,
+    result: &str,
+    player_position: Option<u32>,
+    approach: &str,
+) -> Result<EventResult, String> {
     resolve_event_result(
         game,
         entry_id.to_string(),
@@ -4580,6 +4627,7 @@ pub fn submit_event_for_sim_with_details(
         player_position,
         Vec::new(),
         None,
+        approach,
     )
 }
 #[tauri::command]
@@ -8961,6 +9009,7 @@ fn resolve_event_result(
     player_position: Option<u32>,
     competitors: Vec<ChampionshipCompetitor>,
     plugin_response: Option<RaceResultsPluginResponse>,
+    approach: &str,
 ) -> Result<EventResult, String> {
     let mut staged = game.clone();
     let resolved = resolve_event_result_in_place(
@@ -8971,6 +9020,7 @@ fn resolve_event_result(
         player_position,
         competitors,
         plugin_response,
+        approach,
     )?;
     *game = staged;
     Ok(resolved)
@@ -8984,9 +9034,15 @@ fn resolve_event_result_in_place(
     player_position: Option<u32>,
     competitors: Vec<ChampionshipCompetitor>,
     plugin_response: Option<RaceResultsPluginResponse>,
+    approach: &str,
 ) -> Result<EventResult, String> {
     let result = result.trim().to_string();
     let damage_type = damage_type.trim().to_string();
+    let approach = match normalized(approach).as_str() {
+        "conserve" | "safe" => "conserve",
+        "push" | "aggressive" => "push",
+        _ => "balanced",
+    };
     if result.is_empty() {
         return Err("Enter an event result before submitting".into());
     }
@@ -9088,7 +9144,14 @@ fn resolve_event_result_in_place(
                 outcome.event_id == event.id
                     && outcome.outcome_id.eq_ignore_ascii_case("failure")
                     && outcome.probability > 0.0
-                    && roll(game) < outcome.probability.clamp(0.0, 1.0)
+                    && roll(game)
+                        < (outcome.probability
+                            * match approach {
+                                "conserve" => 0.5,
+                                "push" => 1.5,
+                                _ => 1.0,
+                            })
+                        .clamp(0.0, 1.0)
             })
     } else {
         None
@@ -9111,7 +9174,14 @@ fn resolve_event_result_in_place(
                             tags.iter()
                                 .any(|actual| normalized(actual) == normalized(required))
                         })
-                    && roll(game) < candidate.probability.clamp(0.0, 1.0)
+                    && roll(game)
+                        < (candidate.probability
+                            * match approach {
+                                "conserve" => 0.5,
+                                "push" => 1.5,
+                                _ => 1.0,
+                            })
+                        .clamp(0.0, 1.0)
             })
     } else {
         None
@@ -9149,9 +9219,15 @@ fn resolve_event_result_in_place(
             .map(|outcome| outcome.reward_pool_delta)
             .unwrap_or(0.0)
     };
+    let reward_multiplier = match approach {
+        "conserve" => 0.85,
+        "push" => 1.15,
+        _ => 1.0,
+    };
     let reward = round_calculated_value(
         game,
-        apply_numeric_modifier_target(game, "event_reward", reward)?.max(0.0),
+        (apply_numeric_modifier_target(game, "event_reward", reward)?.max(0.0) * reward_multiplier)
+            .max(0.0),
     );
     let race_xp = if event.tags.split(';').any(|tag| normalized(tag) == "race") {
         let race_level = game
@@ -9463,7 +9539,7 @@ fn resolve_event_result_in_place(
                 reward,
                 charisma_reward,
                 format!(
-                    "{}{}{}",
+                    "{}{}{}{}",
                     if sponsor_payment > 0.0 {
                         format!("; sponsor payment {}", sponsor_payment)
                     } else {
@@ -9474,12 +9550,17 @@ fn resolve_event_result_in_place(
                     } else {
                         String::new()
                     },
-                    if pole_position { "; pole position" } else { "" }
+                    if pole_position { "; pole position" } else { "" },
+                    match approach {
+                        "push" => "; you pushed beyond the safe line",
+                        "conserve" => "; you brought it home cleanly",
+                        _ => "",
+                    }
                 )
             )
         } else {
             format!(
-                "The event ended without a reward: {}{}{}.",
+                "The event ended without a reward: {}{}{}{}.",
                 result,
                 if sponsor_payment > 0.0 {
                     format!(" Sponsor payment: {}", sponsor_payment)
@@ -9490,7 +9571,12 @@ fn resolve_event_result_in_place(
                     format!(" Sponsor adjustment: {}", sponsor_bonus)
                 } else {
                     String::new()
-                }
+                },
+                match approach {
+                    "push" => " You took the aggressive line.",
+                    "conserve" => " You limited the damage.",
+                    _ => "",
+                },
             )
         },
         sponsor_payment,
@@ -9508,6 +9594,7 @@ fn submit_event_result(
     player_position: Option<u32>,
     competitors: Vec<ChampionshipCompetitor>,
     plugin_response: Option<RaceResultsPluginResponse>,
+    approach: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<EventResult, String> {
     eprintln!(
@@ -9524,11 +9611,15 @@ fn submit_event_result(
         .find(|entry| entry.id == entry_id)
         .map(|entry| entry.event_id.clone())
         .unwrap_or_else(|| entry_id.clone());
+    let approach = approach.unwrap_or_else(|| "balanced".into());
     let action_key = format!(
-        "resolve_pending_event:{event_id}:{result}:{}",
-        player_position.map_or_else(|| "none".into(), |position| position.to_string())
+        "resolve_pending_event:{event_id}:{result}:{}:{approach}",
+        player_position.map_or_else(|| "none".into(), |position| position.to_string()),
     );
-    let replayable = plugin_response.is_none() && damage_type.is_empty() && competitors.is_empty();
+    let replayable = plugin_response.is_none()
+        && damage_type.is_empty()
+        && competitors.is_empty()
+        && approach.eq_ignore_ascii_case("balanced");
     let resolved = resolve_event_result(
         &mut game,
         entry_id,
@@ -9537,6 +9628,7 @@ fn submit_event_result(
         player_position,
         competitors,
         plugin_response,
+        &approach,
     )?;
     let after = game.clone();
     record_transition(&state, action_key, &before, &after, replayable, None);
@@ -11384,7 +11476,7 @@ fn event_html(template: &str, row: &DatasetCsvRow, description: &str) -> String 
     )
 }
 
-const DEFAULT_CHAMPIONSHIP_HTML_TEMPLATE: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{name}}</title><link rel="stylesheet" href="./gtr-theme.css"><link rel="stylesheet" href="./gtr-card.css"></head><body class="catalog-page"><div class="catalog-container"><main class="catalog-card gold"><div class="catalog-card-inner"><div class="catalog-image"><img src="../img/{{image}}" alt="{{name}}"></div><section class="catalog-details"><h2>ENTRY AND REWARDS</h2><ul><li><span class="catalog-label">ENTRY FEE</span><span class="catalog-value">£{{fee}}</span></li><li><span class="catalog-label">REWARDS</span><span class="catalog-value"><ul>{{championship_rewards}}</ul></span></li><li><span class="catalog-label">LEVEL</span><span class="catalog-value">{{level}}</span></li></ul></section></div></main><aside class="catalog-side gold"><div class="catalog-logo-row"><img class="catalog-logo" src="../img/{{organizer_image}}" alt="Organizer logo"></div><h1>{{name}}</h1><p>{{description}}</p></aside></div></body></html>"#;
+const DEFAULT_CHAMPIONSHIP_HTML_TEMPLATE: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{name}}</title><link rel="stylesheet" href="./gtr-theme.css"><link rel="stylesheet" href="./gtr-card.css"></head><body class="catalog-page"><div class="catalog-container"><main class="catalog-card gold"><div class="catalog-card-inner"><div class="catalog-image"><img src="../img/{{image}}" alt="{{name}}"></div><section class="catalog-details"><h2>ENTRY AND REWARDS</h2><ul><li><span class="catalog-label">ENTRY FEE</span><span class="catalog-value">£{{fee}}</span></li><li><span class="catalog-label">REWARDS</span><ul class="catalog-reward-list">{{championship_rewards}}</ul></li><li><span class="catalog-label">LEVEL</span><span class="catalog-value">{{level}}</span></li></ul></section></div></main><aside class="catalog-side gold"><div class="catalog-logo-row"><img class="catalog-logo" src="../img/{{organizer_image}}" alt="Organizer logo"></div><h1>{{name}}</h1><p>{{description}}</p></aside></div></body></html>"#;
 
 fn championship_html(template: &str, row: &DatasetCsvRow, description: &str) -> String {
     let name = escape_dataset_html(row_value(row, "name"));
@@ -11396,7 +11488,7 @@ fn championship_html(template: &str, row: &DatasetCsvRow, description: &str) -> 
     let fee = escape_dataset_html(row_value(row, "join_fee"));
     let level = escape_dataset_html(row_value(row, "level"));
     let description = escape_dataset_html(description);
-    let championship_rewards = rewards_html(row_value(row, "championship_rewards"));
+    let championship_rewards = championship_rewards_html(row_value(row, "championship_rewards"));
     let organizer_image = escape_dataset_html(
         row_value(row, "organizer_image_path")
             .trim_start_matches("./img/")

@@ -63,6 +63,6 @@ export const useGameEffects = ({
       `${gameState.dataset_path}:${datasetFullImagePath(configured)}`,
     )
       .then(setPlayerImage)
-      .catch(() => setPlayerImage(''));
+      .catch(() => setPlayerImage('/img/race_driver_grey.jpeg'));
   }, [gameState?.catalog, gameState?.dataset_path, gameState?.player.portrait_data_url, setPlayerImage]);
 };

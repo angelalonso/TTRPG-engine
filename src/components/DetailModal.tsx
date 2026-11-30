@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { getQuestEntryPlan } from '../services/tauriApi';
 import { loadCachedDatasetAsset, loadCachedDescription } from '../services/datasetAssetCache';
-import type { GameState, QuestEntryPlan } from '../types/game';
-import { getLabel } from '../types/game';
-import { fillQuestPlan } from '../utils/planning';
+import type { GameState } from '../types/game';
+import { formatCalendarDay } from '../utils/calendar';
 
 interface DetailModalProps {
   title: string;
@@ -32,22 +30,6 @@ export const DetailModal: React.FC<DetailModalProps> = ({
 }) => {
   const [html, setHtml] = useState('');
   const [error, setError] = useState('');
-  const [plan, setPlan] = useState<QuestEntryPlan | null>(null);
-  const [planError, setPlanError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    setPlan(null);
-    setPlanError('');
-    if (questId && html.includes('data-engine-slot="quest-plan"')) {
-      getQuestEntryPlan(questId).then((result) => {
-        if (!cancelled) setPlan(result);
-      }).catch((reason) => {
-        if (!cancelled) setPlanError(String(reason));
-      });
-    }
-    return () => { cancelled = true; };
-  }, [questId, gameState, html]);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,14 +67,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   let description = html;
   if (questId && gameState && html) {
     const document = new DOMParser().parseFromString(html, 'text/html');
-    if (plan?.quest_id === questId) fillQuestPlan(document, plan, gameState);
-    else {
-      for (const slot of document.querySelectorAll('[data-engine-slot="quest-plan"]')) {
-        slot.textContent = planError
-          ? `${getLabel(gameState.catalog, 'planning_error', 'Unable to calculate entry guidance')}: ${planError}`
-          : getLabel(gameState.catalog, 'planning_loading', 'Calculating current rules...');
-      }
-    }
+    fillChampionshipOverview(document, questId, gameState);
     description = `<!doctype html>\n${document.documentElement.outerHTML}`;
   }
   const styledHtml = description.includes('</head>')
@@ -137,6 +112,129 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   );
 };
 
+function fillChampionshipOverview(document: Document, questId: string, state: GameState): void {
+  const events = state.catalog.events.filter((event) => event.quest_id === questId);
+  const quest = state.catalog.quests.find((entry) => entry.id === questId);
+  const results = state.championship_results.filter((result) => events.some((event) => event.id === result.event_id));
+  const labels = state.catalog.labels.values;
+  const label = (key: string, fallback: string) => labels[key] || fallback;
+  const points = new Map<string, number>();
+  const addPoints = (name: string, position: number, event: (typeof events)[number]) => {
+    if (!name.trim() || position <= 0) return;
+    const configuredPlaces = event.position_rewards.split(';')
+      .map((entry) => Number(entry.split(':')[0]?.trim()))
+      .filter((value) => Number.isInteger(value) && value > 0);
+    const maxPlace = configuredPlaces.length > 0 ? Math.max(...configuredPlaces) : 1;
+    if (position > maxPlace) return;
+    const maximumPoints = quest && quest.success_points > 0 ? quest.success_points : events.length;
+    const awarded = Math.max(1, maximumPoints - position + 1);
+    points.set(name, (points.get(name) || 0) + awarded);
+  };
+  results.forEach((result) => {
+    const event = events.find((candidate) => candidate.id === result.event_id);
+    if (!event) return;
+    addPoints(state.player.name || 'You', result.player_position, event);
+    result.competitors.forEach((competitor) => addPoints(competitor.name, competitor.position, event));
+  });
+  const standings = Array.from(points.entries())
+    .map(([name, total]) => ({ name, total }))
+    .sort((left, right) => right.total - left.total || left.name.localeCompare(right.name));
+
+  const standingsSlot = document.querySelector<HTMLElement>('[data-engine-slot="quest-standings"]');
+  if (standingsSlot) {
+    standingsSlot.replaceChildren();
+    const heading = document.createElement('h2');
+    heading.textContent = label('standings_name', 'Standings');
+    standingsSlot.append(heading);
+    const wrapper = document.createElement('div');
+    wrapper.className = 'championship-standings-scroll';
+    const table = document.createElement('table');
+    table.className = 'championship-standings';
+    table.innerHTML = `<thead><tr><th>${label('position_name', 'Position')}</th><th>${label('competitor_name', 'Competitor')}</th><th>${label('points_name', 'Points')}</th></tr></thead>`;
+    const body = document.createElement('tbody');
+    standings.forEach((standing, index) => {
+      const row = document.createElement('tr');
+      row.innerHTML = `<td>${index + 1}</td><td></td><td>${standing.total}</td>`;
+      row.children[1].textContent = standing.name;
+      body.append(row);
+    });
+    if (!standings.length) {
+      const row = document.createElement('tr');
+      row.innerHTML = `<td colspan="3">${label('no_results_message', 'No results recorded yet.')}</td>`;
+      body.append(row);
+    }
+    table.append(body);
+    wrapper.append(table);
+    standingsSlot.append(wrapper);
+  }
+
+  const calendarSlot = document.querySelector<HTMLElement>('[data-engine-slot="quest-calendar"]');
+  if (calendarSlot) {
+    calendarSlot.replaceChildren();
+    const heading = document.createElement('h2');
+    heading.textContent = label('calendar_name', 'Calendar');
+    calendarSlot.append(heading);
+    const list = document.createElement('ol');
+    list.className = 'championship-calendar';
+    events.forEach((event) => {
+      const result = [...results].reverse().find((entry) => entry.event_id === event.id);
+      const history = [...state.event_history].reverse().find((entry) => entry.event_id === event.id);
+      const status = result
+        ? `${label('result_name', 'Result')}: ${result.player_position > 0 ? `${result.player_position} (${label('position_name', 'Position').toLowerCase()})` : label('not_classified_name', 'Not classified')}`
+        : history
+        ? `${label('result_name', 'Result')}: ${history.result || history.outcome}`
+        : event.day_of_year < state.current_day ? label('result_pending_name', 'Result pending') : label('upcoming_name', 'Upcoming');
+      const item = document.createElement('li');
+      item.textContent = `${event.name} — ${formatCalendarDay(event.day_of_year, state.days_per_year, state.catalog.labels.values)} — ${status}`;
+      list.append(item);
+    });
+    calendarSlot.append(list);
+  }
+
+  const infoSlot = document.querySelector<HTMLElement>('[data-engine-slot="quest-info"]');
+  if (infoSlot) {
+    infoSlot.replaceChildren();
+    const heading = document.createElement('h2');
+    heading.textContent = label('info_name', 'Info');
+    infoSlot.append(heading);
+    const wrapper = document.createElement('div');
+    wrapper.className = 'championship-info-scroll';
+    events.forEach((event) => {
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = event.name;
+      details.append(summary);
+      const table = document.createElement('table');
+      table.className = 'championship-info-table';
+      table.innerHTML = `<thead><tr><th>${label('position_name', 'Position')}</th><th>${label('points_name', 'Points')}</th><th>${label('money_name', 'Money')}</th></tr></thead>`;
+      const body = document.createElement('tbody');
+      const rewards = event.position_rewards.split(';')
+        .map((entry) => {
+          const [positionText, amountText] = entry.split(':').map((part) => part.trim());
+          return { position: Number(positionText), amount: Number(amountText) };
+        })
+        .filter((entry) => Number.isInteger(entry.position) && entry.position > 0 && Number.isFinite(entry.amount));
+      const sortedRewards = rewards.sort((left, right) => left.position - right.position);
+      const maxPlace = sortedRewards.length > 0 ? Math.max(...sortedRewards.map((entry) => entry.position)) : 0;
+      const maximumPoints = quest && quest.success_points > 0 ? quest.success_points : events.length;
+      sortedRewards.forEach((reward) => {
+        const row = document.createElement('tr');
+        row.innerHTML = `<td>${reward.position}</td><td>${Math.max(1, maximumPoints - reward.position + 1)}</td><td>${reward.amount.toLocaleString()}</td>`;
+        body.append(row);
+      });
+      if (maxPlace === 0) {
+        const row = document.createElement('tr');
+        row.innerHTML = `<td colspan="3">${label('no_position_rewards_message', 'No position rewards configured.')}</td>`;
+        body.append(row);
+      }
+      table.append(body);
+      details.append(table);
+      wrapper.append(details);
+    });
+    infoSlot.append(wrapper);
+  }
+}
+
 const embeddedStyles = () => {
   const themeVariableNames = [
     'app-background', 'surface-background', 'primary-text', 'secondary-text', 'surface-border',
@@ -172,11 +270,7 @@ const embeddedStyles = () => {
 * { box-sizing: border-box; }
 body {
   position: relative; min-height: 100vh; margin: 0; padding: 2rem 1rem;
-  background:
-    radial-gradient(ellipse at 50% 40%, rgb(45 48 51 / 35%), transparent 62%),
-    repeating-linear-gradient(135deg, rgb(255 255 255 / 3%) 0 2px, transparent 2px 8px),
-    repeating-linear-gradient(45deg, rgb(0 0 0 / 28%) 0 3px, transparent 3px 8px),
-    var(--gtr-black);
+  background: #303438;
   color: var(--gtr-white); font: 16px/1.45 'Rajdhani', 'Arial Narrow', sans-serif;
   letter-spacing: .025em;
 }
@@ -229,6 +323,19 @@ body.vehicle-page .info-panel h2 {
   margin-top: 0 !important;
   color: var(--gtr-white) !important;
 }
+.championship-live { margin-top: 1rem; }
+.championship-standings-scroll { max-height: 10rem; overflow-y: auto; border: 1px solid var(--gtr-line); }
+.championship-standings { width: 100%; border-collapse: collapse; }
+.championship-standings th, .championship-standings td { padding: .3rem .45rem; border-bottom: 1px solid var(--gtr-line); text-align: left; }
+.championship-standings th:last-child, .championship-standings td:last-child { text-align: right; }
+.championship-calendar { max-height: 13rem; overflow-y: auto; margin: 0; padding-left: 1.4rem; }
+.championship-calendar li { padding: .18rem 0; }
+.championship-info-scroll { max-height: 16rem; overflow-y: auto; }
+.championship-info-scroll details { margin: .35rem 0; border: 1px solid var(--gtr-line); }
+.championship-info-scroll summary { padding: .35rem .5rem; cursor: pointer; }
+.championship-info-table { width: 100%; border-collapse: collapse; }
+.championship-info-table th, .championship-info-table td { padding: .25rem .45rem; border-top: 1px solid var(--gtr-line); text-align: left; }
+.championship-info-table th:not(:first-child), .championship-info-table td:not(:first-child) { text-align: right; }
 </style>`;
 };
 
