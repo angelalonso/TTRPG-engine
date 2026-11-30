@@ -6,7 +6,7 @@ import { getResourceForecast } from '../services/tauriApi';
 const HINT_FORECAST_DAYS = 30;
 const LOW_RESOURCE_THRESHOLD = 5;
 
-export const ResourceForecast: React.FC<{ state: GameState }> = ({ state }) => {
+export const ResourceForecast: React.FC<{ state: GameState; compact?: boolean }> = ({ state, compact = false }) => {
   const [forecast, setForecast] = useState<Forecast | null>(null);
   const [error, setError] = useState('');
 
@@ -36,8 +36,8 @@ export const ResourceForecast: React.FC<{ state: GameState }> = ({ state }) => {
   };
 
   return (
-    <section style={{ padding: '1.25rem', border: '1px solid var(--surface-border)', borderRadius: 12, background: 'var(--surface-background)' }}>
-      <h2>Hints</h2>
+    <div style={compact ? styles.compact : styles.panel}>
+      {!compact && <h2>Hints</h2>}
       {error && <p role="alert" style={{ color: 'var(--danger-text)' }}>{text('forecast_error', 'Unable to calculate forecast')}: {error}</p>}
       {!forecast && !error && <p role="status">{text('planning_loading', 'Calculating current rules...')}</p>}
       {forecast && lowResources.length === 0 && <p>{text('hints_none', 'No hints for the next 30 days.')}</p>}
@@ -46,6 +46,20 @@ export const ResourceForecast: React.FC<{ state: GameState }> = ({ state }) => {
           {text('hints_low_resource', 'You will run low of')} {resourceName(resource.id)} {text('hints_low_resource_suffix', 'in the next 30 days; you should double-check that.')}
         </p>
       ))}
-    </section>
+    </div>
   );
+};
+
+const styles: Record<string, React.CSSProperties> = {
+  panel: {
+    padding: '1.25rem',
+    border: '1px solid var(--surface-border)',
+    borderRadius: 12,
+    background: 'var(--surface-background)',
+  },
+  compact: {
+    marginTop: '1rem',
+    paddingTop: '0.75rem',
+    borderTop: '1px solid var(--surface-border)',
+  },
 };

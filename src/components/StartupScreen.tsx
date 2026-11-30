@@ -19,8 +19,10 @@ import {
   rememberDatasetPath,
   selectDatasetFolder,
   startNewGame,
+  updatePlayerProfile,
 } from '../services/tauriApi';
 import type { GameState } from '../types/game';
+import ConfirmModal from './ConfirmModal';
 import { SaveSlotsModal } from './SaveSlotsModal';
 
 interface StartupScreenProps {
@@ -35,10 +37,12 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
   const [datasets, setDatasets] = useState<string[]>([]);
   const [selectedDataset, setSelectedDataset] = useState('');
   const [playerName, setPlayerName] = useState('');
+  const [playerPortrait, setPlayerPortrait] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [loadSlots, setLoadSlots] = useState<SaveSlot[]>([]);
   const [loadModalOpen, setLoadModalOpen] = useState(false);
+  const [quitConfirmOpen, setQuitConfirmOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -123,7 +127,10 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
     setLoading(true);
     setError('');
     try {
-      const state = await startNewGame(selectedDataset, name);
+      let state = await startNewGame(selectedDataset, name);
+      if (playerPortrait) {
+        state = await updatePlayerProfile(name, playerPortrait);
+      }
       rememberDatasetPath(selectedDataset);
       await onStarted(state, true);
     } catch (caught) {
@@ -154,7 +161,7 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
             <button style={styles.choice} onClick={() => { setMode('editor'); setError(''); }} disabled={loading}>
               Dataset Editor
             </button>
-            <button style={styles.choice} onClick={() => void getCurrentWindow().close()} disabled={loading}>
+            <button style={styles.choice} onClick={() => setQuitConfirmOpen(true)} disabled={loading}>
               Quit Game
             </button>
           </div>
@@ -176,6 +183,39 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
                 placeholder="Your name"
                 disabled={loading}
               />
+            </label>
+            <label style={styles.nameField}>
+              <span style={styles.nameLabel}>Profile Picture</span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  if (file.size > 2 * 1024 * 1024) {
+                    setError('Choose an image no larger than 2 MB.');
+                    return;
+                  }
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    setError('');
+                    setPlayerPortrait(String(reader.result));
+                  };
+                  reader.onerror = () => setError('The selected image could not be read.');
+                  reader.readAsDataURL(file);
+                }}
+                disabled={loading}
+              />
+              <img
+                src={playerPortrait || '/img/race_driver_grey.jpeg'}
+                alt="Profile preview"
+                style={styles.profilePreview}
+              />
+              {playerPortrait && (
+                <button type="button" style={styles.secondaryButton} onClick={() => setPlayerPortrait(null)} disabled={loading}>
+                  Use default picture
+                </button>
+              )}
             </label>
             <h2>Choose a dataset</h2>
             <div style={styles.datasetList}>
@@ -254,6 +294,17 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
         {loading && <p>Loading...</p>}
         {error && <p role="alert" style={styles.error}>{error}</p>}
       </div>
+      {quitConfirmOpen && (
+        <ConfirmModal
+          title="Exit game?"
+          message="Are you sure you want to exit the game?"
+          secondaryLabel="Back to main"
+          confirmLabel="Exit"
+          onSecondary={() => setQuitConfirmOpen(false)}
+          onConfirm={() => void getCurrentWindow().close()}
+          onCancel={() => setQuitConfirmOpen(false)}
+        />
+      )}
       {loadModalOpen && datasets[0] && (
         <SaveSlotsModal
           mode="load"
@@ -321,5 +372,6 @@ const styles: Record<string, React.CSSProperties> = {
   secondaryButton: { padding: '0.6rem 0.9rem', cursor: 'pointer' },
   primaryButton: { padding: '0.6rem 0.9rem', cursor: 'pointer', fontWeight: 'bold' },
   editorButton: { padding: '0.6rem 0.9rem', cursor: 'pointer', fontWeight: 'bold', color: 'var(--white-text)', background: 'var(--danger-action)', border: 0, borderRadius: 5 },
+  profilePreview: { width: 140, height: 140, objectFit: 'cover', borderRadius: '10px', border: '1px solid var(--surface-border)' },
   error: { background: 'var(--error-background)', border: '1px solid var(--error-border)', borderRadius: '8px', padding: '0.75rem', color: 'var(--error-light-text)' },
 };

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
-import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ObjectTransactionEligibility, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
+import type { ActivityData, ChampionshipCompetitor, EventApproach, EventData, EventEligibility, GameState, ObjectTransactionEligibility, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
 import { getCharacteristic, getLabel } from './types/game';
 import { calendarMode, formatCalendarDay, formatEventDate, formatShortCalendarDay } from './utils/calendar';
 import { datasetAssetPath, datasetImagePath, datasetThumbnailPath } from './utils/assets';
@@ -290,6 +290,8 @@ export const App: React.FC = () => {
     title: string;
     message: string;
     confirmLabel: string;
+    secondaryLabel?: string;
+    onSecondary?: () => void;
     onConfirm: () => void;
   } | null>(null);
   const [eventLogOpen, setEventLogOpen] = useState(false);
@@ -564,6 +566,11 @@ export const App: React.FC = () => {
           title: 'Exit game?',
           message: 'Are you sure you want to exit the game?',
           confirmLabel: 'Exit',
+          secondaryLabel: 'Back to main',
+          onSecondary: () => {
+            setConfirmation(null);
+            setGameState(null);
+          },
           onConfirm: () => void getCurrentWindow().close(),
         });
       }
@@ -912,6 +919,32 @@ export const App: React.FC = () => {
     </button>
   );
 
+  const upcomingEvents = catalog.events
+    .filter((event) => event.day_of_year > 0 && !event.tags.split(';').some((tag) => tag.trim().toLowerCase() === 'activity'))
+    .map((event) => {
+      const currentDayOfYear = ((gameState.current_day - 1) % gameState.days_per_year) + 1;
+      const daysUntil = event.day_of_year >= currentDayOfYear
+        ? event.day_of_year - currentDayOfYear
+        : gameState.days_per_year - currentDayOfYear + event.day_of_year;
+      const eligibility = eventEligibility[event.id] || [];
+      return {
+        event,
+        daysUntil,
+        ready: eligibility.some((option) => option.available),
+      };
+    })
+    .sort((left, right) => left.daysUntil - right.daysUntil);
+  const nextUpcomingEvent = upcomingEvents[0];
+  const latestResult = gameState.event_history.length > 0
+    ? [...gameState.event_history].sort((left, right) => right.entered_day - left.entered_day)[0]
+    : null;
+  const latestResultEvent = latestResult
+    ? catalog.events.find((event) => event.id === latestResult.event_id)
+    : null;
+  const latestResultSuccessful = latestResult
+    ? ['success', 'successful', 'win', 'won', '1', 'yes', 'true'].includes(latestResult.outcome.toLowerCase())
+    : false;
+
   const run = async (operation: () => Promise<unknown>, success: string) => {
     try {
       const result = await operation();
@@ -973,8 +1006,136 @@ export const App: React.FC = () => {
     }
   };
 
-  const renderDashboard = () => (
+  const renderDashboard = () => {
+    const careerGoals = catalog.quests
+      .map((quest) => {
+        const joined = gameState.quest_memberships.some((membership) => membership.quest_id === quest.id);
+        const events = catalog.events.filter((event) => event.quest_id === quest.id);
+        const completed = gameState.event_history.filter((history) => events.some((event) => event.id === history.event_id)).length;
+        const eligibility = questEligibility[quest.id];
+        if (joined) {
+          return {
+            id: `progress:${quest.id}`,
+            title: quest.name,
+            detail: `${completed}/${events.length} ${getLabel(catalog, 'event_count_name', eventPlural).toLowerCase()} completed`,
+          };
+        }
+        if (eligibility?.can_join) {
+          return {
+            id: `join:${quest.id}`,
+            title: `Enter ${quest.name}`,
+            detail: `Join fee ${currency}${quest.join_fee.toLocaleString()}`,
+          };
+        }
+        return null;
+      })
+      .filter((goal): goal is { id: string; title: string; detail: string } => goal !== null)
+      .slice(0, 3);
+
+    return (
     <div style={styles.dashboardGrid}>
+      <section style={styles.careerPulse}>
+        <div style={styles.pulseHeader}>
+          <div>
+            <span style={styles.eyebrow}>Career pulse</span>
+            <h2 style={styles.pulseTitle}>
+              {nextUpcomingEvent
+                ? `${nextUpcomingEvent.event.name} is ${nextUpcomingEvent.daysUntil === 0 ? 'today' : `in ${nextUpcomingEvent.daysUntil} day${nextUpcomingEvent.daysUntil === 1 ? '' : 's'}`}`
+                : 'Your next move is yours to choose'}
+            </h2>
+          </div>
+          <span style={nextUpcomingEvent?.ready ? styles.readyBadge : styles.focusBadge}>
+            {nextUpcomingEvent ? (nextUpcomingEvent.ready ? 'Ready to go' : 'Preparation needed') : 'Open career'}
+          </span>
+        </div>
+        <div style={styles.pulseGrid}>
+          <div style={styles.pulseFeature}>
+            {nextUpcomingEvent?.event.image_path && (
+              <DatasetImage
+                path={nextUpcomingEvent.event.image_path}
+                alt=""
+                style={styles.pulseImage}
+              />
+            )}
+            <div>
+              <p style={styles.pulseCopy}>
+                {nextUpcomingEvent
+                  ? `${nextUpcomingEvent.event.tags.split(';').map((tag) => tag.trim()).filter(Boolean).join(' · ')} · Entry ${currency}${nextUpcomingEvent.event.entry_fee.toLocaleString()}`
+                  : 'Browse events, build your reputation, and decide what kind of career this becomes.'}
+              </p>
+              {nextUpcomingEvent && (
+                <p style={styles.pulseReward}>
+                  {nextUpcomingEvent.event.reward_pool > 0
+                    ? `${getLabel(catalog, 'reward_name', 'Reward')} up to ${currency}${nextUpcomingEvent.event.reward_pool.toLocaleString()}`
+                    : `${getLabel(catalog, 'secondary_reward_name', 'Progress')} opportunity`}
+                </p>
+              )}
+            </div>
+          </div>
+          <div style={styles.pulseActions}>
+            <button
+              type="button"
+              style={styles.primaryAction}
+              onClick={() => setTab(nextUpcomingEvent?.event.quest_id ? 'championships' : 'events')}
+            >
+              {nextUpcomingEvent?.event.quest_id ? `Open ${questPlural}` : `Open ${eventPlural}`}
+            </button>
+            <span style={styles.pulseHint}>
+              {nextUpcomingEvent?.ready
+                ? 'You can make this happen now.'
+                : 'Check the requirements and choose how to prepare.'}
+            </span>
+          </div>
+        </div>
+      </section>
+      <section style={styles.momentumCard}>
+        <div>
+          <span style={styles.eyebrow}>Momentum</span>
+          <h2 style={styles.momentumTitle}>
+            {latestResult
+              ? latestResultSuccessful
+                ? `You just delivered at ${latestResultEvent?.name || 'your last event'}`
+                : `A setback at ${latestResultEvent?.name || 'your last event'} is part of the story`
+              : 'Your career starts with the first result'}
+          </h2>
+          <p style={styles.pulseCopy}>
+            {latestResult
+              ? `${latestResult.reward_awarded > 0 ? `+${currency}${latestResult.reward_awarded.toLocaleString()} earned` : 'No reward this time'}${latestResult.charisma_reward_awarded > 0 ? ` · +${latestResult.charisma_reward_awarded} ${getLabel(catalog, 'secondary_reward_name', 'progress')}` : ''}.`
+              : 'Pick an opportunity, take a risk, and give the season something to remember.'}
+          </p>
+        </div>
+        <div style={styles.momentumStats}>
+          <strong>{gameState.event_history.length}</strong>
+          <span>results recorded</span>
+        </div>
+        <ResourceForecast state={gameState} compact />
+      </section>
+      <section style={styles.dashboardCard}>
+        <div style={styles.sectionHeader}>
+          <div>
+            <span style={styles.eyebrow}>Career goals</span>
+            <h2 style={styles.sectionTitle}>Choose what to pursue next</h2>
+          </div>
+          <button type="button" onClick={() => setTab('championships')}>View all</button>
+        </div>
+        {careerGoals.length > 0 ? (
+          <div style={styles.goalList}>
+            {careerGoals.map((goal) => (
+              <button
+                key={goal.id}
+                type="button"
+                style={styles.goalItem}
+                onClick={() => setTab('championships')}
+              >
+                <strong>{goal.title}</strong>
+                <span>{goal.detail}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p style={styles.muted}>No dataset-defined goals are available yet.</p>
+        )}
+      </section>
       <section style={styles.dashboardCard}>
         <div style={styles.portraitPanel}>
           <h2>{overviewName}</h2>
@@ -1062,9 +1223,9 @@ export const App: React.FC = () => {
           </table>
         </div>
       </section>
-      <ResourceForecast state={gameState} />
     </div>
-  );
+    );
+  };
 
   const renderCompanions = () => {
     const managerOfferIds = new Set(gameState.manager_sponsor_offer_ids || []);
@@ -1286,6 +1447,7 @@ export const App: React.FC = () => {
         >
           {(() => {
             const transaction = objectEligibility[object.definition_id || object.id];
+            const isChampionshipTrophy = Boolean(object.trophy_championship);
             const sellBlockedReason = transaction && !transaction.can_sell
               ? transaction.sell_reason
               : '';
@@ -1298,17 +1460,21 @@ export const App: React.FC = () => {
                 style={styles.inventoryObjectImage}
               />
             )}
-          <button
-            style={styles.linkButton}
-            onClick={() => setSelectedDetail({
-              title: object.name,
-              descriptionPath: object.description_html,
-              imagePath: inventoryImagePath(object),
-              footer: null,
-            })}
-          >
+          {isChampionshipTrophy ? (
             <span style={styles.inventoryTitle}>{object.name}</span>
-          </button>
+          ) : (
+            <button
+              style={styles.linkButton}
+              onClick={() => setSelectedDetail({
+                title: object.name,
+                descriptionPath: object.description_html,
+                imagePath: inventoryImagePath(object),
+                footer: null,
+              })}
+            >
+              <span style={styles.inventoryTitle}>{object.name}</span>
+            </button>
+          )}
           {object.unavailable_until_day > gameState.current_day && (
             <p style={styles.unavailableNotice}>
               Not yet available: {object.unavailable_until_day - gameState.current_day} more day(s)
@@ -1345,7 +1511,7 @@ export const App: React.FC = () => {
               </button>
             </div>
           ))}
-          {sellBlockedReason ? (
+          {isChampionshipTrophy ? null : sellBlockedReason ? (
             <p style={styles.muted}>{sellBlockedReason}</p>
           ) : (
             <button onClick={() => setConfirmation({
@@ -2687,7 +2853,8 @@ export const App: React.FC = () => {
             const points = new Map<string, number>();
             const addPoints = (name: string, event: (typeof races)[number], position: number) => {
               if (!name.trim() || position <= 0 || position > prizePositions(event)) return;
-              points.set(name, (points.get(name) || 0) + Math.max(1, races.length - position + 1));
+              const maximumPoints = quest.success_points > 0 ? quest.success_points : races.length;
+              points.set(name, (points.get(name) || 0) + Math.max(1, maximumPoints - position + 1));
             };
             recordedResults.forEach((result) => {
               const event = races.find((candidate) => candidate.id === result.event_id);
@@ -3011,6 +3178,11 @@ export const App: React.FC = () => {
               title: 'Exit game?',
               message: 'Are you sure you want to exit the game?',
               confirmLabel: 'Exit',
+              secondaryLabel: 'Back to main',
+              onSecondary: () => {
+                setConfirmation(null);
+                setGameState(null);
+              },
               onConfirm: () => void getCurrentWindow().close(),
             })}
           >
@@ -3382,7 +3554,7 @@ export const App: React.FC = () => {
             autodetectRaceResultsPlugin(resultPrompt.id, resultsFile)
           }
           onChooseResultFile={async () => selectRaceResultsFile(resultsDirectory)}
-          onSubmitPlugin={async (pluginResponse) => {
+          onSubmitPlugin={async (pluginResponse, approach) => {
             const eventResult = await submitEventResult(
               resultPrompt.id,
               pluginResponse.result,
@@ -3390,20 +3562,26 @@ export const App: React.FC = () => {
               pluginResponse.player_position || undefined,
               pluginResponse.competitors,
               pluginResponse,
+              approach,
             );
             setResultPrompt(null);
             setGameState(await getGameState());
             setFeedback({
-              title: 'Race result recorded',
+              title: pluginResponse.player_position === 1
+                ? 'Victory!'
+                : pluginResponse.player_position > 0 && pluginResponse.player_position <= 3
+                  ? 'Podium finish!'
+                  : 'Race result recorded',
               message: [
                 `Finishing position: ${pluginResponse.player_position > 0 ? pluginResponse.player_position : 'Not classified'}`,
                 `Pole position: ${pluginResponse.pole_position ? 'Yes' : 'No'}`,
                 `Rewards: ${eventResult.reward_awarded.toLocaleString()} budget; ${eventResult.charisma_reward_awarded.toLocaleString()} paddock cred`,
+                eventResult.message,
               ].join('\n'),
             });
           }}
-          onSubmit={async (result, damageType) => {
-            const eventResult = await submitEventResult(resultPrompt.id, result, damageType);
+          onSubmit={async (result, damageType, approach) => {
+            const eventResult = await submitEventResult(resultPrompt.id, result, damageType, undefined, [], undefined, approach);
             setResultPrompt(null);
             setGameState(await getGameState());
             setFeedback({
@@ -3430,6 +3608,7 @@ export const App: React.FC = () => {
             damageType: string,
             playerPosition: number,
             competitors: ChampionshipCompetitor[],
+            approach: EventApproach,
           ) => {
             const recordedEntry = gameState.pending_events.find((entry) => entry.id === resultPrompt.id);
             const eventResult = await submitEventResult(
@@ -3438,11 +3617,17 @@ export const App: React.FC = () => {
               damageType,
               playerPosition,
               competitors,
+              undefined,
+              approach,
             );
             setResultPrompt(null);
             setGameState(await getGameState());
             setFeedback({
-              title: `${questName} result recorded`,
+              title: playerPosition === 1
+                ? `${questName} victory!`
+                : playerPosition > 0 && playerPosition <= 3
+                  ? `${questName} podium!`
+                  : `${questName} result recorded`,
               message: `Your finishing position: ${
                 playerPosition > 0 ? playerPosition : 'Not classified'
               }.\n\n${eventResult.message}`,
@@ -3518,6 +3703,8 @@ export const App: React.FC = () => {
           title={confirmation.title}
           message={confirmation.message}
           confirmLabel={confirmation.confirmLabel}
+          secondaryLabel={confirmation.secondaryLabel}
+          onSecondary={confirmation.onSecondary}
           onConfirm={confirmation.onConfirm}
           onCancel={() => setConfirmation(null)}
         />
@@ -3691,6 +3878,27 @@ const styles: Record<string, React.CSSProperties> = {
   pillButton: { border: '1px solid var(--control-border)', borderRadius: '999px', background: 'var(--surface-background)', color: 'var(--secondary-text)', padding: '0.4rem 0.85rem', cursor: 'pointer' },
   main: { flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', paddingRight: '0.25rem' },
   dashboardGrid: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '1rem' },
+  careerPulse: { padding: '1.35rem', color: 'var(--white-text)', border: '1px solid var(--primary-accent-border)', borderRadius: '14px', background: 'linear-gradient(135deg, var(--primary-accent), color-mix(in srgb, var(--primary-accent) 58%, #101827))', boxShadow: '0 12px 30px var(--modal-overlay)' },
+  pulseHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' },
+  eyebrow: { display: 'block', marginBottom: '0.35rem', color: 'color-mix(in srgb, var(--white-text) 72%, transparent)', fontSize: '0.75rem', fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase' },
+  pulseTitle: { margin: 0, fontSize: 'clamp(1.25rem, 2vw, 1.8rem)' },
+  readyBadge: { padding: '0.35rem 0.65rem', borderRadius: '999px', background: 'var(--success-background)', color: 'var(--success-text)', fontWeight: 800, whiteSpace: 'nowrap' },
+  focusBadge: { padding: '0.35rem 0.65rem', borderRadius: '999px', background: 'color-mix(in srgb, var(--warning-background) 85%, transparent)', color: 'var(--white-text)', fontWeight: 800, whiteSpace: 'nowrap' },
+  pulseGrid: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '1.5rem', alignItems: 'center', marginTop: '1.1rem' },
+  pulseFeature: { display: 'flex', alignItems: 'center', gap: '1rem', minWidth: 0 },
+  pulseImage: { width: 110, height: 72, flex: '0 0 110px', objectFit: 'cover', borderRadius: 8, background: 'var(--app-background)' },
+  pulseCopy: { margin: 0, color: 'color-mix(in srgb, var(--white-text) 88%, transparent)', lineHeight: 1.45 },
+  pulseReward: { margin: '0.45rem 0 0', color: 'color-mix(in srgb, var(--white-text) 72%, transparent)', fontSize: '0.9rem' },
+  pulseActions: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.5rem' },
+  primaryAction: { padding: '0.7rem 1rem', border: '1px solid color-mix(in srgb, var(--white-text) 45%, transparent)', borderRadius: 7, background: 'var(--white-text)', color: 'var(--primary-accent)', cursor: 'pointer', fontWeight: 800, whiteSpace: 'nowrap' },
+  pulseHint: { maxWidth: 220, color: 'color-mix(in srgb, var(--white-text) 72%, transparent)', fontSize: '0.8rem', textAlign: 'right' },
+  momentumCard: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', padding: '1.1rem 1.35rem', border: '1px solid var(--surface-border)', borderRadius: '12px', background: 'var(--surface-background)' },
+  momentumTitle: { margin: 0, fontSize: '1.15rem' },
+  momentumStats: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', color: 'var(--muted-text)', whiteSpace: 'nowrap' },
+  sectionHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', gridColumn: '1 / -1' },
+  sectionTitle: { margin: 0, fontSize: '1.15rem' },
+  goalList: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', gridColumn: '1 / -1' },
+  goalItem: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.3rem', padding: '0.9rem', border: '1px solid var(--surface-border)', borderRadius: '8px', background: 'var(--app-background)', color: 'var(--primary-text)', cursor: 'pointer', textAlign: 'left' },
   dashboardCard: { display: 'grid', gridTemplateColumns: 'minmax(150px, 0.35fr) minmax(0, 1fr)', gap: '1.5rem', background: 'var(--surface-background)', border: '1px solid var(--surface-border)', borderRadius: '12px', padding: '1.25rem', boxShadow: '0 8px 24px var(--modal-overlay)' },
   portraitPanel: { display: 'flex', flexDirection: 'column', minWidth: 0 },
   characterSheet: { minWidth: 0 },

@@ -4,6 +4,8 @@ interface ConfirmModalProps {
   title: string;
   message: string;
   confirmLabel: string;
+  secondaryLabel?: string;
+  onSecondary?: () => void;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -12,6 +14,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   title,
   message,
   confirmLabel,
+  secondaryLabel,
+  onSecondary,
   onConfirm,
   onCancel,
 }) => (
@@ -20,8 +24,18 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       <h2>{title}</h2>
       <p style={{ whiteSpace: 'pre-wrap', maxHeight: '60vh', overflowY: 'auto' }}>{message}</p>
       <div style={styles.actions}>
-        <button onClick={onCancel}>Cancel</button>
-        <button onClick={onConfirm}>{confirmLabel}</button>
+        {secondaryLabel && onSecondary ? (
+          <>
+            <button onClick={onSecondary}>{secondaryLabel}</button>
+            <button onClick={onConfirm}>{confirmLabel}</button>
+            <button onClick={onCancel}>Cancel</button>
+          </>
+        ) : (
+          <>
+            <button onClick={onCancel}>Cancel</button>
+            <button onClick={onConfirm}>{confirmLabel}</button>
+          </>
+        )}
       </div>
     </div>
   </div>

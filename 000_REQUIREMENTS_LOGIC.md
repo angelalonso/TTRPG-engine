@@ -343,6 +343,17 @@ For classified results, configured position rewards are used. A classified
 position without a configured reward does not incorrectly receive the winner's
 flat reward.
 
+When an event resolution flow offers a transient approach choice, the engine
+supports three generic semantics without persisting the choice:
+
+- **conserve** reduces configured incident exposure and normal reward;
+- **balanced** preserves the configured baseline behavior;
+- **push** increases incident exposure and normal reward.
+
+The exact multipliers are engine-defined defaults for the current flow, while
+datasets remain responsible for event definitions and outcome content. Headless
+and API callers default to balanced when no approach is supplied.
+
 Race results can be:
 
 - entered manually;
@@ -409,6 +420,11 @@ history or undismissed milestone state is added to persisted campaign data.
 The requested GTR2 championship calendar, test days, preludes, race events,
 entry fees, round prizes, final prizes, and championship export are stored in
 `gtr2career/`, not in engine code.
+
+The GUI may derive a short-term action layer from these generic quest
+definitions: eligible unjoined quests become possible entry goals, and joined
+quests become progress goals. This is derived state only and does not change
+quest persistence or save compatibility.
 
 ## 9. Activities, obligations, and sponsors
 
