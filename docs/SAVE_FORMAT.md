@@ -1,6 +1,6 @@
 # Save format and compatibility
 
-Dataset revision 109 is the current `gtr2career` dataset revision. It preserves
+Dataset revision 115 is the current `gtr2career` dataset revision. It preserves
 serialized campaign state while updating targeted event and championship HTML
 reward presentation. Revision 41 renamed the stable trailer
 definitions to `enclosed_trailer` and `motorhome`; revision 42 assigns
@@ -22,6 +22,10 @@ generic race-gear and insurance catalogue boilerplate with current-value
 descriptions. The migration is state-preserving.
 Revision 55 normalizes licence image and HTML asset paths and exposes all
 configured licences in the market. The migration is state-preserving.
+Revision 115 adds the BTCC 1997 championship, explicit race start times,
+configured position/pole scoring, and consistent championship round labels.
+The migration is state-preserving; existing championship results default to no
+pole-position bonus when loaded from older saves.
 Revision 50 tightens vehicle price bands by progression level: higher-level
 cars are always more expensive, while cars within one level remain close enough
 to preserve meaningful choice without undermining progression. The migration

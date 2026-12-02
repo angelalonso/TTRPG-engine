@@ -393,6 +393,16 @@ A quest/championship can contain:
 - companions;
 - progress and completion effects.
 
+Event definitions may include an optional `start_time` in addition to the
+calendar day. The time is display metadata and does not replace the stable
+event ID or calendar-day scheduling.
+
+Championship position scoring is dataset-configured. A configured
+`position_points` table is applied to each classified result, and a configured
+`pole_points` value is added when the persisted result records pole position.
+Older saves without the pole field load as not pole. Each event in a
+multi-race schedule is an independently scored championship round.
+
 Joining a championship adds its relevant events to the calendar. The engine
 tracks completed, pending-result, and not-started races, standings, rewards,
 finishing positions, and final outcomes.

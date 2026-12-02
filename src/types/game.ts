@@ -138,6 +138,7 @@ export interface EventData {
   id: string;
   name: string;
   day_of_year: number;
+  start_time?: string;
   entry_fee: number;
   reward_pool: number;
   charisma_reward: number;
@@ -278,6 +279,8 @@ export interface QuestData {
   championship_rewards?: string;
   driver_names?: string;
   level?: number;
+  position_points?: string;
+  pole_points?: number;
 }
 
 export interface CostRule {
@@ -397,6 +400,7 @@ export interface ChampionshipResult {
   race_day: number;
   player_position: number;
   competitors: ChampionshipCompetitor[];
+  pole_position?: boolean;
 }
 
 export interface ChampionshipStanding {

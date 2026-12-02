@@ -13,12 +13,14 @@ interface ResultPromptModalProps {
     damageType: string,
     playerPosition: number,
     competitors: ChampionshipCompetitor[],
+    polePosition: boolean,
     approach: EventApproach,
   ) => Promise<void>;
   editingResult?: ChampionshipResult;
   onEditChampionship?: (
     playerPosition: number,
     competitors: ChampionshipCompetitor[],
+    polePosition: boolean,
   ) => Promise<void>;
   previousCompetitors?: ChampionshipCompetitor[];
   championshipDrivers?: string[];
@@ -81,7 +83,7 @@ export const ResultPromptModal: React.FC<ResultPromptModalProps> = ({
   const [pluginStarted, setPluginStarted] = useState(false);
   const [overridePlugin, setOverridePlugin] = useState(false);
   const [detectedFile, setDetectedFile] = useState('');
-  const [polePosition, setPolePosition] = useState(false);
+  const [polePosition, setPolePosition] = useState(Boolean(editingResult?.pole_position));
   const [racers, setRacers] = useState<ImportedRacer[]>([]);
   const [selectedRacer, setSelectedRacer] = useState(-1);
   const [standings, setStandings] = useState<RaceResultsPluginResponse['standings']>([]);
@@ -185,6 +187,7 @@ export const ResultPromptModal: React.FC<ResultPromptModalProps> = ({
         await onEditChampionship(
           editedPosition,
           competitors.filter((entry) => entry.name.trim() && entry.position > 0),
+          polePosition,
         );
         return;
       }
@@ -251,6 +254,7 @@ export const ResultPromptModal: React.FC<ResultPromptModalProps> = ({
           competitors.filter((entry) =>
             entry.name.trim() && entry.position > 0,
           ),
+          polePosition,
           approach,
         );
       } else {
