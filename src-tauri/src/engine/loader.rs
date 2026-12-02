@@ -503,6 +503,8 @@ pub struct EventData {
     #[serde(default)]
     pub day_of_year: u32,
     #[serde(default)]
+    pub start_time: String,
+    #[serde(default)]
     pub entry_fee: f64,
     #[serde(default)]
     pub reward_pool: f64,
@@ -715,6 +717,10 @@ pub struct QuestData {
     pub required_event_ids: String,
     #[serde(default)]
     pub optional_event_ids: String,
+    #[serde(default)]
+    pub position_points: String,
+    #[serde(default)]
+    pub pole_points: f64,
 }
 
 fn default_trophy_level() -> u32 {

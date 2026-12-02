@@ -478,12 +478,100 @@ pub struct ChampionshipResult {
     pub race_day: u32,
     pub player_position: u32,
     pub competitors: Vec<ChampionshipCompetitor>,
+    #[serde(default)]
+    pub pole_position: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ChampionshipStanding {
     pub name: String,
     pub points: u32,
+}
+
+fn championship_points(quest: &QuestData, position: u32, pole: bool) -> u32 {
+    let position_points = quest
+        .position_points
+        .split(';')
+        .filter_map(|entry| {
+            let (position_id, points) = entry.split_once(':')?;
+            Some((
+                position_id.trim().parse::<u32>().ok()?,
+                points.trim().parse::<f64>().ok()?,
+            ))
+        })
+        .find(|(position_id, _)| *position_id == position)
+        .map(|(_, points)| points.max(0.0).round() as u32)
+        .unwrap_or_else(|| {
+            if position > 0 && position <= 10 {
+                (11 - position) as u32
+            } else {
+                0
+            }
+        });
+    position_points + if pole { quest.pole_points.max(0.0).round() as u32 } else { 0 }
+}
+
+fn calculate_championship_standings(
+    game: &GameState,
+    quest_id: &str,
+    current_player_position: Option<u32>,
+    current_competitors: &[ChampionshipCompetitor],
+    current_pole: bool,
+) -> Vec<ChampionshipStanding> {
+    let Some(quest) = game.catalog.quests.iter().find(|quest| quest.id == quest_id) else {
+        return Vec::new();
+    };
+    let mut points = HashMap::<String, u32>::new();
+    let mut add = |name: &str, position: u32, pole: bool| {
+        let name = name.trim();
+        if name.is_empty() || position == 0 {
+            return;
+        }
+        *points.entry(name.to_string()).or_default() += championship_points(quest, position, pole);
+    };
+    for result in &game.championship_results {
+        let Some(event) = game.catalog.events.iter().find(|event| event.id == result.event_id) else {
+            continue;
+        };
+        if event.quest_id != quest_id {
+            continue;
+        }
+        add(
+            if game.player.name.trim().is_empty() {
+                "You"
+            } else {
+                &game.player.name
+            },
+            result.player_position,
+            result.pole_position,
+        );
+        for competitor in &result.competitors {
+            add(&competitor.name, competitor.position, false);
+        }
+    }
+    add(
+        if game.player.name.trim().is_empty() {
+            "You"
+        } else {
+            &game.player.name
+        },
+        current_player_position.unwrap_or(0),
+        current_pole,
+    );
+    for competitor in current_competitors {
+        add(&competitor.name, competitor.position, false);
+    }
+    let mut standings = points
+        .into_iter()
+        .map(|(name, points)| ChampionshipStanding { name, points })
+        .collect::<Vec<_>>();
+    standings.sort_by(|left, right| {
+        right
+            .points
+            .cmp(&left.points)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    standings
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -4627,6 +4715,7 @@ pub fn submit_event_for_sim_with_approach(
         player_position,
         Vec::new(),
         None,
+        false,
         approach,
     )
 }
@@ -9009,6 +9098,7 @@ fn resolve_event_result(
     player_position: Option<u32>,
     competitors: Vec<ChampionshipCompetitor>,
     plugin_response: Option<RaceResultsPluginResponse>,
+    pole_position: bool,
     approach: &str,
 ) -> Result<EventResult, String> {
     let mut staged = game.clone();
@@ -9020,6 +9110,7 @@ fn resolve_event_result(
         player_position,
         competitors,
         plugin_response,
+        pole_position,
         approach,
     )?;
     *game = staged;
@@ -9034,6 +9125,7 @@ fn resolve_event_result_in_place(
     player_position: Option<u32>,
     competitors: Vec<ChampionshipCompetitor>,
     plugin_response: Option<RaceResultsPluginResponse>,
+    pole_position: bool,
     approach: &str,
 ) -> Result<EventResult, String> {
     let result = result.trim().to_string();
@@ -9086,7 +9178,7 @@ fn resolve_event_result_in_place(
             }
         }
     }
-    let (result, player_position, competitors, championship_standings, damage_type, pole_position) =
+    let (result, player_position, competitors, mut championship_standings, damage_type, pole_position) =
         if let Some(response) = plugin_response {
             (
                 response.result,
@@ -9094,7 +9186,7 @@ fn resolve_event_result_in_place(
                 response.competitors,
                 response.standings,
                 response.damage_type,
-                response.pole_position,
+                response.pole_position || pole_position,
             )
         } else {
             (
@@ -9106,6 +9198,15 @@ fn resolve_event_result_in_place(
                 false,
             )
         };
+    if championship_standings.is_empty() && !event.quest_id.trim().is_empty() {
+        championship_standings = calculate_championship_standings(
+            game,
+            &event.quest_id,
+            player_position,
+            &competitors,
+            pole_position,
+        );
+    }
     if !event.quest_id.trim().is_empty() {
         let player_position = player_position.unwrap_or(0);
         let mut positions = std::collections::HashSet::new();
@@ -9394,6 +9495,7 @@ fn resolve_event_result_in_place(
             race_day: entry.entered_day,
             player_position: player_position.unwrap_or(0),
             competitors,
+            pole_position,
         });
     }
     if final_championship_race {
@@ -9594,6 +9696,7 @@ fn submit_event_result(
     player_position: Option<u32>,
     competitors: Vec<ChampionshipCompetitor>,
     plugin_response: Option<RaceResultsPluginResponse>,
+    pole_position: bool,
     approach: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<EventResult, String> {
@@ -9628,6 +9731,7 @@ fn submit_event_result(
         player_position,
         competitors,
         plugin_response,
+        pole_position,
         &approach,
     )?;
     let after = game.clone();
@@ -9641,6 +9745,7 @@ fn edit_championship_result(
     race_day: u32,
     player_position: u32,
     competitors: Vec<ChampionshipCompetitor>,
+    pole_position: bool,
     state: State<'_, AppState>,
 ) -> Result<GameState, String> {
     let mut game = state.0.lock().map_err(|error| error.to_string())?;
@@ -9666,6 +9771,7 @@ fn edit_championship_result(
     }
     result.player_position = player_position;
     result.competitors = competitors;
+    result.pole_position = pole_position;
     if let Some(history) = game
         .event_history
         .iter_mut()

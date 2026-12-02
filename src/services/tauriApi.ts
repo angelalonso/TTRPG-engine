@@ -179,6 +179,7 @@ export const submitEventResult = (
   playerPosition?: number,
   competitors: ChampionshipCompetitor[] = [],
   pluginResponse?: RaceResultsPluginResponse,
+  polePosition = false,
   approach: EventApproach = 'balanced',
 ) => invoke<EventResult>('submit_event_result', {
   entryId,
@@ -187,6 +188,7 @@ export const submitEventResult = (
   playerPosition,
   competitors,
   pluginResponse,
+  polePosition,
   approach,
 });
 export const editChampionshipResult = (
@@ -194,11 +196,13 @@ export const editChampionshipResult = (
   raceDay: number,
   playerPosition: number,
   competitors: ChampionshipCompetitor[],
+  polePosition: boolean,
 ) => invoke<GameState>('edit_championship_result', {
   eventId,
   raceDay,
   playerPosition,
   competitors,
+  polePosition,
 });
 export const openRaceResultsPlugin = (entryId: string) =>
   invoke<RaceResultsPluginResponse>('open_race_results_plugin', { entryId });

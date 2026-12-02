@@ -2003,6 +2003,7 @@ export const App: React.FC = () => {
               {currentCalendarMode === 'monthdays_weekdays'
                 ? formatEventDate(event.day_of_year, gameState.days_per_year, catalog.labels.values)
                 : `${dayLabel}: ${event.day_of_year} | ${daysLeft === 0 ? 'Today' : `${daysLeft} days left`}`}
+              {event.start_time ? ` ${event.start_time}` : ''}
               {' '}| {getLabel(catalog, 'resolution_name', 'Resolution')}: {event.resolution_method}
               {' '}| {getLabel(catalog, 'entry_fee_name', 'Entry')}: {currency}{event.entry_fee}
               {' '}| {getLabel(catalog, 'reward_name', 'Reward')}: {currency}{event.reward_pool}
@@ -2851,15 +2852,25 @@ export const App: React.FC = () => {
           ]));
           const championshipStandings = (() => {
             const points = new Map<string, number>();
-            const addPoints = (name: string, event: (typeof races)[number], position: number) => {
-              if (!name.trim() || position <= 0 || position > prizePositions(event)) return;
-              const maximumPoints = quest.success_points > 0 ? quest.success_points : races.length;
-              points.set(name, (points.get(name) || 0) + Math.max(1, maximumPoints - position + 1));
+            const configuredPoints = new Map(
+              (quest.position_points || '')
+                .split(';')
+                .map((entry) => entry.split(':').map((part) => part.trim()))
+                .filter(([position, value]) => Number(position) > 0 && Number.isFinite(Number(value)))
+                .map(([position, value]) => [Number(position), Number(value)] as const),
+            );
+            const addPoints = (name: string, event: (typeof races)[number], position: number, pole = false) => {
+              if (!name.trim() || position <= 0) return;
+              const positionPoints = configuredPoints.get(position)
+                ?? (position <= 10 ? 11 - position : 0);
+              const polePoints = pole ? (quest.pole_points || 0) : 0;
+              if (positionPoints <= 0 && polePoints <= 0) return;
+              points.set(name, (points.get(name) || 0) + positionPoints + polePoints);
             };
             recordedResults.forEach((result) => {
               const event = races.find((candidate) => candidate.id === result.event_id);
               if (!event) return;
-              addPoints(player.name || 'You', event, result.player_position);
+              addPoints(player.name || 'You', event, result.player_position, result.pole_position);
               result.competitors.forEach((competitor) => addPoints(competitor.name, event, competitor.position));
             });
             return Array.from(points.entries())
@@ -3562,6 +3573,7 @@ export const App: React.FC = () => {
               pluginResponse.player_position || undefined,
               pluginResponse.competitors,
               pluginResponse,
+              pluginResponse.pole_position,
               approach,
             );
             setResultPrompt(null);
@@ -3581,7 +3593,7 @@ export const App: React.FC = () => {
             });
           }}
           onSubmit={async (result, damageType, approach) => {
-            const eventResult = await submitEventResult(resultPrompt.id, result, damageType, undefined, [], undefined, approach);
+            const eventResult = await submitEventResult(resultPrompt.id, result, damageType, undefined, [], undefined, false, approach);
             setResultPrompt(null);
             setGameState(await getGameState());
             setFeedback({
@@ -3589,7 +3601,7 @@ export const App: React.FC = () => {
               message: eventResult.message,
             });
           }}
-          onEditChampionship={async (playerPosition, competitors) => {
+          onEditChampionship={async (playerPosition, competitors, polePosition) => {
             if (!resultPrompt.eventId || resultPrompt.raceDay === undefined) {
               throw new Error('The race result identity is unavailable');
             }
@@ -3598,6 +3610,7 @@ export const App: React.FC = () => {
               resultPrompt.raceDay,
               playerPosition,
               competitors,
+              polePosition,
             );
             setResultPrompt(null);
             setGameState(nextState);
@@ -3608,6 +3621,7 @@ export const App: React.FC = () => {
             damageType: string,
             playerPosition: number,
             competitors: ChampionshipCompetitor[],
+            polePosition: boolean,
             approach: EventApproach,
           ) => {
             const recordedEntry = gameState.pending_events.find((entry) => entry.id === resultPrompt.id);
@@ -3618,6 +3632,7 @@ export const App: React.FC = () => {
               playerPosition,
               competitors,
               undefined,
+              polePosition,
               approach,
             );
             setResultPrompt(null);

@@ -298,7 +298,7 @@ Events can be filtered by:
 - entry fee;
 - reward.
 
-Event rows show the configured event name, date, type, entry fee, reward, and
+Event rows show the configured event name, date, optional start time, type, entry fee, reward, and
 available actions. When an event description contains local images, the event
 table may show the first two description images as fitted thumbnails, in
 document order, before the event name. These table images must use the
@@ -353,6 +353,10 @@ Recorded championship race results can be edited from the championship
 progress popup. The races view also provides access to the same edit action.
 The recorded race-result popup shows finishing position, pole status, and
 rewards on separate lines and provides a correction/re-read action.
+Championship result entry and editing must expose and preserve whether the
+player took pole position. When standings are displayed, the configured
+position-point table and pole-position bonus are applied.
+
 When the final race of a championship is recorded, a completion popup shows
 the final standings. Championship race enrolment and calendar alarms expire
 at the end of the game year and must be renewed for the next year.
