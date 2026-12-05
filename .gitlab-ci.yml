@@ -1,0 +1,17 @@
+stages:
+  - release
+
+windows_release:
+  stage: release
+  image: rust:latest
+  before_script:
+    - apt-get update && apt-get install -y mingw-w64 cabextract zip curl nodejs npm
+    - rustup target add x86_64-pc-windows-gnu
+  script:
+    - make build-windows WINDOWS_BUNDLES=none
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v.*/'
+  artifacts:
+    name: "gtr2career_win-$CI_COMMIT_TAG"
+    paths:
+      - gtr2career_win.zip*
