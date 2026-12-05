@@ -45,7 +45,14 @@ def esc(value: str) -> str:
     return html.escape(value or "—")
 
 
-def page(title: str, card_class: str, image: str, main: str, aside: str) -> str:
+def page(
+    title: str,
+    card_class: str,
+    image: str,
+    main: str,
+    aside: str,
+    body_class: str = "catalog-page",
+) -> str:
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -55,7 +62,7 @@ def page(title: str, card_class: str, image: str, main: str, aside: str) -> str:
   <link rel="stylesheet" href="./gtr-theme.css">
   <link rel="stylesheet" href="./gtr-card.css">
 </head>
-<body class="catalog-page">
+<body class="{body_class}">
   <div class="catalog-container">
     <main class="catalog-card {card_class}">
       <div class="catalog-card-inner">
@@ -163,7 +170,7 @@ def car_html(row: dict[str, str], costs: dict[str, dict[str, str]]) -> str:
     )
     requirement = row.get("requires_object_ids") or "None"
     aside = f"<h1>{esc(row['name'])}</h1><p><strong>Required equipment:</strong> {esc(requirement)}</p>"
-    return page(row["name"], "red", "", main, aside)
+    return page(row["name"], "red", "", main, aside, "catalog-page vehicle-page")
 
 
 def object_html(row: dict[str, str], objects: list[dict[str, str]]) -> str:

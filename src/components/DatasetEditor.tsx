@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { ConfirmModal } from './ConfirmModal';
 import {
   getDatasetEditorCatalog,
   loadDatasetAsset,
@@ -206,7 +208,12 @@ function imagePair(file: File | undefined): Promise<{ image_base64: string; thum
   });
 }
 
-export const DatasetEditor = ({ datasetPath }: { datasetPath: string }) => {
+interface DatasetEditorProps {
+  datasetPath: string;
+  onExitToMain: () => void;
+}
+
+export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps) => {
   const [catalog, setCatalog] = useState<DatasetEditorCatalog>({
     cars: [], trailers: [], requirement_options: [], event_options: [], races: [], championships: [], jobs: [], ventures: [],
   });
@@ -235,8 +242,24 @@ export const DatasetEditor = ({ datasetPath }: { datasetPath: string }) => {
   const [organizerImagePreview, setOrganizerImagePreview] = useState('');
   const [returnToChampionship, setReturnToChampionship] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (exitConfirmOpen) {
+        setExitConfirmOpen(false);
+        return;
+      }
+      if (dialogOpen || racingDialog || jobDialogOpen || ventureDialogOpen) return;
+      event.preventDefault();
+      setExitConfirmOpen(true);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [dialogOpen, exitConfirmOpen, jobDialogOpen, racingDialog, ventureDialogOpen]);
 
   const deleteEntry = async (kind: 'car' | 'race' | 'championship' | 'job' | 'venture', id: string, label: string) => {
     if (!id || !window.confirm(`Delete ${label}? This cannot be undone.`)) return;
@@ -734,8 +757,8 @@ export const DatasetEditor = ({ datasetPath }: { datasetPath: string }) => {
     const power = Number(form.max_power_hp);
     if (!form.name.trim() || !Number.isInteger(price) || price < 0 ||
         !Number.isInteger(weight) || weight <= 0 ||
-        !Number.isInteger(power) || power <= 0 || !form.trailer_id) {
-      setError('Enter a name, non-negative whole price, positive whole weight and power, and a trailer.');
+        !Number.isInteger(power) || power <= 0) {
+      setError('Enter a name, non-negative whole price, and positive whole weight and power.');
       return;
     }
     const maintenanceCosts = Object.fromEntries(
@@ -797,13 +820,18 @@ export const DatasetEditor = ({ datasetPath }: { datasetPath: string }) => {
     <div className="dataset-editor-screen" data-testid="dataset-editor">
       <header className="dataset-editor-header">
         <h1>Dataset Editor</h1>
-        <button
-          type="button"
-          onClick={() => void saveChanges()}
-          disabled={saving || (!dialogOpen && !racingDialog && !jobDialogOpen && !ventureDialogOpen)}
-        >
-          {saving ? 'Saving…' : 'Save changes'}
-        </button>
+        <div className="dataset-editor-header-actions">
+          <button
+            type="button"
+            onClick={() => void saveChanges()}
+            disabled={saving || (!dialogOpen && !racingDialog && !jobDialogOpen && !ventureDialogOpen)}
+          >
+            {saving ? 'Saving…' : 'Save changes'}
+          </button>
+          <button type="button" onClick={() => setExitConfirmOpen(true)}>
+            Exit
+          </button>
+        </div>
       </header>
       {error && <p role="alert" className="dataset-editor-error">{error}</p>}
       <div className="dataset-editor-sections">
@@ -895,7 +923,7 @@ export const DatasetEditor = ({ datasetPath }: { datasetPath: string }) => {
             <label>Power (hp)<input type="number" min="1" step="1" value={form.max_power_hp} onChange={(event) => update('max_power_hp', event.target.value)} /></label>
             <label>Required trailer
               <select value={form.trailer_id} onChange={(event) => update('trailer_id', event.target.value)}>
-                <option value="">Select a trailer</option>
+                <option value="">No trailer required</option>
                 {catalog.trailers.map((trailer) => <option key={trailer.id} value={trailer.id}>{trailer.name}</option>)}
               </select>
             </label>
@@ -1197,6 +1225,20 @@ export const DatasetEditor = ({ datasetPath }: { datasetPath: string }) => {
             </div>
           </section>
         </div>
+      )}
+      {exitConfirmOpen && (
+        <ConfirmModal
+          title="Exit game?"
+          message="Are you sure you want to exit the game?"
+          secondaryLabel="Back to main"
+          confirmLabel="Exit"
+          onSecondary={() => {
+            setExitConfirmOpen(false);
+            onExitToMain();
+          }}
+          onConfirm={() => void getCurrentWindow().close()}
+          onCancel={() => setExitConfirmOpen(false)}
+        />
       )}
     </div>
   );

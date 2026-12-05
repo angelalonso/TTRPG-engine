@@ -1,8 +1,4 @@
 rule_id,subject_type,subject_ref,operator,value
-formula_ford_race_tires,object,id,contains,formula_ford
-formula_ford_race_oil,object,id,contains,formula_ford
-formula_ford_engine_year,object,id,contains,formula_ford
-formula_ford_gearbox_year,object,id,contains,formula_ford
 ,object,id,contains,formula_ford
 monthly_garage_rent,object,type,equals,vehicle
 cosmetic_fix_daily,object,type,equals,vehicle
@@ -12,3 +8,15 @@ manager_monthly_fee,object,id,contains,manager
 cosmetic_fix_race,object,type,equals,vehicle
 bolt_on_repair_race,object,type,equals,vehicle
 factory_rebuild_race,object,type,equals,vehicle
+formula_ford_tires_race,object,id,contains,formula_ford
+formula_ford_oil_race,object,id,contains,formula_ford
+formula_ford_engine_annual,object,id,contains,formula_ford
+formula_ford_gearbox_annual,object,id,contains,formula_ford
+chevrolet_corvette_c5_r_tires_race,object,id,contains,chevrolet_corvette_c5_r
+chevrolet_corvette_c5_r_oil_race,object,id,contains,chevrolet_corvette_c5_r
+chevrolet_corvette_c5_r_engine_annual,object,id,contains,chevrolet_corvette_c5_r
+chevrolet_corvette_c5_r_gearbox_annual,object,id,contains,chevrolet_corvette_c5_r
+vw_scirocco_1981_tires_race,object,id,contains,vw_scirocco_1981
+vw_scirocco_1981_oil_race,object,id,contains,vw_scirocco_1981
+vw_scirocco_1981_engine_annual,object,id,contains,vw_scirocco_1981
+vw_scirocco_1981_gearbox_annual,object,id,contains,vw_scirocco_1981

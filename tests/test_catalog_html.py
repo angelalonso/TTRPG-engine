@@ -102,6 +102,8 @@ class CatalogHtmlTests(unittest.TestCase):
                 self.assertFalse(any(tag in ("h1", "header") for tag, _ in tags))
                 self.assertFalse(any("header" in attrs.get("class", "").split() for _, attrs in tags))
                 if row["type"] == "vehicle":
+                    body = html.split("<body", 1)[1].split(">", 1)[0]
+                    self.assertIn("vehicle-page", body)
                     right = html.split("<aside", 1)[1].split("</aside>", 1)[0]
                     self.assertIn('class="catalog-image"', left)
                     self.assertIn('class="catalog-stats"', right)
