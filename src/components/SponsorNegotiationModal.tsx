@@ -5,9 +5,12 @@ import {
   type SponsorNegotiationState,
 } from '../services/tauriApi';
 import type { GameState } from '../types/game';
+import { formatShortCalendarDay } from '../utils/calendar';
 
 interface SponsorNegotiationModalProps {
   initialState: SponsorNegotiationState;
+  daysPerYear: number;
+  calendarLabels: Record<string, string>;
   onGameState: (state: GameState) => void;
   onClose: () => void;
 }
@@ -28,6 +31,8 @@ type Proposal = Record<string, number | boolean>;
 
 export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = ({
   initialState,
+  daysPerYear,
+  calendarLabels,
   onGameState,
   onClose,
 }) => {
@@ -38,6 +43,9 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const terminal = ['SIGNED', 'REJECTED', 'BANNED'].includes(state.status);
+  const activationDate = state.activation_day
+    ? formatShortCalendarDay(state.activation_day, daysPerYear, calendarLabels)
+    : 'the first day';
   const proposalSent = state.cold_call ? state.round > 0 : true;
   const targetOptions = state.target_options || [];
   const vehicleOptions = state.vehicle_options || [];
@@ -160,7 +168,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
             </p>
             {state.applies_next_year && (
               <p style={styles.notice}>
-                This agreement applies from next year (day {state.activation_day ?? 'the first day'}).
+                This agreement applies from next year ({activationDate}).
                 Any included car is unavailable until then.
               </p>
             )}

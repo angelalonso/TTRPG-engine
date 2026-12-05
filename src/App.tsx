@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
-import type { ActivityData, ChampionshipCompetitor, EventApproach, EventData, EventEligibility, GameState, ObjectTransactionEligibility, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
+import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ObjectTransactionEligibility, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
 import { getCharacteristic, getLabel } from './types/game';
 import { calendarMode, formatCalendarDay, formatEventDate, formatShortCalendarDay } from './utils/calendar';
 import { datasetAssetPath, datasetImagePath, datasetThumbnailPath } from './utils/assets';
@@ -899,6 +899,29 @@ export const App: React.FC = () => {
   const formatHeaderDay = (day: number) => {
     return formatShortCalendarDay(day, gameState.days_per_year, catalog.labels.values);
   };
+  const playerAgeAt = (day: number) => {
+    const daysAgo = Math.max(0, gameState.current_day - day);
+    const ageDays = Math.max(0, gameState.player.age_days - daysAgo);
+    return Math.floor(ageDays / Math.max(1, gameState.days_per_year));
+  };
+  const gtr2DefaultInstructions = (event: EventData, fallbackCar = '') => {
+    const requiredCars = event.required_object_ids
+      .split(';')
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .join(', ');
+    const template = getLabel(
+      catalog,
+      'gtr2_default_instructions',
+      "Go to 'Race Weekend' and choose: Track: {track} / Car: {car} / Opponents: {opponents} / Race Time: {race_time} / Qualy session, then complete the whole race and click below on the 'Continue button'",
+    );
+    const text = template
+      .replace('{track}', event.name)
+      .replace('{car}', requiredCars || fallbackCar || 'your car')
+      .replace('{opponents}', 'full grid')
+      .replace('{race_time}', event.start_time || 'the configured race time');
+    return `<p>${text}</p>`;
+  };
   const sortHeader = (
     label: string,
     column: string,
@@ -919,6 +942,26 @@ export const App: React.FC = () => {
     </button>
   );
 
+  const roundAwardsPoints = (eventId: string, questId: string) => {
+    const round = catalog.championship_rounds?.find((entry) =>
+      entry.event_id === eventId && (!questId || entry.championship_id === questId));
+    if (!round) return true;
+    return !['', 'no', 'false', '0', 'n'].includes(round.points_awarded.trim().toLowerCase());
+  };
+  const questLevel = (questId: string) =>
+    catalog.quests.find((quest) => quest.id === questId)?.level || 0;
+  const questFirstPrize = (questId: string) => {
+    const rewards = catalog.quests.find((quest) => quest.id === questId)?.championship_rewards || '';
+    const entry = rewards
+      .split(';')
+      .map((reward) => reward.trim())
+      .find((reward) => reward.startsWith('1:'));
+    return entry ? Number(entry.slice(2).trim()) || 0 : 0;
+  };
+  const questPaddockCred = (questId: string) =>
+    catalog.events
+      .filter((event) => event.quest_id === questId)
+      .reduce((total, event) => total + (event.charisma_reward || 0), 0);
   const upcomingEvents = catalog.events
     .filter((event) => event.day_of_year > 0 && !event.tags.split(';').some((tag) => tag.trim().toLowerCase() === 'activity'))
     .map((event) => {
@@ -931,10 +974,42 @@ export const App: React.FC = () => {
         event,
         daysUntil,
         ready: eligibility.some((option) => option.available),
+        scored: !event.quest_id || roundAwardsPoints(event.id, event.quest_id),
       };
     })
     .sort((left, right) => left.daysUntil - right.daysUntil);
-  const nextUpcomingEvent = upcomingEvents[0];
+  const latestHistoryEvent = (predicate: (event: EventData) => boolean) =>
+    [...gameState.event_history]
+      .sort((left, right) => right.entered_day - left.entered_day)
+      .map((history) => catalog.events.find((event) => event.id === history.event_id))
+      .find((event): event is EventData => Boolean(event) && predicate(event!));
+  const latestChampionshipEvent = latestHistoryEvent((event) => Boolean(event.quest_id));
+  const latestOneOffEvent = latestHistoryEvent((event) =>
+    !event.quest_id && event.tags.split(';').some((tag) => tag.trim().toLowerCase() === 'race'));
+  const enrolledQuestIds = new Set(
+    gameState.quest_memberships.map((membership) => membership.quest_id),
+  );
+  const nextEnrolledRace = enrolledQuestIds.size > 0
+    ? upcomingEvents.find((entry) =>
+      Boolean(entry.event.quest_id)
+      && enrolledQuestIds.has(entry.event.quest_id)
+      && entry.scored)
+    : undefined;
+  const fallbackEvents = enrolledQuestIds.size === 0
+    ? upcomingEvents.filter((entry) => {
+      if (entry.event.quest_id || entry.daysUntil > 30) return false;
+      if (!latestOneOffEvent) return true;
+      return entry.event.reward_pool > latestOneOffEvent.reward_pool
+        || (entry.event.charisma_reward || 0) > (latestOneOffEvent.charisma_reward || 0);
+    })
+    : [];
+  const bestNearbyEvent = fallbackEvents
+    .sort((left, right) =>
+      right.event.reward_pool - left.event.reward_pool
+      || questLevel(right.event.quest_id) - questLevel(left.event.quest_id)
+      || (right.event.charisma_reward || 0) - (left.event.charisma_reward || 0)
+      || left.daysUntil - right.daysUntil)[0];
+  const nextUpcomingEvent = enrolledQuestIds.size > 0 ? nextEnrolledRace : bestNearbyEvent;
   const latestResult = gameState.event_history.length > 0
     ? [...gameState.event_history].sort((left, right) => right.entered_day - left.entered_day)[0]
     : null;
@@ -1007,30 +1082,59 @@ export const App: React.FC = () => {
   };
 
   const renderDashboard = () => {
+    const currentMembership = [...gameState.quest_memberships]
+      .sort((left, right) => right.joined_day - left.joined_day)[0];
+    const goalBaselineQuest = currentMembership
+      ? catalog.quests.find((quest) => quest.id === currentMembership.quest_id)
+      : latestChampionshipEvent
+        ? catalog.quests.find((quest) => quest.id === latestChampionshipEvent.quest_id)
+        : undefined;
+    const baselineLevel = goalBaselineQuest?.level || 0;
+    const baselineFirstPrize = goalBaselineQuest ? questFirstPrize(goalBaselineQuest.id) : 0;
+    const baselinePaddockCred = goalBaselineQuest ? questPaddockCred(goalBaselineQuest.id) : 0;
     const careerGoals = catalog.quests
+      .filter((quest) => quest.type === 'championship' && quest.id !== goalBaselineQuest?.id)
       .map((quest) => {
+        const level = quest.level || 1;
+        const firstPrize = questFirstPrize(quest.id);
+        const paddockCred = questPaddockCred(quest.id);
+        return { quest, level, firstPrize, paddockCred };
+      })
+      .filter((goal) => !goalBaselineQuest
+        || goal.level > baselineLevel
+        || goal.firstPrize > baselineFirstPrize
+        || goal.paddockCred > baselinePaddockCred)
+      .sort((left, right) =>
+        right.level - left.level
+        || right.firstPrize - left.firstPrize
+        || right.paddockCred - left.paddockCred)
+      .slice(0, 3)
+      .map(({ quest, level, firstPrize, paddockCred }) => {
         const joined = gameState.quest_memberships.some((membership) => membership.quest_id === quest.id);
         const events = catalog.events.filter((event) => event.quest_id === quest.id);
         const completed = gameState.event_history.filter((history) => events.some((event) => event.id === history.event_id)).length;
         const eligibility = questEligibility[quest.id];
+        const metrics = `Level ${level} · 1st reward ${currency}${firstPrize.toLocaleString()} · ${paddockCred.toLocaleString()} paddock cred`;
         if (joined) {
           return {
             id: `progress:${quest.id}`,
             title: quest.name,
-            detail: `${completed}/${events.length} ${getLabel(catalog, 'event_count_name', eventPlural).toLowerCase()} completed`,
+            detail: `Level ${level} · In progress · ${completed}/${events.length} ${getLabel(catalog, 'event_count_name', eventPlural).toLowerCase()} completed`,
           };
         }
         if (eligibility?.can_join) {
           return {
             id: `join:${quest.id}`,
             title: `Enter ${quest.name}`,
-            detail: `Join fee ${currency}${quest.join_fee.toLocaleString()}`,
+            detail: metrics,
           };
         }
-        return null;
-      })
-      .filter((goal): goal is { id: string; title: string; detail: string } => goal !== null)
-      .slice(0, 3);
+        return {
+          id: `prepare:${quest.id}`,
+          title: `Prepare for ${quest.name}`,
+          detail: metrics,
+        };
+      });
 
     return (
     <div className="dashboard-grid" style={styles.dashboardGrid}>
@@ -1354,7 +1458,7 @@ export const App: React.FC = () => {
                     {contract.target_name ? ` · ${contract.target_name}` : ''}
                   </p>
                   <p>
-                    Active through day {contract.expires_day}
+                    Active through {formatHeaderDay(contract.expires_day)}
                   </p>
                   <p>
                     Initial: {currency}{contract.initial_money.toLocaleString()} ·
@@ -1429,6 +1533,37 @@ export const App: React.FC = () => {
                 })}
               </tbody>
             </table>
+            {(gameState.achievement_history || []).length > 0 && (
+              <>
+                <h2>Championship achievements</h2>
+                <table style={styles.dataTable}>
+                  <thead>
+                    <tr>
+                      <th style={styles.dataTableHeader}>Championship</th>
+                      <th style={styles.dataTableHeader}>Level</th>
+                      <th style={styles.dataTableHeader}>Position</th>
+                      <th style={styles.dataTableHeader}>Achieved at age</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...(gameState.achievement_history || [])]
+                      .sort((left, right) => right.achieved_day - left.achieved_day)
+                      .map((record) => (
+                        <tr key={record.id}>
+                          <td style={styles.dataTableCell}>{record.championship_name}</td>
+                          <td style={styles.dataTableCell}>{record.level}</td>
+                          <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>
+                            {record.position === 1 ? 'Champion' : `${record.position} place`}
+                          </td>
+                          <td style={styles.dataTableCell}>
+                            {playerAgeAt(record.achieved_day)} {playerAgeAt(record.achieved_day) === 1 ? 'year' : 'years'} old
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </>
+            )}
           </section>
         );
       })()}
@@ -1487,9 +1622,9 @@ export const App: React.FC = () => {
           )}
           {object.loaned && (
             <p style={styles.unavailableNotice}>
-              {getLabel(catalog, 'loaned_object_message', `Loaned ${objectLabel.toLowerCase()}; returned on day ${object.expires_day}.`)
+              {getLabel(catalog, 'loaned_object_message', `Loaned ${objectLabel.toLowerCase()}; returned on ${formatHeaderDay(object.expires_day)}.`)
                 .replace('{object_type}', catalogObjectType(object))
-                .replace('{day}', String(object.expires_day))}
+                .replace('{day}', formatHeaderDay(object.expires_day))}
             </p>
           )}
           {definedCosts(object).map(({ index, id, cost }) => (
@@ -1516,7 +1651,26 @@ export const App: React.FC = () => {
           ) : (
             <button onClick={() => setConfirmation({
               title: getLabel(catalog, 'sell_object_title', `Sell ${objectLabel.toLowerCase()}?`),
-              message: `Sell ${object.name}? This action cannot be undone.`,
+              message: (() => {
+                const definitionId = object.definition_id || object.id;
+                const dependents = object.object_type === 'trailer'
+                  ? gameState.player.inventory
+                    .filter((owned) => {
+                      if (owned.id === object.id) return false;
+                      const definition = catalog.objects.find((candidate) =>
+                        candidate.id === (owned.definition_id || owned.id));
+                      return definition?.requires_object_ids
+                        ?.split(';')
+                        .map((id) => id.trim())
+                        .includes(definitionId);
+                    })
+                    .map((owned) => owned.name)
+                  : [];
+                const warning = dependents.length > 0
+                  ? `\n\nWarning: ${dependents.join(', ')} still requires this trailer. Selling it will make events requiring that vehicle unavailable until you buy a replacement trailer.`
+                  : '';
+                return `Sell ${object.name}? This action cannot be undone.${warning}`;
+              })(),
               confirmLabel: getLabel(catalog, 'sell_action_name', 'Sell'),
               onConfirm: () => {
                 setConfirmation(null);
@@ -2038,17 +2192,10 @@ export const App: React.FC = () => {
                         setGtr2Instructions({ event, objectId: object.id, html });
                         return;
                       } catch {
-                        const requiredCars = event.required_object_ids
-                          .split(';')
-                          .map((id) => id.trim())
-                          .filter(Boolean)
-                          .join(', ');
                         setGtr2Instructions({
                           event,
                           objectId: object.id,
-                          html: `<p>Start GTR2 and select <strong>${event.name}</strong>.</p>
-                            <p>Use the event track and the required car/equipment: <strong>${requiredCars || object.name}</strong>.</p>
-                            <p>Run the event, then continue to import or enter the results.</p>`,
+                          html: gtr2DefaultInstructions(event, object.name),
                         });
                         return;
                       }
@@ -3463,8 +3610,7 @@ export const App: React.FC = () => {
                 try {
                   html = await loadDatasetText(`html/${event.id}_gtr2.html`);
                 } catch {
-                  html = `<p>Start GTR2 and select <strong>${event.name}</strong>.</p>
-                    <p>Run the event on the configured track, then continue to import the results.</p>`;
+                  html = gtr2DefaultInstructions(event, objectId);
                 }
                 setRentalEventId(null);
                 setGtr2Instructions({ event, objectId, html, rented: true });
@@ -3565,7 +3711,7 @@ export const App: React.FC = () => {
             autodetectRaceResultsPlugin(resultPrompt.id, resultsFile)
           }
           onChooseResultFile={async () => selectRaceResultsFile(resultsDirectory)}
-          onSubmitPlugin={async (pluginResponse, approach) => {
+          onSubmitPlugin={async (pluginResponse) => {
             const eventResult = await submitEventResult(
               resultPrompt.id,
               pluginResponse.result,
@@ -3574,7 +3720,6 @@ export const App: React.FC = () => {
               pluginResponse.competitors,
               pluginResponse,
               pluginResponse.pole_position,
-              approach,
             );
             setResultPrompt(null);
             setGameState(await getGameState());
@@ -3592,8 +3737,8 @@ export const App: React.FC = () => {
               ].join('\n'),
             });
           }}
-          onSubmit={async (result, damageType, approach) => {
-            const eventResult = await submitEventResult(resultPrompt.id, result, damageType, undefined, [], undefined, false, approach);
+          onSubmit={async (result, damageType) => {
+            const eventResult = await submitEventResult(resultPrompt.id, result, damageType, undefined, [], undefined, false);
             setResultPrompt(null);
             setGameState(await getGameState());
             setFeedback({
@@ -3622,7 +3767,6 @@ export const App: React.FC = () => {
             playerPosition: number,
             competitors: ChampionshipCompetitor[],
             polePosition: boolean,
-            approach: EventApproach,
           ) => {
             const recordedEntry = gameState.pending_events.find((entry) => entry.id === resultPrompt.id);
             const eventResult = await submitEventResult(
@@ -3633,7 +3777,6 @@ export const App: React.FC = () => {
               competitors,
               undefined,
               polePosition,
-              approach,
             );
             setResultPrompt(null);
             setGameState(await getGameState());
@@ -3709,6 +3852,8 @@ export const App: React.FC = () => {
       {sponsorNegotiation && (
         <SponsorNegotiationModal
           initialState={sponsorNegotiation}
+          daysPerYear={gameState.days_per_year}
+          calendarLabels={catalog.labels.values}
           onGameState={setGameState}
           onClose={() => setSponsorNegotiation(null)}
         />

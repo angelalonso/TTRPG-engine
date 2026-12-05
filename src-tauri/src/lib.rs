@@ -20,7 +20,7 @@ use rand::RngExt;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write as IoWrite};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -29,6 +29,20 @@ use tauri::{Manager, State};
 
 pub(crate) fn default_true() -> bool {
     true
+}
+
+fn indent_html_lines(lines: Vec<String>, indent: usize) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    let padding = " ".repeat(indent);
+    let closing_padding = " ".repeat(indent.saturating_sub(2));
+    format!(
+        "\n{}{}\n{}",
+        padding,
+        lines.join(&format!("\n{padding}")),
+        closing_padding
+    )
 }
 
 fn championship_rewards_html(value: &str) -> String {
@@ -43,16 +57,19 @@ fn championship_rewards_html(value: &str) -> String {
             Some((position, amount.trim().to_owned()))
         })
         .collect();
-    entries
-        .into_iter()
-        .map(|(position, amount)| {
-            format!(
-                "<li><span class=\"catalog-label\">{} PLACE</span><span class=\"catalog-value\">£{}</span></li>",
-                ordinal(position),
-                escape_dataset_html(&amount),
-            )
-        })
-        .collect()
+    indent_html_lines(
+        entries
+            .into_iter()
+            .map(|(position, amount)| {
+                format!(
+                    "<li><span class=\"catalog-label\">{} PLACE</span><span class=\"catalog-value\">£{}</span></li>",
+                    ordinal(position),
+                    escape_dataset_html(&amount),
+                )
+            })
+            .collect(),
+        18,
+    )
 }
 
 fn ordinal(value: u32) -> String {
@@ -508,17 +525,39 @@ fn championship_points(quest: &QuestData, position: u32, pole: bool) -> u32 {
                 0
             }
         });
-    position_points + if pole { quest.pole_points.max(0.0).round() as u32 } else { 0 }
+    position_points
+        + if pole {
+            quest.pole_points.max(0.0).round() as u32
+        } else {
+            0
+        }
 }
 
-fn calculate_championship_standings(
+fn championship_round_awards_points(game: &GameState, quest_id: &str, event_id: &str) -> bool {
+    game.catalog
+        .championship_rounds
+        .iter()
+        .find(|round| round.championship_id == quest_id && round.event_id == event_id)
+        .map(|round| {
+            !matches!(
+                normalized(&round.points_awarded).as_str(),
+                "" | "no" | "false" | "0" | "n"
+            )
+        })
+        .unwrap_or(true)
+}
+
+fn calculate_championship_standings_from_results(
     game: &GameState,
     quest_id: &str,
-    current_player_position: Option<u32>,
-    current_competitors: &[ChampionshipCompetitor],
-    current_pole: bool,
+    results: &[ChampionshipResult],
 ) -> Vec<ChampionshipStanding> {
-    let Some(quest) = game.catalog.quests.iter().find(|quest| quest.id == quest_id) else {
+    let Some(quest) = game
+        .catalog
+        .quests
+        .iter()
+        .find(|quest| quest.id == quest_id)
+    else {
         return Vec::new();
     };
     let mut points = HashMap::<String, u32>::new();
@@ -529,11 +568,18 @@ fn calculate_championship_standings(
         }
         *points.entry(name.to_string()).or_default() += championship_points(quest, position, pole);
     };
-    for result in &game.championship_results {
-        let Some(event) = game.catalog.events.iter().find(|event| event.id == result.event_id) else {
+    for result in results {
+        let Some(event) = game
+            .catalog
+            .events
+            .iter()
+            .find(|event| event.id == result.event_id)
+        else {
             continue;
         };
-        if event.quest_id != quest_id {
+        if event.quest_id != quest_id
+            || !championship_round_awards_points(game, quest_id, &event.id)
+        {
             continue;
         }
         add(
@@ -549,18 +595,6 @@ fn calculate_championship_standings(
             add(&competitor.name, competitor.position, false);
         }
     }
-    add(
-        if game.player.name.trim().is_empty() {
-            "You"
-        } else {
-            &game.player.name
-        },
-        current_player_position.unwrap_or(0),
-        current_pole,
-    );
-    for competitor in current_competitors {
-        add(&competitor.name, competitor.position, false);
-    }
     let mut standings = points
         .into_iter()
         .map(|(name, points)| ChampionshipStanding { name, points })
@@ -572,6 +606,27 @@ fn calculate_championship_standings(
             .then_with(|| left.name.cmp(&right.name))
     });
     standings
+}
+
+fn calculate_championship_standings(
+    game: &GameState,
+    quest_id: &str,
+    current_event_id: &str,
+    current_player_position: Option<u32>,
+    current_competitors: &[ChampionshipCompetitor],
+    current_pole: bool,
+) -> Vec<ChampionshipStanding> {
+    let mut results = game.championship_results.clone();
+    if championship_round_awards_points(game, quest_id, current_event_id) {
+        results.push(ChampionshipResult {
+            event_id: current_event_id.to_string(),
+            race_day: game.current_day,
+            player_position: current_player_position.unwrap_or(0),
+            competitors: current_competitors.to_vec(),
+            pole_position: current_pole,
+        });
+    }
+    calculate_championship_standings_from_results(game, quest_id, &results)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -654,6 +709,8 @@ pub struct GameState {
     pub pending_events: Vec<PendingEvent>,
     #[serde(default)]
     pub event_history: Vec<EventHistory>,
+    #[serde(default)]
+    pub achievement_history: Vec<AchievementRecord>,
     #[serde(default, alias = "championship_memberships")]
     pub quest_memberships: Vec<QuestMembership>,
     #[serde(default)]
@@ -961,6 +1018,17 @@ pub struct EventHistory {
     pub pole_position: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct AchievementRecord {
+    pub id: String,
+    pub championship_id: String,
+    pub championship_name: String,
+    pub level: u32,
+    pub position: u32,
+    pub achieved_day: u32,
+    pub win: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CostOccurrence {
     pub id: String,
@@ -1249,6 +1317,7 @@ fn run_race_results_plugin_with_file(
         "competitors": competitors,
         "previous_results": game.championship_results,
         "events": game.catalog.events,
+        "championship_rounds": game.catalog.championship_rounds,
         "results_directory": configured_game_results_directory(),
         "results_file": results_file,
     });
@@ -1481,8 +1550,225 @@ fn is_final_championship_race(game: &GameState, event: &EventData) -> bool {
             }))
 }
 
+fn achievement_record_id(championship_id: &str, position: u32) -> String {
+    format!("championship_{}_{}", championship_id, position)
+}
+
+fn award_championship_achievement(
+    game: &mut GameState,
+    quest: &QuestData,
+    position: u32,
+    achieved_day: u32,
+    announce: bool,
+) -> bool {
+    if position == 0 || position > 3 {
+        return false;
+    }
+    let mut changed = false;
+    if let Some(base_trophy) = game
+        .catalog
+        .objects
+        .iter()
+        .find(|object| object.object_type == "achievements")
+        .cloned()
+    {
+        let trophy_id = format!("trophy_{}_{}_level_{}", quest.id, position, quest.level);
+        if !game
+            .player
+            .inventory
+            .iter()
+            .any(|object| object.id == trophy_id || object.definition_id == trophy_id)
+        {
+            let mut trophy = base_trophy;
+            trophy.id = trophy_id;
+            trophy.name = format!(
+                "{} - {} place Trophy (Level {})",
+                quest.name, position, quest.level
+            );
+            trophy.trophy_championship = quest.name.clone();
+            trophy.trophy_position = position;
+            trophy.trophy_level = quest.level;
+            let owned = build_owned_object(&trophy, game, false, 0);
+            game.player.inventory.push(owned);
+            changed = true;
+            if announce && position == 1 {
+                queue_progression_alert(
+                    game,
+                    &format!("achievement_championship_win_{}", quest.id),
+                    "Championship won",
+                    format!(
+                        "You won {}. Check the championship calendar for the next higher-level series you can now prepare to enter.",
+                        quest.name
+                    ),
+                );
+            }
+        }
+    }
+    let achievement_id = achievement_record_id(&quest.id, position);
+    if !game
+        .achievement_history
+        .iter()
+        .any(|record| record.id == achievement_id)
+    {
+        game.achievement_history.push(AchievementRecord {
+            id: achievement_id,
+            championship_id: quest.id.clone(),
+            championship_name: quest.name.clone(),
+            level: quest.level,
+            position,
+            achieved_day,
+            win: position == 1,
+        });
+        changed = true;
+    }
+    changed
+}
+
+fn backfill_achievement_history(game: &mut GameState) -> bool {
+    let mut changed = false;
+    let inventory_len = game.player.inventory.len();
+    let mut seen_achievement_definitions = HashSet::<String>::new();
+    game.player.inventory.retain(|object| {
+        if !object.object_type.eq_ignore_ascii_case("achievements") {
+            return true;
+        }
+        let definition = if !object.definition_id.trim().is_empty() {
+            object.definition_id.clone()
+        } else {
+            object.id.clone()
+        };
+        seen_achievement_definitions.insert(definition)
+    });
+    changed |= game.player.inventory.len() != inventory_len;
+    let records = game
+        .player
+        .inventory
+        .iter()
+        .filter(|object| {
+            object.object_type == "achievements"
+                && !object.trophy_championship.trim().is_empty()
+                && object.trophy_position > 0
+        })
+        .map(|object| {
+            let quest = game.catalog.quests.iter().find(|quest| {
+                quest
+                    .name
+                    .eq_ignore_ascii_case(object.trophy_championship.trim())
+            });
+            let championship_id = quest
+                .map(|quest| quest.id.clone())
+                .unwrap_or_else(|| normalized(&object.trophy_championship).replace(' ', "_"));
+            AchievementRecord {
+                id: achievement_record_id(&championship_id, object.trophy_position),
+                championship_id,
+                championship_name: object.trophy_championship.clone(),
+                level: object.trophy_level,
+                position: object.trophy_position,
+                achieved_day: object.purchase_day,
+                win: object.trophy_position == 1,
+            }
+        })
+        .collect::<Vec<_>>();
+    for record in records {
+        if !game
+            .achievement_history
+            .iter()
+            .any(|existing| existing.id == record.id)
+        {
+            game.achievement_history.push(record);
+            changed = true;
+        }
+    }
+
+    let championships = game
+        .catalog
+        .quests
+        .iter()
+        .filter(|quest| {
+            quest.quest_type.eq_ignore_ascii_case("championship") && !quest.id.trim().is_empty()
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    let days_per_year = game.days_per_year.max(1);
+    for quest in championships {
+        let final_event_id = game
+            .catalog
+            .events
+            .iter()
+            .filter(|event| {
+                event.quest_id == quest.id
+                    && championship_round_awards_points(game, &quest.id, &event.id)
+            })
+            .max_by_key(|event| event.day_of_year)
+            .map(|event| event.id.clone());
+        let Some(final_event_id) = final_event_id else {
+            continue;
+        };
+        let mut seasons = BTreeMap::<u32, Vec<ChampionshipResult>>::new();
+        for result in &game.championship_results {
+            let Some(event) = game
+                .catalog
+                .events
+                .iter()
+                .find(|event| event.id == result.event_id)
+            else {
+                continue;
+            };
+            if event.quest_id != quest.id {
+                continue;
+            }
+            let season = result.race_day.saturating_sub(1) / days_per_year;
+            seasons.entry(season).or_default().push(result.clone());
+        }
+        for results in seasons.values() {
+            let Some(final_result) = results
+                .iter()
+                .find(|result| result.event_id == final_event_id)
+            else {
+                continue;
+            };
+            let standings = calculate_championship_standings_from_results(game, &quest.id, results);
+            let Some(position) = standings.iter().position(|standing| {
+                standing.name.eq_ignore_ascii_case("you")
+                    || (!game.player.name.trim().is_empty()
+                        && standing.name.eq_ignore_ascii_case(game.player.name.trim()))
+            }) else {
+                continue;
+            };
+            if award_championship_achievement(
+                game,
+                &quest,
+                position as u32 + 1,
+                final_result.race_day,
+                false,
+            ) {
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 fn label(catalog: &GameCatalog, key: &str, fallback: &str) -> String {
     catalog.labels.get(key, fallback)
+}
+
+fn format_calendar_day(catalog: &GameCatalog, day_of_year: u32) -> String {
+    if label(catalog, "calendar_mode", "monthdays_weekdays") != "monthdays_weekdays" {
+        return format!("Day {}", day_of_year);
+    }
+    const MONTH_LENGTHS: [u32; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    const MONTH_ABBREVIATIONS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let mut remaining = day_of_year.max(1);
+    let mut month = 0usize;
+    while month < MONTH_LENGTHS.len() && remaining > MONTH_LENGTHS[month] {
+        remaining -= MONTH_LENGTHS[month];
+        month += 1;
+    }
+    let month = month.min(MONTH_LENGTHS.len() - 1);
+    format!("{:02}.{}.", remaining, MONTH_ABBREVIATIONS[month])
 }
 
 fn config_u32(catalog: &GameCatalog, key: &str, fallback: u32) -> u32 {
@@ -2806,23 +3092,13 @@ fn missing_object_prerequisites(
     object: &engine::loader::ObjectData,
 ) -> Vec<String> {
     let owns = |id: &str| {
-        let required_group = game
-            .catalog
-            .objects
+        let Some(required) = game.catalog.object(id) else {
+            return false;
+        };
+        game.player
+            .inventory
             .iter()
-            .find(|candidate| candidate.id == id)
-            .map(|candidate| candidate.requirement_group.trim())
-            .filter(|group| !group.is_empty());
-        game.player.inventory.iter().any(|owned| {
-            owned_matches_definition(owned, id)
-                || required_group.is_some_and(|group| {
-                    game.catalog
-                        .objects
-                        .iter()
-                        .find(|candidate| owned_matches_definition(owned, &candidate.id))
-                        .is_some_and(|candidate| candidate.requirement_group.trim() == group)
-                })
-        })
+            .any(|owned| owned_satisfies_object_requirement(game, owned, required))
     };
     let mut requirements: Vec<String> = object
         .requires_object_ids
@@ -2979,6 +3255,40 @@ fn same_requirement_group(left: &str, right: &str) -> bool {
     !left.trim().is_empty() && normalized(left) == normalized(right)
 }
 
+fn owned_satisfies_object_requirement(
+    game: &GameState,
+    owned: &OwnedObject,
+    required: &engine::loader::ObjectData,
+) -> bool {
+    if owned_matches_definition(owned, &required.id) {
+        return true;
+    }
+    if required.requirement_group.trim().is_empty() {
+        return false;
+    }
+    let Some(owned_definition) = game
+        .catalog
+        .objects
+        .iter()
+        .find(|candidate| owned_matches_definition(owned, &candidate.id))
+    else {
+        return false;
+    };
+    if !same_requirement_group(
+        &owned_definition.requirement_group,
+        &required.requirement_group,
+    ) {
+        return false;
+    }
+    if required.object_type.eq_ignore_ascii_case("trailer")
+        || owned_definition.object_type.eq_ignore_ascii_case("trailer")
+    {
+        return owned_definition.object_type.eq_ignore_ascii_case("trailer")
+            && owned_definition.price >= required.price;
+    }
+    true
+}
+
 fn missing_event_object_prerequisite(game: &GameState, event: &EventData) -> Option<String> {
     if !event_is_motorsport(event) {
         return None;
@@ -2990,20 +3300,11 @@ fn missing_event_object_prerequisite(game: &GameState, event: &EventData) -> Opt
         .filter(|id| !id.is_empty())
         .filter_map(|id| {
             let definition = game.catalog.object(id)?;
-            let satisfied = owns_object_id(game, id)
-                || (!definition.requirement_group.trim().is_empty()
-                    && game.player.inventory.iter().any(|owned| {
-                        game.catalog
-                            .objects
-                            .iter()
-                            .find(|candidate| owned_matches_definition(owned, &candidate.id))
-                            .is_some_and(|owned_definition| {
-                                same_requirement_group(
-                                    &owned_definition.requirement_group,
-                                    &definition.requirement_group,
-                                )
-                            })
-                    }));
+            let satisfied = game
+                .player
+                .inventory
+                .iter()
+                .any(|owned| owned_satisfies_object_requirement(game, owned, definition));
             (!definition.object_type.eq_ignore_ascii_case("vehicle") && !satisfied)
                 .then(|| definition.name.clone())
         })
@@ -3137,8 +3438,9 @@ fn rental_event_error(game: &GameState, event: &EventData, object_id: &str) -> R
     let day_of_year = ((game.current_day - 1) % game.days_per_year) + 1;
     if event.day_of_year != day_of_year {
         return Err(format!(
-            "Event is scheduled for day {}, today is day {}.",
-            event.day_of_year, day_of_year
+            "Event is scheduled for {}, today is {}.",
+            format_calendar_day(&game.catalog, event.day_of_year),
+            format_calendar_day(&game.catalog, day_of_year)
         ));
     }
     let entry_id = format!("event_entry_{}_{}", event.id, game.current_day);
@@ -3881,6 +4183,7 @@ fn create_initial_state() -> GameState {
         cost_ledger: vec![],
         pending_events: vec![],
         event_history: vec![],
+        achievement_history: vec![],
         quest_memberships: vec![],
         quest_runs: vec![],
         reward_receipts: vec![],
@@ -3947,6 +4250,7 @@ pub fn new_game_seeded(dataset_path: impl Into<String>, seed: u64) -> GameState 
         cost_ledger: vec![],
         pending_events: vec![],
         event_history: vec![],
+        achievement_history: vec![],
         quest_memberships: vec![],
         quest_runs: vec![],
         reward_receipts: vec![],
@@ -4112,6 +4416,38 @@ fn validate_player_started_event(game: &GameState, event: &EventData) -> Result<
     if job_start_blocked(game, event) {
         return Err("This job cannot be started alongside your current jobs.".into());
     }
+    if !event.required_license_id.trim().is_empty()
+        && !owns_object_id(game, event.required_license_id.trim())
+    {
+        return Err(format!(
+            "Cannot start '{}': required licence '{}' is missing.",
+            event.name, event.required_license_id
+        ));
+    }
+    for required_id in event
+        .required_object_ids
+        .split(';')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        let Some(definition) = game.catalog.object(required_id) else {
+            return Err(format!(
+                "Action '{}' references unknown required object '{}'",
+                event.name, required_id
+            ));
+        };
+        let satisfied = game
+            .player
+            .inventory
+            .iter()
+            .any(|owned| owned_satisfies_object_requirement(game, owned, definition));
+        if !satisfied {
+            return Err(format!(
+                "Cannot start '{}': required equipment '{}' is missing.",
+                event.name, definition.name
+            ));
+        }
+    }
     let needs_encounter = event.resolution_method.eq_ignore_ascii_case("encounter")
         || !event.encounter_id.trim().is_empty();
     if needs_encounter
@@ -4139,8 +4475,9 @@ fn validate_event_entry(
     let day_of_year = ((game.current_day - 1) % game.days_per_year) + 1;
     if event.day_of_year != day_of_year {
         return Err(format!(
-            "Event is scheduled for day {}, today is day {}.",
-            event.day_of_year, day_of_year
+            "Event is scheduled for {}, today is {}.",
+            format_calendar_day(&game.catalog, event.day_of_year),
+            format_calendar_day(&game.catalog, day_of_year)
         ));
     }
     if !event.quest_id.trim().is_empty()
@@ -4277,6 +4614,28 @@ fn validate_event_entry(
             "Cannot enter '{}': a vehicle owned by the player is required.",
             event.name
         ));
+    }
+    if let Some(owned) = object {
+        if let Some(definition) = game
+            .catalog
+            .objects
+            .iter()
+            .find(|definition| owned_matches_definition(owned, &definition.id))
+        {
+            if let Some(missing) = missing_object_prerequisites(game, definition).first() {
+                let missing_name = game
+                    .catalog
+                    .objects
+                    .iter()
+                    .find(|candidate| candidate.id == *missing)
+                    .map(|candidate| candidate.name.clone())
+                    .unwrap_or_else(|| missing.clone());
+                return Err(format!(
+                    "Cannot enter '{}': required equipment '{}' is missing.",
+                    event.name, missing_name
+                ));
+            }
+        }
     }
     if !event_allows_any_vehicle(game, event)
         && object.is_some_and(|object| {
@@ -4597,24 +4956,9 @@ fn player_object_does_not_match_requirement(
         .filter(|id| !id.is_empty());
     required.clone().next().is_some()
         && !required.into_iter().any(|id| {
-            owned_matches_definition(object, id)
-                || game
-                    .catalog
-                    .objects
-                    .iter()
-                    .find(|candidate| candidate.id == id)
-                    .and_then(|required| {
-                        let owned_definition =
-                            game.catalog.objects.iter().find(|candidate| {
-                                owned_matches_definition(object, &candidate.id)
-                            })?;
-                        same_requirement_group(
-                            &required.requirement_group,
-                            &owned_definition.requirement_group,
-                        )
-                        .then_some(true)
-                    })
-                    .unwrap_or(false)
+            game.catalog
+                .object(id)
+                .is_some_and(|required| owned_satisfies_object_requirement(game, object, required))
         })
 }
 
@@ -4988,6 +5332,21 @@ fn resolve_encounter_in_place(
                                 obligation_states: HashMap::new(),
                             });
                         }
+                        let sponsored_trailer = game
+                            .catalog
+                            .object(action.sponsor_object_id.trim())
+                            .and_then(|car| {
+                                car.requires_object_ids
+                                    .split(';')
+                                    .map(str::trim)
+                                    .find(|id| {
+                                        !id.is_empty()
+                                            && game.catalog.object(id).is_some_and(|object| {
+                                                object.object_type.eq_ignore_ascii_case("trailer")
+                                            })
+                                    })
+                            })
+                            .map(str::to_string);
                         let sponsored_ids = std::iter::once(action.sponsor_object_id.clone())
                             .chain(
                                 action
@@ -4997,10 +5356,7 @@ fn resolve_encounter_in_place(
                                     .filter(|id| !id.is_empty())
                                     .map(str::to_string),
                             )
-                            .chain(
-                                (!action.sponsor_object_id.trim().is_empty())
-                                    .then_some("open_trailer".to_string()),
-                            );
+                            .chain(sponsored_trailer);
                         for object_id in sponsored_ids {
                             if game
                                 .player
@@ -5830,10 +6186,11 @@ fn decode_save_payload_for_dataset(
     }
     let mut state = serde_json::from_value(hydrated)
         .map_err(|error| format!("Cannot decode save state: {error}"))?;
+    let achievements_repaired = backfill_achievement_history(&mut state);
     let removed_one_time_jobs = remove_one_time_job_active_events(&mut state);
     Ok(DecodedSave {
         state,
-        needs_upgrade: needs_upgrade || removed_one_time_jobs,
+        needs_upgrade: needs_upgrade || achievements_repaired || removed_one_time_jobs,
     })
 }
 
@@ -6679,8 +7036,9 @@ fn advance_one_day(game: &mut GameState) -> Result<(), String> {
                     event_title
                 },
                 format!(
-                    "Today is day {}: '{}' is scheduled.",
-                    day_of_year, event.name
+                    "Today is {}: '{}' is scheduled.",
+                    format_calendar_day(&game.catalog, day_of_year),
+                    event.name
                 ),
             );
         }
@@ -8375,7 +8733,11 @@ fn apply_sponsor_agreement(
             stamina_cost,
             initial_money,
             if starts_day > game.current_day {
-                format!("; benefits begin on day {}", starts_day)
+                let day_of_year = ((starts_day - 1) % game.days_per_year) + 1;
+                format!(
+                    "; benefits begin on {}",
+                    format_calendar_day(&game.catalog, day_of_year)
+                )
             } else {
                 String::new()
             }
@@ -9178,30 +9540,37 @@ fn resolve_event_result_in_place(
             }
         }
     }
-    let (result, player_position, competitors, mut championship_standings, damage_type, pole_position) =
-        if let Some(response) = plugin_response {
-            (
-                response.result,
-                Some(response.player_position).filter(|position| *position > 0),
-                response.competitors,
-                response.standings,
-                response.damage_type,
-                response.pole_position || pole_position,
-            )
-        } else {
-            (
-                result,
-                player_position,
-                competitors,
-                Vec::new(),
-                damage_type,
-                false,
-            )
-        };
+    let (
+        result,
+        player_position,
+        competitors,
+        mut championship_standings,
+        damage_type,
+        pole_position,
+    ) = if let Some(response) = plugin_response {
+        (
+            response.result,
+            Some(response.player_position).filter(|position| *position > 0),
+            response.competitors,
+            response.standings,
+            response.damage_type,
+            response.pole_position || pole_position,
+        )
+    } else {
+        (
+            result,
+            player_position,
+            competitors,
+            Vec::new(),
+            damage_type,
+            false,
+        )
+    };
     if championship_standings.is_empty() && !event.quest_id.trim().is_empty() {
         championship_standings = calculate_championship_standings(
             game,
             &event.quest_id,
+            &event.id,
             player_position,
             &competitors,
             pole_position,
@@ -9289,16 +9658,20 @@ fn resolve_event_result_in_place(
     };
     let success = reported_success && random_outcome.is_none() && random_result.is_none();
     let final_championship_race = is_final_championship_race(game, &event);
-    let final_championship_reward = if success && final_championship_race {
-        let championship_position = championship_standings
+    let final_championship_position = if final_championship_race {
+        championship_standings
             .iter()
             .position(|standing| {
                 standing.name.eq_ignore_ascii_case("you")
                     || (!game.player.name.trim().is_empty()
                         && standing.name.eq_ignore_ascii_case(game.player.name.trim()))
             })
-            .map(|position| position as u32 + 1);
-        championship_position
+            .map(|position| position as u32 + 1)
+    } else {
+        None
+    };
+    let final_championship_reward = if success && final_championship_race {
+        final_championship_position
             .and_then(|position| {
                 game.catalog
                     .quests
@@ -9523,7 +9896,7 @@ fn resolve_event_result_in_place(
             },
         });
     }
-    if success && final_championship_race && matches!(player_position, Some(1..=3)) {
+    if let Some(position) = final_championship_position.filter(|position| *position <= 3) {
         if let Some(quest) = game
             .catalog
             .quests
@@ -9531,45 +9904,7 @@ fn resolve_event_result_in_place(
             .find(|quest| quest.id == event.quest_id)
             .cloned()
         {
-            if let Some(base_trophy) = game
-                .catalog
-                .objects
-                .iter()
-                .find(|object| object.object_type == "achievements")
-                .cloned()
-            {
-                let position = player_position.unwrap_or_default();
-                let trophy_id = format!("trophy_{}_{}_level_{}", quest.id, position, quest.level);
-                if !game
-                    .player
-                    .inventory
-                    .iter()
-                    .any(|object| object.id == trophy_id)
-                {
-                    let mut trophy = base_trophy;
-                    trophy.id = trophy_id;
-                    trophy.name = format!(
-                        "{} - {} place Trophy (Level {})",
-                        quest.name, position, quest.level
-                    );
-                    trophy.trophy_championship = quest.name.clone();
-                    trophy.trophy_position = position;
-                    trophy.trophy_level = quest.level;
-                    let owned = build_owned_object(&trophy, game, false, 0);
-                    game.player.inventory.push(owned);
-                    if position == 1 {
-                        queue_progression_alert(
-                            game,
-                            &format!("achievement_championship_win_{}", quest.id),
-                            "Championship won",
-                            format!(
-                                "You won {}. Check the championship calendar for the next higher-level series you can now prepare to enter.",
-                                quest.name
-                            ),
-                        );
-                    }
-                }
-            }
+            award_championship_achievement(game, &quest, position, entry.entered_day, true);
         }
     }
     game.pending_events.remove(entry_index);
@@ -9714,7 +10049,8 @@ fn submit_event_result(
         .find(|entry| entry.id == entry_id)
         .map(|entry| entry.event_id.clone())
         .unwrap_or_else(|| entry_id.clone());
-    let approach = approach.unwrap_or_else(|| "balanced".into());
+    let _requested_approach = approach;
+    let approach = "balanced".to_string();
     let action_key = format!(
         "resolve_pending_event:{event_id}:{result}:{}:{approach}",
         player_position.map_or_else(|| "none".into(), |position| position.to_string()),
@@ -10324,34 +10660,68 @@ fn render_editor_html_template(template: &str, values: &[(&str, &str)]) -> Strin
 }
 
 fn rewards_html(value: &str) -> String {
-    value
-        .split(';')
-        .filter_map(|entry| {
-            let (position, amount) = entry.split_once(':')?;
-            Some(format!(
-                "<li><span class=\"catalog-label\">{}</span> <span class=\"catalog-value\">£{}</span></li>",
-                escape_dataset_html(position.trim()),
-                escape_dataset_html(amount.trim()),
-            ))
-        })
-        .collect()
+    indent_html_lines(
+        value
+            .split(';')
+            .filter_map(|entry| {
+                let (position, amount) = entry.split_once(':')?;
+                Some(format!(
+                    "<li><span class=\"catalog-label\">{}</span> <span class=\"catalog-value\">£{}</span></li>",
+                    escape_dataset_html(position.trim()),
+                    escape_dataset_html(amount.trim()),
+                ))
+            })
+            .collect(),
+        20,
+    )
 }
 
 const DEFAULT_CAR_HTML_TEMPLATE: &str = r#"<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{name}}</title><link rel="stylesheet" href="./gtr-theme.css"><link rel="stylesheet" href="./gtr-card.css"></head>
-<body class="catalog-page"><div class="catalog-container">
-<main class="catalog-card red"><div class="catalog-card-inner">
-<div class="catalog-image"><img src="../img/{{id}}.jpeg" alt="{{name}}"></div>
-</div></main>
-<aside class="catalog-side red"><h1>{{name}}</h1>
-<section class="catalog-stats"><div class="catalog-stat"><span class="catalog-label">PRICE</span><span class="catalog-value">£{{price}}</span></div>
-<div class="catalog-stat"><span class="catalog-label">WEIGHT</span><span class="catalog-value">{{weight}} kg</span></div>
-<div class="catalog-stat"><span class="catalog-label">POWER</span><span class="catalog-value">{{power}} hp</span></div></section>
-<p><strong>Required equipment:</strong> {{trailer}}</p>
-<section class="catalog-details"><h2>MAINTENANCE COSTS</h2><ul>{{maintenance}}</ul></section>
-</aside></div></body></html>"#;
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{name}}</title>
+    <link rel="stylesheet" href="./gtr-theme.css">
+    <link rel="stylesheet" href="./gtr-card.css">
+  </head>
+  <body class="catalog-page">
+    <div class="catalog-container">
+      <main class="catalog-card red">
+        <div class="catalog-card-inner">
+          <div class="catalog-image">
+            <img src="../img/{{id}}.jpeg" alt="{{name}}">
+          </div>
+        </div>
+      </main>
+      <aside class="catalog-side red">
+        <h1>{{name}}</h1>
+        <section class="catalog-stats">
+          <div class="catalog-stat">
+            <span class="catalog-label">PRICE</span>
+            <span class="catalog-value">£{{price}}</span>
+          </div>
+          <div class="catalog-stat">
+            <span class="catalog-label">WEIGHT</span>
+            <span class="catalog-value">{{weight}} kg</span>
+          </div>
+          <div class="catalog-stat">
+            <span class="catalog-label">POWER</span>
+            <span class="catalog-value">{{power}} hp</span>
+          </div>
+        </section>
+        <p>
+          <strong>Required equipment:</strong>
+          {{trailer}}
+        </p>
+        <section class="catalog-details">
+          <h2>MAINTENANCE COSTS</h2>
+          <ul>{{maintenance}}</ul>
+        </section>
+      </aside>
+    </div>
+  </body>
+</html>"#;
 
 fn vehicle_html(
     template: &str,
@@ -10359,17 +10729,20 @@ fn vehicle_html(
     costs: &HashMap<String, DatasetCsvRow>,
     maintenance_ids: &[&str],
 ) -> String {
-    let maintenance = maintenance_ids
-        .iter()
-        .filter_map(|id| costs.get(*id))
-        .map(|cost| {
-            format!(
-                "<li><span class=\"catalog-label\">{}</span> <span class=\"catalog-value\">£{}</span></li>",
-                escape_dataset_html(&row_value(cost, "name").to_uppercase()),
-                row_value(cost, "amount")
-            )
-        })
-        .collect::<String>();
+    let maintenance = indent_html_lines(
+        maintenance_ids
+            .iter()
+            .filter_map(|id| costs.get(*id))
+            .map(|cost| {
+                format!(
+                    "<li><span class=\"catalog-label\">{}</span> <span class=\"catalog-value\">£{}</span></li>",
+                    escape_dataset_html(&row_value(cost, "name").to_uppercase()),
+                    row_value(cost, "amount")
+                )
+            })
+            .collect(),
+        12,
+    );
     render_editor_html_template(
         template,
         &[
@@ -11014,9 +11387,117 @@ fn generate_editor_thumbnail(source: &Path, target: &Path) -> Result<(), String>
         })
 }
 
-const DEFAULT_RACE_HTML_TEMPLATE: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{name}}</title><link rel="stylesheet" href="./gtr-theme.css"><link rel="stylesheet" href="./gtr-card.css"></head><body class="catalog-page"><div class="catalog-container"><main class="catalog-card red"><div class="catalog-card-inner"><div class="catalog-image"><img src="../img/{{image}}" alt="{{name}}"></div><section class="catalog-details"><h2>EVENT DETAILS</h2><ul><li><span class="catalog-label">DATE</span><span class="catalog-value">DAY {{day}}</span></li><li><span class="catalog-label">ENTRY FEE</span><span class="catalog-value">£{{fee}}</span></li><li><span class="catalog-label">REWARD POOL</span><span class="catalog-value">£{{reward}}</span></li><li><span class="catalog-label">POSITION REWARDS</span><span class="catalog-value"><ul>{{position_rewards}}</ul></span></li></ul></section></div></main><aside class="catalog-side red"><div class="catalog-logo-row"><img class="catalog-logo" src="../img/{{organizer_image}}" alt="Organizer logo"><div><h2>Organizer</h2></div></div><h1>{{name}}</h1><p>{{description}}</p></aside></div></body></html>"#;
+const DEFAULT_RACE_HTML_TEMPLATE: &str = r#"<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{name}}</title>
+    <link rel="stylesheet" href="./gtr-theme.css">
+    <link rel="stylesheet" href="./gtr-card.css">
+  </head>
+  <body class="catalog-page">
+    <div class="catalog-container">
+      <main class="catalog-card red">
+        <div class="catalog-card-inner">
+          <div class="catalog-image">
+            <img src="../img/{{image}}" alt="{{name}}">
+          </div>
+          <section class="catalog-details">
+            <h2>EVENT DETAILS</h2>
+            <ul>
+              <li>
+                <span class="catalog-label">DATE</span>
+                <span class="catalog-value">DAY {{day}}</span>
+              </li>
+              <li>
+                <span class="catalog-label">ENTRY FEE</span>
+                <span class="catalog-value">£{{fee}}</span>
+              </li>
+              <li>
+                <span class="catalog-label">REWARD POOL</span>
+                <span class="catalog-value">£{{reward}}</span>
+              </li>
+              <li>
+                <span class="catalog-label">POSITION REWARDS</span>
+                <span class="catalog-value">
+                  <ul>{{position_rewards}}</ul>
+                </span>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </main>
+      <aside class="catalog-side red">
+        <div class="catalog-logo-row">
+          <img class="catalog-logo" src="../img/{{organizer_image}}" alt="Organizer logo">
+          <div>
+            <h2>Organizer</h2>
+          </div>
+        </div>
+        <h1>{{name}}</h1>
+        <p>{{description}}</p>
+      </aside>
+    </div>
+  </body>
+</html>"#;
 
-const DEFAULT_JOB_HTML_TEMPLATE: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{name}}</title><link rel="stylesheet" href="./gtr-theme.css"><link rel="stylesheet" href="./gtr-card.css"></head><body class="catalog-page"><div class="catalog-container"><main class="catalog-card silver"><div class="catalog-card-inner"><div class="catalog-image"><img src="../img/{{image}}" alt="{{name}}"></div><section class="catalog-details"><h2>JOB DETAILS</h2><ul><li><span class="catalog-label">TYPE</span><span class="catalog-value">work</span></li><li><span class="catalog-label">STAMINA TO APPLY</span><span class="catalog-value">{{attempt_stamina}}</span></li><li><span class="catalog-label">SUCCESS RATE</span><span class="catalog-value">{{success_rate}}%</span></li><li><span class="catalog-label">STAMINA PER WORKDAY</span><span class="catalog-value">{{workday_stamina}}</span></li><li><span class="catalog-label">PAYOUT</span><span class="catalog-value">£{{payout}} / {{payout_frequency}}</span></li></ul></section></div></main><aside class="catalog-side silver"><div class="catalog-logo-row"><img class="catalog-logo" src="../img/{{logo_image}}" alt="Employer logo"><div><h2>Employer</h2></div></div><h1>{{name}}</h1><p>{{description}}</p></aside></div></body></html>"#;
+const DEFAULT_JOB_HTML_TEMPLATE: &str = r#"<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{name}}</title>
+    <link rel="stylesheet" href="./gtr-theme.css">
+    <link rel="stylesheet" href="./gtr-card.css">
+  </head>
+  <body class="catalog-page">
+    <div class="catalog-container">
+      <main class="catalog-card silver">
+        <div class="catalog-card-inner">
+          <div class="catalog-image">
+            <img src="../img/{{image}}" alt="{{name}}">
+          </div>
+          <section class="catalog-details">
+            <h2>JOB DETAILS</h2>
+            <ul>
+              <li>
+                <span class="catalog-label">TYPE</span>
+                <span class="catalog-value">work</span>
+              </li>
+              <li>
+                <span class="catalog-label">STAMINA TO APPLY</span>
+                <span class="catalog-value">{{attempt_stamina}}</span>
+              </li>
+              <li>
+                <span class="catalog-label">SUCCESS RATE</span>
+                <span class="catalog-value">{{success_rate}}%</span>
+              </li>
+              <li>
+                <span class="catalog-label">STAMINA PER WORKDAY</span>
+                <span class="catalog-value">{{workday_stamina}}</span>
+              </li>
+              <li>
+                <span class="catalog-label">PAYOUT</span>
+                <span class="catalog-value">£{{payout}} / {{payout_frequency}}</span>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </main>
+      <aside class="catalog-side silver">
+        <div class="catalog-logo-row">
+          <img class="catalog-logo" src="../img/{{logo_image}}" alt="Employer logo">
+          <div>
+            <h2>Employer</h2>
+          </div>
+        </div>
+        <h1>{{name}}</h1>
+        <p>{{description}}</p>
+      </aside>
+    </div>
+  </body>
+</html>"#;
 
 fn load_job_description(root: &Path, description_path: &str) -> String {
     let path = root.join(description_path.trim_start_matches("./"));
@@ -11091,7 +11572,52 @@ fn job_html(
     )
 }
 
-const DEFAULT_VENTURE_HTML_TEMPLATE: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{name}}</title><link rel="stylesheet" href="./gtr-theme.css"><link rel="stylesheet" href="./gtr-card.css"></head><body class="catalog-page"><div class="catalog-container"><main class="catalog-card silver"><div class="catalog-card-inner"><div class="catalog-image"><img src="../img/{{image}}" alt="{{name}}"></div><section class="catalog-details"><h2>VENTURE DETAILS</h2><ul><li><span class="catalog-label">TYPE</span><span class="catalog-value">{{activity_type}}</span></li><li><span class="catalog-label">STAMINA TO APPLY</span><span class="catalog-value">{{attempt_stamina}}</span></li><li><span class="catalog-label">SUCCESS RATE</span><span class="catalog-value">{{success_rate}}%</span></li><li><span class="catalog-label">PAYOUT</span><span class="catalog-value">£{{payout}} / {{payout_frequency}}</span></li></ul></section></div></main><aside class="catalog-side silver"><h1>{{name}}</h1><p>{{description}}</p></aside></div></body></html>"#;
+const DEFAULT_VENTURE_HTML_TEMPLATE: &str = r#"<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{name}}</title>
+    <link rel="stylesheet" href="./gtr-theme.css">
+    <link rel="stylesheet" href="./gtr-card.css">
+  </head>
+  <body class="catalog-page">
+    <div class="catalog-container">
+      <main class="catalog-card silver">
+        <div class="catalog-card-inner">
+          <div class="catalog-image">
+            <img src="../img/{{image}}" alt="{{name}}">
+          </div>
+          <section class="catalog-details">
+            <h2>VENTURE DETAILS</h2>
+            <ul>
+              <li>
+                <span class="catalog-label">TYPE</span>
+                <span class="catalog-value">{{activity_type}}</span>
+              </li>
+              <li>
+                <span class="catalog-label">STAMINA TO APPLY</span>
+                <span class="catalog-value">{{attempt_stamina}}</span>
+              </li>
+              <li>
+                <span class="catalog-label">SUCCESS RATE</span>
+                <span class="catalog-value">{{success_rate}}%</span>
+              </li>
+              <li>
+                <span class="catalog-label">PAYOUT</span>
+                <span class="catalog-value">£{{payout}} / {{payout_frequency}}</span>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </main>
+      <aside class="catalog-side silver">
+        <h1>{{name}}</h1>
+        <p>{{description}}</p>
+      </aside>
+    </div>
+  </body>
+</html>"#;
 
 fn venture_html(template: &str, row: &DatasetCsvRow, description: &str) -> String {
     let image = row_value(row, "image_path")
@@ -11582,7 +12108,51 @@ fn event_html(template: &str, row: &DatasetCsvRow, description: &str) -> String 
     )
 }
 
-const DEFAULT_CHAMPIONSHIP_HTML_TEMPLATE: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{name}}</title><link rel="stylesheet" href="./gtr-theme.css"><link rel="stylesheet" href="./gtr-card.css"></head><body class="catalog-page"><div class="catalog-container"><main class="catalog-card gold"><div class="catalog-card-inner"><div class="catalog-image"><img src="../img/{{image}}" alt="{{name}}"></div><section class="catalog-details"><h2>ENTRY AND REWARDS</h2><ul><li><span class="catalog-label">ENTRY FEE</span><span class="catalog-value">£{{fee}}</span></li><li><span class="catalog-label">REWARDS</span><ul class="catalog-reward-list">{{championship_rewards}}</ul></li><li><span class="catalog-label">LEVEL</span><span class="catalog-value">{{level}}</span></li></ul></section></div></main><aside class="catalog-side gold"><div class="catalog-logo-row"><img class="catalog-logo" src="../img/{{organizer_image}}" alt="Organizer logo"></div><h1>{{name}}</h1><p>{{description}}</p></aside></div></body></html>"#;
+const DEFAULT_CHAMPIONSHIP_HTML_TEMPLATE: &str = r#"<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{name}}</title>
+    <link rel="stylesheet" href="./gtr-theme.css">
+    <link rel="stylesheet" href="./gtr-card.css">
+  </head>
+  <body class="catalog-page">
+    <div class="catalog-container">
+      <main class="catalog-card gold">
+        <div class="catalog-card-inner">
+          <div class="catalog-image">
+            <img src="../img/{{image}}" alt="{{name}}">
+          </div>
+          <section class="catalog-details">
+            <h2>ENTRY AND REWARDS</h2>
+            <ul>
+              <li>
+                <span class="catalog-label">ENTRY FEE</span>
+                <span class="catalog-value">£{{fee}}</span>
+              </li>
+              <li>
+                <span class="catalog-label">REWARDS</span>
+                <ul class="catalog-reward-list">{{championship_rewards}}</ul>
+              </li>
+              <li>
+                <span class="catalog-label">LEVEL</span>
+                <span class="catalog-value">{{level}}</span>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </main>
+      <aside class="catalog-side gold">
+        <div class="catalog-logo-row">
+          <img class="catalog-logo" src="../img/{{organizer_image}}" alt="Organizer logo">
+        </div>
+        <h1>{{name}}</h1>
+        <p>{{description}}</p>
+      </aside>
+    </div>
+  </body>
+</html>"#;
 
 fn championship_html(template: &str, row: &DatasetCsvRow, description: &str) -> String {
     let name = escape_dataset_html(row_value(row, "name"));
@@ -12216,16 +12786,17 @@ pub fn run() {
 mod tests {
     use super::{
         advance_day, advance_one_day, apply_bound_effects, apply_event_effects,
-        apply_numeric_modifier_target, build_owned_object, buy_object_for_sim,
-        capture_frozen_definitions, compact_overlay_payload, configured_position_reward,
+        apply_numeric_modifier_target, backfill_achievement_history, build_owned_object,
+        buy_object_for_sim, calculate_championship_standings, capture_frozen_definitions,
+        championship_round_awards_points, compact_overlay_payload, configured_position_reward,
         consume_manager_sponsor_offer, dataset_car_id, dynamic_cost_amount,
         event_allows_any_vehicle, event_reward, hydrate_overlay_payload, legal_event_ids,
-        mark_event_services_needed, mark_object_service_needed, new_game_seeded, normalized,
-        object_requirement_error, perform_event_for_sim_with_policy, process_obligations,
-        queue_progression_alert, refresh_manager_sponsor_offers,
+        mark_event_services_needed, mark_object_service_needed, missing_object_prerequisites,
+        new_game_seeded, normalized, object_requirement_error, perform_event_for_sim_with_policy,
+        process_obligations, queue_progression_alert, refresh_manager_sponsor_offers,
         resolve_encounter_for_sim_with_policy, rounded_cost, sell_object_for_sim,
         validate_event_entry, validate_player_started_event, validate_requirement_binding,
-        ActiveEvent, QuestMembership,
+        ActiveEvent, ChampionshipCompetitor, ChampionshipResult, QuestMembership,
     };
     use crate::engine::loader::{
         ConditionData, ConditionGroupData, EffectBindingData, EffectData, NumericModifierData,
@@ -12233,6 +12804,7 @@ mod tests {
     };
     use crate::engine::quest_runs::{QuestDefinition, RewardReceipt};
     use std::collections::{BTreeMap, HashMap};
+    use std::path::Path;
 
     #[test]
     fn dataset_car_ids_are_stable_and_normalized() {
@@ -12266,6 +12838,124 @@ mod tests {
         assert_eq!(game.pending_alerts.len(), 1);
         assert_eq!(game.pending_alerts[0].id, "achievement_test");
         assert_eq!(game.pending_alerts[0].message, "Next scenario");
+    }
+
+    #[test]
+    fn manager_level_one_does_not_receive_professional_sponsor_offers() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        game.player
+            .characteristics
+            .insert("budget".into(), 100_000.0);
+        buy_object_for_sim(&mut game, "manager").expect("manager should be affordable");
+
+        refresh_manager_sponsor_offers(&mut game);
+
+        assert!(!game
+            .manager_sponsor_offer_ids
+            .iter()
+            .any(|id| matches!(id.as_str(), "act_sponsor_fia_gt" | "act_sponsor_fia_ngt")));
+    }
+
+    #[test]
+    fn hot_hatch_car_requires_its_trailer_prerequisite() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        game.player
+            .characteristics
+            .insert("budget".into(), 100_000.0);
+        buy_object_for_sim(&mut game, "open_trailer").expect("trailer should be affordable");
+        buy_object_for_sim(&mut game, "alfa_mito").expect("car should be affordable");
+        let car = game
+            .catalog
+            .object("alfa_mito")
+            .expect("car definition should exist");
+        assert!(missing_object_prerequisites(&game, car).is_empty());
+
+        game.player
+            .inventory
+            .retain(|object| object.definition_id != "open_trailer");
+
+        assert_eq!(
+            missing_object_prerequisites(&game, car),
+            vec!["open_trailer".to_string()]
+        );
+    }
+
+    #[test]
+    fn larger_trailer_satisfies_smaller_trailer_requirements() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        game.player
+            .characteristics
+            .insert("budget".into(), 200_000.0);
+        buy_object_for_sim(&mut game, "motorhome").expect("motorhome should be affordable");
+
+        let caterham = game
+            .catalog
+            .object("caterham_320")
+            .expect("caterham definition should exist");
+        let giulietta = game
+            .catalog
+            .object("giulietta")
+            .expect("giulietta definition should exist");
+        assert!(missing_object_prerequisites(&game, caterham).is_empty());
+        assert!(missing_object_prerequisites(&game, giulietta).is_empty());
+    }
+
+    #[test]
+    fn smaller_trailer_does_not_satisfy_larger_trailer_requirement() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        game.player
+            .characteristics
+            .insert("budget".into(), 200_000.0);
+        buy_object_for_sim(&mut game, "open_trailer").expect("trailer should be affordable");
+
+        let giulietta = game
+            .catalog
+            .object("giulietta")
+            .expect("giulietta definition should exist");
+        assert_eq!(
+            missing_object_prerequisites(&game, giulietta),
+            vec!["enclosed_trailer".to_string()]
+        );
+    }
+
+    #[test]
+    fn test_days_and_preludes_do_not_award_championship_points() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        assert!(!championship_round_awards_points(
+            &game,
+            "hh300_championship",
+            "hh300_championship_test_day"
+        ));
+        assert!(!championship_round_awards_points(
+            &game,
+            "hh300_championship",
+            "hh300_championship_prelude"
+        ));
+        assert!(championship_round_awards_points(
+            &game,
+            "hh300_championship",
+            "hh300_championship_round_1"
+        ));
+
+        game.championship_results = vec![ChampionshipResult {
+            event_id: "hh300_championship_test_day".into(),
+            race_day: 90,
+            player_position: 1,
+            competitors: vec![ChampionshipCompetitor {
+                name: "Rival".into(),
+                position: 2,
+            }],
+            pole_position: true,
+        }];
+        let standings = calculate_championship_standings(
+            &game,
+            "hh300_championship",
+            "hh300_championship_prelude",
+            Some(1),
+            &[],
+            true,
+        );
+        assert!(standings.is_empty());
     }
 
     #[test]
@@ -12894,7 +13584,7 @@ mod tests {
         game.catalog.obligations = vec![first, second];
         game.player.characteristics.insert("stamina".into(), 10.0);
         game.player.active_events.push(ActiveEvent {
-            event_id: "act_formation".into(),
+            event_id: "formation".into(),
             start_day: 1,
             obligation_payments: 0,
             obligation_faults: 0,
@@ -12914,7 +13604,7 @@ mod tests {
         assert!(serialized.get("obligation_faults").is_none());
 
         let legacy: ActiveEvent = serde_json::from_value(serde_json::json!({
-            "event_id": "act_formation",
+            "event_id": "formation",
             "start_day": 1,
             "obligation_payments": 4,
             "obligation_faults": 2
@@ -12923,7 +13613,7 @@ mod tests {
         assert_eq!(
             legacy,
             ActiveEvent {
-                event_id: "act_formation".into(),
+                event_id: "formation".into(),
                 start_day: 1,
                 obligation_payments: 4,
                 obligation_faults: 2,
@@ -12952,7 +13642,7 @@ mod tests {
         game.catalog.obligations = vec![paid, faulted];
         game.player.characteristics.insert("stamina".into(), 5.0);
         game.player.active_events.push(ActiveEvent {
-            event_id: "act_formation".into(),
+            event_id: "formation".into(),
             start_day: 1,
             obligation_payments: 0,
             obligation_faults: 0,
@@ -13884,5 +14574,102 @@ mod tests {
             .event_history
             .iter()
             .any(|entry| entry.event_id == race.id && entry.entered_day == race.day_of_year));
+    }
+
+    #[test]
+    fn achievement_backfill_uses_final_standings_not_last_race_position() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        game.player.name = "Angel".into();
+        game.championship_results = (1..=7)
+            .map(|round| ChampionshipResult {
+                event_id: format!("hh200_championship_round_{round}"),
+                race_day: if round == 7 { 1009 } else { 800 + round * 20 },
+                player_position: if round == 7 { 4 } else { 1 },
+                competitors: vec![ChampionshipCompetitor {
+                    name: "Rival".into(),
+                    position: 2,
+                }],
+                pole_position: false,
+            })
+            .collect();
+        game.championship_results.push(ChampionshipResult {
+            event_id: "hh200_championship_test_day".into(),
+            race_day: 820,
+            player_position: 20,
+            competitors: vec![],
+            pole_position: false,
+        });
+
+        assert!(backfill_achievement_history(&mut game));
+
+        let record = game
+            .achievement_history
+            .iter()
+            .find(|record| record.championship_id == "hh200_championship")
+            .expect("completed championship should be backfilled");
+        assert_eq!(record.position, 1);
+        assert_eq!(record.achieved_day, 1009);
+        assert!(game
+            .player
+            .inventory
+            .iter()
+            .any(|object| object.definition_id == "trophy_hh200_championship_1_level_1"));
+
+        let duplicate = game
+            .player
+            .inventory
+            .iter()
+            .find(|object| object.definition_id == "trophy_hh200_championship_1_level_1")
+            .cloned()
+            .expect("trophy should exist");
+        game.player.inventory.push(duplicate);
+        assert!(backfill_achievement_history(&mut game));
+        assert_eq!(
+            game.player
+                .inventory
+                .iter()
+                .filter(|object| object.definition_id == "trophy_hh200_championship_1_level_1")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn copied_angel_save_repairs_hh200_achievement_when_available() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gtr2career/saves/Angel.db");
+        if !path.exists() {
+            return;
+        }
+        let payload = super::read_save_payload(&path).expect("save payload should be readable");
+        let decoded = super::decode_save_payload_for_dataset(&payload, Some(dataset_path()))
+            .expect("save should decode");
+        let record = decoded
+            .state
+            .achievement_history
+            .iter()
+            .find(|record| record.championship_id == "hh200_championship")
+            .expect("HH200 achievement should be repaired");
+        assert_eq!(record.position, 1);
+        assert_eq!(
+            decoded
+                .state
+                .player
+                .inventory
+                .iter()
+                .filter(|object| object.definition_id == "trophy_amateur_championship_1_level_1")
+                .count(),
+            1
+        );
+        assert_eq!(
+            decoded
+                .state
+                .player
+                .inventory
+                .iter()
+                .filter(|object| object.definition_id == "trophy_hh200_championship_1_level_1")
+                .count(),
+            1
+        );
+        assert!(decoded.needs_upgrade);
     }
 }

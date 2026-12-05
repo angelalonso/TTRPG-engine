@@ -60,7 +60,7 @@ service_action_name,Service
 license_not_resellable_message,Licences cannot be resold.
 sell_action_name,Sell
 sell_object_title,Sell object?
-loaned_object_message,Loaned sponsor {object_type}; returned on day {day}.
+loaned_object_message,Loaned sponsor {object_type}; returned on {day}.
 pending_name,Pending
 completed_name,Completed
 filter_name,Filter
@@ -147,3 +147,4 @@ inventory_tab_drivers_room_name,Driver's room
 inventory_tab_drivers_room_types,equipment;license;insurance
 inventory_tab_achievements_name,achievements
 inventory_tab_achievements_types,achievements
+gtr2_default_instructions,"Go to 'Race Weekend' and choose: Track: {track} / Car: {car} / Opponents: {opponents} / Race Time: {race_time} / Qualy session, then complete the whole race and click below on the 'Continue button'"

@@ -679,6 +679,16 @@ pub struct NumericModifierData {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ChampionshipRoundData {
+    #[serde(default)]
+    pub championship_id: String,
+    #[serde(default)]
+    pub event_id: String,
+    #[serde(default)]
+    pub points_awarded: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct QuestData {
     pub id: String,
     #[serde(rename = "type", default = "default_quest_type")]
@@ -1044,6 +1054,8 @@ pub struct GameCatalog {
     pub numeric_modifiers: Vec<NumericModifierData>,
     #[serde(default, alias = "championships")]
     pub quests: Vec<QuestData>,
+    #[serde(default)]
+    pub championship_rounds: Vec<ChampionshipRoundData>,
     pub labels: GameLabels,
     #[serde(default)]
     pub texts: Vec<TextVariants>,
@@ -1208,6 +1220,7 @@ impl GameCatalog {
             load_if_present!("requirement_bindings.csv", RequirementBindingData);
         let numeric_modifiers = load_if_present!("numeric_modifiers.csv", NumericModifierData);
         let quests = load!("quests.csv", QuestData);
+        let championship_rounds = load_if_present!("championships.csv", ChampionshipRoundData);
         let obligations = load!("obligations.csv", ObligationData);
         let encounter_attributes = load!("encounter_attributes.csv", EncounterAttributeData);
         let encounter_actions = load!("encounter_actions.csv", EncounterActionData);
@@ -1258,6 +1271,7 @@ impl GameCatalog {
             requirement_bindings,
             numeric_modifiers,
             quests,
+            championship_rounds,
             labels,
             texts,
             encounter_attributes,

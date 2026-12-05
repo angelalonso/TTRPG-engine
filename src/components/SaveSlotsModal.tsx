@@ -60,6 +60,18 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
         )}
         <p style={styles.label}>{slots.length ? 'Existing save slots' : 'No save slots yet.'}</p>
         <div style={styles.importExport}>
+          {mode === 'load' && (
+            <button
+              type="button"
+              style={selectedSlot ? styles.loadButton : undefined}
+              disabled={busy || !selectedSlot}
+              onClick={() => {
+                if (selectedSlot) void run(() => onLoad(selectedSlot));
+              }}
+            >
+              Load
+            </button>
+          )}
           <button type="button" disabled={busy || !slots.length} onClick={() => {
             const selected = selectedSlot || slots[0]?.name;
             if (selected) void run(() => onExport(selected));
@@ -80,8 +92,6 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
                   setSelectedSlot(save.name);
                   if (mode === 'save') {
                     setOverwriteSlot(save.name);
-                  } else {
-                    void run(() => onLoad(save.name));
                   }
                 }}
                 role="cell"
@@ -195,6 +205,7 @@ const styles: Record<string, React.CSSProperties> = {
   cellButton: { minHeight: '2.5rem', padding: '0.55rem 0.75rem', border: '1px solid var(--control-border)', borderRadius: '4px', cursor: 'pointer', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
   slotButton: { width: '100%', textAlign: 'left' },
   selectedSlotButton: { borderColor: 'var(--link-text)', boxShadow: '0 0 0 1px var(--link-text)' },
+  loadButton: { borderColor: 'var(--primary-accent)', background: 'var(--primary-accent)', color: 'var(--white-text)', fontWeight: 'bold' },
   migrateButton: { borderColor: 'var(--link-text)', color: 'var(--link-text)' },
   riskButton: { borderColor: 'var(--warning-text)', color: 'var(--warning-text)' },
   deleteButton: { borderColor: 'var(--error-text)', color: 'var(--error-text)' },

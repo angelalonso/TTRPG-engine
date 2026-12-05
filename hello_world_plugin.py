@@ -63,11 +63,11 @@ def run_json() -> int:
 def page() -> str:
     return """<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TTRPG Engine - Hello World</title>
-  <style>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>TTRPG Engine - Hello World</title>
+    <style>
     :root {
       color-scheme: dark;
       background: #0f1114;
@@ -92,23 +92,27 @@ def page() -> str:
     }
     button:hover { background: #e5232b; }
   </style>
-</head>
-<body>
-  <main>
-    <header>
-      <div class="eyebrow">TTRPG ENGINE / PLUGIN SERVICES</div>
-      <h1>Hello World</h1>
-    </header>
-    <section><strong>Hello World</strong></section>
-    <footer><button type="button" onclick="returnToGame()">Return</button></footer>
-  </main>
-  <script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="eyebrow">TTRPG ENGINE / PLUGIN SERVICES</div>
+        <h1>Hello World</h1>
+      </header>
+      <section>
+        <strong>Hello World</strong>
+      </section>
+      <footer>
+        <button type="button" onclick="returnToGame()">Return</button>
+      </footer>
+    </main>
+    <script>
     async function returnToGame() {
       await fetch('/return', { method: 'POST' });
       document.querySelector('main').innerHTML = '<section>Returning to the game...</section>';
     }
   </script>
-</body>
+  </body>
 </html>"""
 
 

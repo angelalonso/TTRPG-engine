@@ -2,47 +2,31 @@
 
 - Please read 000_REQUIREMENTS_GUI.md and 000_REQUIREMENTS_LOGIC.md and take note of the rules of the program. Then check the following tasks and prove if there are incompatibilities between them. Last explain me the incompatibilities (if any) and ask for my confirmation before working on changes.
 
-- I want you to create a new championship called BTCC 1997. 
-- This was the official schedule, sorted:
-  - 31.3 13:00 - Donington GP - 18 laps
-  - 31.3 15:30 - Donington GP - 18 laps
-  - 20.4 13:00 - Silverstone International - 19 laps
-  - 20.4 15:30 - Silverstone International - 19 laps
-  - 5.5 13:00 - Thruxton - 16 laps
-  - 5.5 15:30 - Thruxton - 16 laps
-  - 18.5 13:00 - Brands Hatch Indy - 38 laps
-  - 18.5 15:30 - Brands Hatch Indy - 38 laps
-  - 26.5 13:00 - Oulton Park Fosters - 28 laps
-  - 26.5 15:30 - Oulton Park Fosters - 28 laps
-  - 15.6 13:00 - Donington National - 22 laps 
-  - 15.6 15:30 - Donington National - 22 laps 
-  - 29.6 13:00 - Croft - 14 laps
-  - 29.6 15:30 - Croft - 14 laps
-  - 3.8 13:00 - Knockhill - 30 laps
-  - 3.8 15:30 - Knockhill - 30 laps
-  - 10.8 13:00 - Snetterton - 18 laps
-  - 10.8 15:30 - Snetterton - 18 laps
-  - 25.8 13:00 - Thruxton - 16 laps
-  - 25.8 15:30 - Thruxton - 16 laps
-  - 7.9 13:00 - Brands Hatch Indy - 38 laps
-  - 7.9 15:30 - Brands Hatch Indy - 38 laps
-  - 21.9 13:00 - Silverstone International - 19 laps
-  - 21.9 15:30 - Silverstone International - 19 laps
-- With that schedule in mind, please match the dates to the closest Sunday on our calendar.
-- Also I want you to make sure the points system goes:
-1st	 15 points
-2nd	 12
-3rd	 10
-4th	 8
-5th	 6
-6th	 5
-7th	 4
-8th	 3
-9th	 2
-10th 1
-Pole Position additional 1 point
-- The championship is for BTCC cars that I will add later: Audi A4, Ford Mondeo, Renault Laguna, Honda Accord, Nissan Primera GT, Peugeot 406, Vauxhall Vectra and Volvo S40.
-- One more thing I want you to do is, on the related races/events, that the name includes the number of Round, so something like "BTCC'97 Rd. 3 - Silverstone International" or "Amateur Champ. Rd. 3 - xxx", do this for all campionships and their related events.
+- On the race results plugin, the "Choose your approach" area with its options should be removed. Please confirm what it's function was before removing.
+  - This plugin also needs a "refresh" button that re-reads the data from the results file, manually.
+  *- Please move "Choose another results file" and "reset imported results(stay here)" to the same line where we have "refresh results file", and rename them to "Read results", "Reset" and "Choose file" (put the buttons in that order, from left to right)
+  *- Remove the "How did .... finish" text and the textbox input below: it is no longer needed.
+- After I get a manager of level 1 I already have an offer for the GT championship, even though it says I need a manager of level 4. please review why this may be and sort it out for this and any other similar inconsistencies you may find.
+- Hot hatch 200 championship races dont seem to need new tires after each race. I am not sure if that is because my sponsor covers them OR there is an error in code. Please check for this and if you find an issue, correct for any similar situations. I also was able to race the hole championship without having a trailer (same task: check and correct if needed)
+- I won the Hot Hatch 200 championship but it does not show on achievements. I can only see a previous championship I won, the amateur one. Maybe we need to save achievements and historic results somewhere, but please check the reason why it does not show up first.
+  *- The issue is still there, I have copied over the save db file so that you can check what is wrong.
+- The hot hatch 300 championship' test day and prelude both seem to give away points, when they should not. Please correct that and any other championship with this issue.
+*- Career goals should show championships of higher level or with higher prices or higher paddock cred than the current championship OR the last one the player did(if the player is not enrolled on a championship).
+*- Career pulse should propose the next race in the championship the player is enrolled in. If the player is not on any championship, propose track days or events happening in the next 30 days that have a higher level/prizes/paddock cred than the last one the player did. Right now the player is on HotHatch 300 and we get a proposal for N-GT, which is wrong (it should propose a progression)
+- The load game screen needs a "Load" button that is greyed out until a saved game is selected. Then it should be a red button, to the left of the current upper buttons.
+- Any "Today is day 200" message (or whatever the number) should show "05.Jul." (or whatever the date) instead.
+- Any race on tracks with different layouts should be specific about the layout in use.
+- The default description for the race on GTR2 would be:
+" Go to 'Race Weekend' and choose:
+Track: xxx
+Car: www
+Opponents: yyy
+Race Time: zzz
+Qualy session
+
+, then complete the whole race and click below on the 'Continue button'"
+
+
 
 - If there were changes (approved by me) that modified the way the program looks or works, please update 000_REQUIREMENTS_GUI.md and/or 000_REQUIREMENTS_LOGIC.md accordingly.
 

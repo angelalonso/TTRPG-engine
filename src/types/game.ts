@@ -266,6 +266,22 @@ export interface EffectBindingData {
   probability: number;
 }
 
+export interface ChampionshipRoundData {
+  championship_id: string;
+  event_id: string;
+  points_awarded: string;
+}
+
+export interface AchievementRecord {
+  id: string;
+  championship_id: string;
+  championship_name: string;
+  level: number;
+  position: number;
+  achieved_day: number;
+  win: boolean;
+}
+
 export interface QuestData {
   id: string;
   type: string;
@@ -332,6 +348,7 @@ export interface GameCatalog {
   effects: EffectData[];
   effect_bindings: EffectBindingData[];
   quests: QuestData[];
+  championship_rounds?: ChampionshipRoundData[];
   labels: GameLabels;
   encounter_attributes: EncounterAttributeData[];
   encounter_actions: EncounterActionData[];
@@ -436,6 +453,7 @@ export interface GameState {
   cost_ledger: CostOccurrence[];
   pending_events: PendingEvent[];
   event_history: EventHistory[];
+  achievement_history?: AchievementRecord[];
   quest_memberships: QuestMembership[];
   quest_runs: QuestRun[];
   reward_receipts: RewardReceipt[];

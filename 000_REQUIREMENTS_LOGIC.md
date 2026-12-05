@@ -57,7 +57,9 @@ alerts and modal game state.
 
 Calendar labels and formatting are dataset-configurable. The engine supports
 generic day/year calculations and the current GTR2 calendar configuration,
-including the stable Monday-first calendar used by the racing dataset.
+including the stable Monday-first calendar used by the racing dataset. Status
+messages that mention a calendar day use the short form `05.Jul.` rather than a
+raw “day 200” value when the dataset uses month/day calendar mode.
 
 ## 3. Characteristics and resources
 
@@ -147,6 +149,24 @@ termination, service, expiration, and temporary unavailability. Prices,
 costs, names, categories, and object-specific requirements come from the
 dataset.
 
+Object definitions may declare prerequisite object IDs through
+`requires_object_ids`. These prerequisites are enforced both when acquiring a
+vehicle and when entering a motorsport event with that vehicle. Selling a
+prerequisite object, such as a trailer still required by an owned car, remains
+allowed; the sale confirmation must warn which owned objects will become
+unusable until a replacement is acquired. Events requiring the affected vehicle
+are then blocked by normal eligibility checks.
+
+Requirements sharing a non-trailer `requirement_group` accept any owned object
+in that group, such as any helmet for a helmet requirement. Trailers use a
+capability hierarchy instead: a trailer satisfies a required trailer when it is
+the same object or a more expensive trailer in the same group. In the current
+dataset this means an Open Trailer satisfies open-trailer requirements; a
+Closed Trailer satisfies open and closed requirements; and a Motorhome
+satisfies open, closed, and motorhome-level requirements. A cheaper trailer
+does not satisfy a more expensive trailer requirement. The same rule is used
+for vehicle acquisition, vehicle prerequisites, and motorsport event entry.
+
 The generic GUI must expose the purchase transaction from each market item's
 HTML detail view: every configured market object has a visible `Buy` button,
 and the button is disabled when acquisition is unavailable while the
@@ -183,6 +203,10 @@ and must not be reported as actionable maintenance.
 
 The current `gtr2career` dataset uses vehicle-specific cost IDs and
 price-scaled values rather than shared generic vehicle maintenance IDs.
+Race-tagged tyre and oil costs are required for the HH200 and HH300 hot-hatch
+race events; an active sponsor may still cover the service through its
+configured coverage, but the required-service check remains in place when no
+coverage applies.
 
 Insurance is a shared policy, not a vehicle service. It has no upfront
 purchase fee. Its premium is the policy base plus a percentage of the total
@@ -343,25 +367,32 @@ For classified results, configured position rewards are used. A classified
 position without a configured reward does not incorrectly receive the winner's
 flat reward.
 
-When an event resolution flow offers a transient approach choice, the engine
-supports three generic semantics without persisting the choice:
+When an event resolution flow previously offered a transient approach choice,
+that user-facing choice has been removed. The engine retains the generic
+conserve/balanced/push semantics for API compatibility, but every GUI and
+current manual/plugin result submission resolves as **balanced**. Headless and
+API callers may still supply an approach value; the current GUI omits it.
 
-- **conserve** reduces configured incident exposure and normal reward;
-- **balanced** preserves the configured baseline behavior;
-- **push** increases incident exposure and normal reward.
+The race-results plugin displays the detected-file controls on one row as
+**Read results**, **Reset**, and **Choose file**. `Read results` re-reads the
+same path and replaces the imported racer/standings data without starting over.
+`Reset` clears the imported rows and stays in the dialog. `Choose file` selects
+a different result file. The imported table is the source of truth after
+import; the former free-text “How did … finish” field is not used for race
+results.
 
-The exact multipliers are engine-defined defaults for the current flow, while
-datasets remain responsible for event definitions and outcome content. Headless
-and API callers default to balanced when no approach is supplied.
+Datasets may define championship rounds that do not award points, such as test
+days and preludes. Their persisted `championships.csv.points_awarded` value of
+`no` excludes that round from standings, round prizes, and the race count used
+for scoring. All other rounds count normally.
 
 Race results can be:
 
-- entered manually;
 - imported through the race-results plugin;
-- overridden in-game when the plugin fails;
+- edited in the imported result table, including when plugin import fails;
 - extended with championship position, pole, and competitor data.
 
-The race-results plugin and manual result flow accept a dataset-defined damage
+The race-results plugin and imported-table result flow accept a dataset-defined damage
 selection. The default is cosmetic damage when that option exists, and
 **none/no damages** remains an explicit selectable value. The selected damage
 type is passed through the normal event-result resolution and cost-rule logic.
@@ -400,8 +431,12 @@ event ID or calendar-day scheduling.
 Championship position scoring is dataset-configured. A configured
 `position_points` table is applied to each classified result, and a configured
 `pole_points` value is added when the persisted result records pole position.
-Older saves without the pole field load as not pole. Each event in a
+Older saves without the pole field load as not pole. Each scoring event in a
 multi-race schedule is an independently scored championship round.
+`gtr2career/championships.csv` can mark rounds with `points_awarded=no`; those
+rounds (test days, preludes) are excluded from standings, scoring denominators,
+and championship prizes. If no round row exists for an event, it awards points
+by default.
 
 Joining a championship adds its relevant events to the calendar. The engine
 tracks completed, pending-result, and not-started races, standings, rewards,
@@ -413,6 +448,24 @@ changing the identity of the event. When the final race is completed, the
 engine emits a completion alert with the final standings. Championship
 membership and its calendar alarms are yearly: they expire at the year
 boundary and must be joined again for the next year.
+
+Championship trophies and win alerts are based on the final standings, not the
+finishing position of the last race. A top-three final standing creates the
+corresponding persisted trophy; a final first place also queues the
+championship-win alert.
+
+Achievement history is persisted separately from trophies in
+`achievement_history`. Each record stores the championship ID and name, level,
+final position, achievement day, and whether it was a win. This lets the
+inventory/achievement view show championships even when the original trophy
+object is absent or was created before achievement history existed. On load,
+the engine backfills missing records from owned trophy objects and from
+completed `championship_results` seasons. The completed-season repair computes
+final standings using the configured `points_awarded` rules, creates any
+missing top-three trophy, and does not replay the championship-win popup for
+historical repairs. Duplicate achievement trophies that share the same stable
+definition ID are collapsed to one entry. A repaired save is marked for
+rewrite so the new history persists.
 
 The engine must emit a persistent, dismissible progression alert after each
 meaningful achievement, including the first race win, championship
@@ -432,9 +485,17 @@ entry fees, round prizes, final prizes, and championship export are stored in
 `gtr2career/`, not in engine code.
 
 The GUI may derive a short-term action layer from these generic quest
-definitions: eligible unjoined quests become possible entry goals, and joined
-quests become progress goals. This is derived state only and does not change
-quest persistence or save compatibility.
+definitions. Career pulse prefers the next point-scoring race in a joined
+championship. With no joined championship, it compares upcoming one-off track
+days/events with the latest one-off event the player completed and proposes a
+candidate that is better on level, first-place prize, or paddock cred. Career
+goals compare championships with the most recently joined championship, or the
+most recently completed championship when none is joined, and keep candidates
+that are better on level, first-place prize, or paddock cred. The last
+championship and the last one-off event are tracked independently, so a later
+track day does not overwrite the championship baseline and a later championship
+does not overwrite the one-off event baseline. This is derived state only and
+does not change quest persistence or save compatibility.
 
 ## 9. Activities, obligations, and sponsors
 
@@ -486,6 +547,13 @@ all year sponsorships activate on the first day of the next year. Benefits,
 payments, coverage, bonuses, and sponsored loaned cars are inactive until
 that day; loaned cars remain unavailable until activation.
 
+Manager-arranged professional offers are filtered through the same licence,
+object, and manager-level requirement checks used for direct event entry.
+A level-1 manager therefore does not receive GT/NGT championship offers that
+require a higher manager level. Sponsor activation grants the trailer required
+by the sponsored vehicle (for example, an enclosed trailer for a car whose
+prerequisite is enclosed), rather than always granting the basic open trailer.
+
 ## 10. Forecasting and planning
 
 The engine can calculate a non-mutating commitment preview and resource
@@ -514,7 +582,12 @@ The program provides generic plugin integration points for:
 
 The race-results integration supports selecting a result file, selecting the
 player, reviewing imported racers and standings, pole position, resetting or
-retrying imported data, overriding the result, and saving the accepted result.
+retrying imported data, re-reading the currently detected result file, editing
+the imported rows directly, and saving the accepted result. The detected-file
+row exposes **Read results**, **Reset**, and **Choose file** in that order.
+`Read results` re-reads the existing file path and replaces the review data in
+place; it does not require choosing the file again. The imported table is the
+result-entry surface, including manual correction and plugin-failure fallback.
 
 The GTR2 installation and result directories are application configuration.
 The actual expected files and download links are dataset content.
@@ -623,6 +696,13 @@ The current `gtr2career` dataset is revision **78**. Recent migrations cover:
   obsolete catalogue aliases.
 - work activity ID renames, generated job HTML, and synchronized job image
   and thumbnail assets.
+
+Schema version 7 adds the persisted `achievement_history` collection.
+Pre-v7 saves migrate with an empty collection. When the save is decoded, the
+engine backfills entries from owned championship trophies and from completed
+championship seasons stored in `championship_results`; a completed-season
+repair computes final standings, creates missing top-three trophies, and marks
+the save for rewrite without replaying historical win popups.
 
 Dataset revisions describe changes to dataset semantics and serialized
 compatibility. They do not move racing rules into the engine.
@@ -762,6 +842,13 @@ the derived `thumb_<job-id>.jpeg` synchronized. Employer/logo paths are stored
 in the job row rather than hardcoded in HTML. Renaming a job stable ID requires
 a dataset migration for active activity and obligation references.
 
+All authored and generated HTML, including dataset catalog pages and the
+templates under `html/templates/`, must remain human-readable. Each element
+must occupy its own line, attributes stay on their element's opening line,
+nesting is indented, and output must not be minified. The shared catalog and
+editor generators apply this formatting automatically; manual edits must
+preserve it.
+
 ## 17. Known future extensions
 
 These are not current requirements of the generic implementation but are
@@ -793,6 +880,8 @@ branches. A valid route should make the following dependencies explicit:
 - an Amateur route remains playable without a manager;
 - professional championship sponsorship can require a suitable manager and
   cannot be obtained through an unconfigured shortcut;
+- manager-arranged offers are subject to the same event-entry licence, object,
+  and level requirements as direct entry;
 - a professional route must have a viable non-daily-job funding path when the
   dataset declares the driver professional.
 

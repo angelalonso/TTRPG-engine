@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import type { ChampionshipCompetitor, EventApproach } from '../types/game';
+import type { ChampionshipCompetitor } from '../types/game';
 import type { ChampionshipResult } from '../types/game';
 import type { RaceResultsPluginResponse } from '../services/tauriApi';
 
 interface ResultPromptModalProps {
   eventName: string;
   damageOptions: Array<{ id: string; name: string }>;
-  onSubmit: (result: string, damageType: string, approach: EventApproach) => Promise<void>;
+  onSubmit: (result: string, damageType: string) => Promise<void>;
   championship?: boolean;
   onSubmitChampionship?: (
     result: string,
@@ -14,7 +14,6 @@ interface ResultPromptModalProps {
     playerPosition: number,
     competitors: ChampionshipCompetitor[],
     polePosition: boolean,
-    approach: EventApproach,
   ) => Promise<void>;
   editingResult?: ChampionshipResult;
   onEditChampionship?: (
@@ -32,7 +31,7 @@ interface ResultPromptModalProps {
   onClose: () => void;
   onOpenPlugin?: () => Promise<RaceResultsPluginResponse>;
   onAutodetectPlugin?: (resultsFile?: string) => Promise<RaceResultsPluginResponse>;
-  onSubmitPlugin?: (response: RaceResultsPluginResponse, approach: EventApproach) => Promise<void>;
+  onSubmitPlugin?: (response: RaceResultsPluginResponse) => Promise<void>;
   onChooseResultFile?: () => Promise<string | null>;
 }
 
@@ -64,7 +63,6 @@ export const ResultPromptModal: React.FC<ResultPromptModalProps> = ({
     || damageOptions[0]?.id
     || 'none';
   const [damageType, setDamageType] = useState(defaultDamageType);
-  const [approach, setApproach] = useState<EventApproach>('balanced');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [playerPosition, setPlayerPosition] = useState(
@@ -230,7 +228,7 @@ export const ResultPromptModal: React.FC<ResultPromptModalProps> = ({
           track_id: trackId,
           racers,
           driver_name: String(selected.Driver || ''),
-        }, approach);
+        });
         return;
       }
       if (championship) {
@@ -255,10 +253,9 @@ export const ResultPromptModal: React.FC<ResultPromptModalProps> = ({
             entry.name.trim() && entry.position > 0,
           ),
           polePosition,
-          approach,
         );
       } else {
-        await onSubmit(result.trim(), damageType, approach);
+        await onSubmit(result.trim(), damageType);
       }
     } catch (submitError) {
       setError(String(submitError));
@@ -296,7 +293,7 @@ export const ResultPromptModal: React.FC<ResultPromptModalProps> = ({
                 }}>Autodetect latest result</button>
                 {onChooseResultFile && (
                   <button type="button" disabled={submitting} onClick={() => void chooseResultFile()}>
-                    Choose result file
+                    Choose file
                   </button>
                 )}
               </>
@@ -332,9 +329,35 @@ export const ResultPromptModal: React.FC<ResultPromptModalProps> = ({
         {!pluginActive && (
         <>
         {detectedFile && (
-          <p style={{ color: 'var(--secondary-text)', fontSize: '0.85rem' }}>
-            Review imported data from <code>{detectedFile}</code>, then confirm it below.
-          </p>
+          <div style={styles.importControls}>
+            <p style={{ color: 'var(--secondary-text)', fontSize: '0.85rem', margin: 0 }}>
+              Review imported data from <code>{detectedFile}</code>, then confirm it below.
+            </p>
+            {onAutodetectPlugin && (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => {
+                  setSubmitting(true);
+                  setError('');
+                  void onAutodetectPlugin(detectedFile)
+                    .then(applyPluginResponse)
+                    .catch((refreshError) => setError(String(refreshError)))
+                    .finally(() => setSubmitting(false));
+                }}
+              >
+                Read results
+              </button>
+            )}
+            <button type="button" disabled={submitting} onClick={resetImportedResults}>
+              Reset
+            </button>
+            {onChooseResultFile && (
+              <button type="button" disabled={submitting} onClick={() => void chooseResultFile()}>
+                Choose file
+              </button>
+            )}
+          </div>
         )}
         {trackId && (
           <p style={{ color: 'var(--secondary-text)', fontWeight: 700 }}>
@@ -343,7 +366,7 @@ export const ResultPromptModal: React.FC<ResultPromptModalProps> = ({
         )}
         {pluginEnabled && racers.length === 0 && onAutodetectPlugin && (
           <div style={styles.importControls}>
-            <span>Import race results, or enter the result manually below.</span>
+            <span>Import race results or choose a result file.</span>
             <button
               type="button"
               disabled={submitting}
@@ -360,7 +383,7 @@ export const ResultPromptModal: React.FC<ResultPromptModalProps> = ({
             </button>
             {onChooseResultFile && (
               <button type="button" disabled={submitting} onClick={() => void chooseResultFile()}>
-                Choose result file
+                Choose file
               </button>
             )}
           </div>
@@ -374,49 +397,8 @@ export const ResultPromptModal: React.FC<ResultPromptModalProps> = ({
           )}
         </div>
         {!pluginEnabled && <h2>Enter result</h2>}
-        {!editingResult && (
-          <section style={styles.approachPanel}>
-            <strong>Choose your approach</strong>
-            <p style={styles.muted}>Trade reward against the chance of an event incident.</p>
-            <div style={styles.approachChoices}>
-              {([
-                ['conserve', 'Conserve', 'Safer finish · lower reward'],
-                ['balanced', 'Balanced', 'Reliable middle ground'],
-                ['push', 'Push', 'Higher reward · more danger'],
-              ] as const).map(([value, label, description]) => (
-                <button
-                  key={value}
-                  type="button"
-                  style={approach === value ? styles.approachSelected : styles.approachChoice}
-                  onClick={() => setApproach(value)}
-                >
-                  <strong>{label}</strong>
-                  <span>{description}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-        {!pluginEnabled && championship ? (
+        {!pluginEnabled && championship && (
           <p>Your finishing position in {eventName}</p>
-        ) : (
-          <label style={{
-            ...styles.resultField,
-            ...(racers.length > 0 ? styles.disabledField : {}),
-          }}>
-            How did {eventName} finish?
-            <input
-              style={styles.resultInput}
-              autoFocus={racers.length === 0}
-              value={result}
-              disabled={racers.length > 0}
-              onChange={(event) => setResult(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void submit();
-              }}
-              placeholder="For example: success, 2nd place, or retired"
-            />
-          </label>
         )}
         {damageOptions.length > 0 && (
           <label style={styles.damageField}>
@@ -547,25 +529,6 @@ export const ResultPromptModal: React.FC<ResultPromptModalProps> = ({
                 </select>
               </label>
             )}
-            <button
-              type="button"
-              onMouseDown={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-              }}
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                resetImportedResults();
-              }}
-            >
-              Reset imported results (stay here)
-            </button>
-            {onChooseResultFile && (
-              <button type="button" disabled={submitting} onClick={() => void chooseResultFile()}>
-                Choose another result file
-              </button>
-            )}
             <label style={styles.checkbox}>
               <input type="checkbox" checked={polePosition} onChange={(event) => setPolePosition(event.target.checked)} />
               Pole position
@@ -619,10 +582,6 @@ const styles: Record<string, React.CSSProperties> = {
   },
   competitorRow: { display: 'flex', gap: '0.5rem', marginBottom: '0.4rem' },
   importControls: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' },
-  approachPanel: { display: 'grid', gap: '0.4rem', margin: '1rem 0', padding: '0.85rem', border: '1px solid var(--primary-accent-border)', borderRadius: 8, background: 'color-mix(in srgb, var(--primary-accent) 10%, var(--surface-background))' },
-  approachChoices: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.5rem' },
-  approachChoice: { display: 'grid', gap: '0.2rem', padding: '0.65rem', border: '1px solid var(--control-border)', borderRadius: 6, background: 'var(--control-background)', color: 'var(--primary-text)', cursor: 'pointer', textAlign: 'left' },
-  approachSelected: { display: 'grid', gap: '0.2rem', padding: '0.65rem', border: '2px solid var(--primary-accent)', borderRadius: 6, background: 'var(--primary-accent)', color: 'var(--white-text)', cursor: 'pointer', textAlign: 'left' },
   importedResults: { marginTop: '1rem', padding: '0.75rem', border: '1px solid var(--control-border)', background: 'var(--control-background)' },
   muted: { color: 'var(--secondary-text)' },
   racerTableWrap: { overflowX: 'auto', maxHeight: '300px', overflowY: 'auto' },

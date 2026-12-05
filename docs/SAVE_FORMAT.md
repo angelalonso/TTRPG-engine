@@ -133,7 +133,7 @@ serialized campaign state.
 The save format is a compatibility contract. A change to persisted game state
 must not make existing campaigns unusable.
 
-The current serialized format is save version **3**, schema version **6**.
+The current serialized format is save version **3**, schema version **7**.
 Version 3 adds dataset-family identity, captured purchase price, and targeted
 definition snapshots. Older version 2/schema 1–2 saves migrate by adding empty
 snapshot collections; historical definitions that were never serialized cannot
@@ -147,11 +147,17 @@ Deferred contracts use this field to keep sponsor benefits and supplied cars
 inactive until their activation date.
 Schema version 6 adds the optional player's `portrait_data_url` field. Older
 saves migrate it to `null`, preserving the configured grey portrait fallback.
+Schema version 7 adds `achievement_history`. Pre-v7 saves migrate it to an
+empty array. On load, missing achievement records are backfilled from owned
+championship trophies and from completed `championship_results` seasons using
+the configured scoring rules. Duplicate achievement trophies with the same
+stable definition ID are collapsed to one inventory entry. A save that receives
+repaired achievements is rewritten so the repaired history persists.
 
-An error stating that schema version 6 is newer while this document and the
-current source support version 6 indicates that an older packaged executable is
+An error stating that schema version 7 is newer while this document and the
+current source support version 7 indicates that an older packaged executable is
 being used. Saves must not be downgraded: update the executable, or load the
-save with a version that supports schema 6. The schema-4 migration is
+save with a version that supports schema 7. The schema-4 migration is
 state-preserving and derives `starts_day` from `signed_day`.
 
 ## Version fields

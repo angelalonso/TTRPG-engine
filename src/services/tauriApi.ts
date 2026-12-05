@@ -8,7 +8,6 @@ import type {
   EventResult,
   GameCatalog,
   GameState,
-  EventApproach,
   ServiceType,
   TimeSpeed,
   EncounterState,
@@ -180,7 +179,6 @@ export const submitEventResult = (
   competitors: ChampionshipCompetitor[] = [],
   pluginResponse?: RaceResultsPluginResponse,
   polePosition = false,
-  approach: EventApproach = 'balanced',
 ) => invoke<EventResult>('submit_event_result', {
   entryId,
   result,
@@ -189,7 +187,6 @@ export const submitEventResult = (
   competitors,
   pluginResponse,
   polePosition,
-  approach,
 });
 export const editChampionshipResult = (
   eventId: string,

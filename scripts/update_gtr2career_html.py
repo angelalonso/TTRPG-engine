@@ -14,12 +14,13 @@ from catalog_tools import (
     object_html,
     read_csv,
 )
+from format_html import format_html_document
 
 
 def write_page(dataset: Path, relative_path: str, content: str) -> None:
     path = dataset / relative_path.removeprefix("./")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+    path.write_text(format_html_document(content), encoding="utf-8")
 
 
 def main() -> None:

@@ -264,9 +264,24 @@ def autodetect_result(request):
     }
 
 
-def standings(events, results, current_event, player_position, competitors):
+def round_awards_points(event, championship_rounds):
+    event_id = str(event.get("id", ""))
+    quest_id = str(event.get("quest_id", ""))
+    for round in championship_rounds:
+        if (str(round.get("championship_id", "")) == quest_id
+                and str(round.get("event_id", "")) == event_id):
+            return str(round.get("points_awarded", "")).strip().lower() not in (
+                "", "no", "false", "0", "n"
+            )
+    return True
+
+
+def standings(events, results, current_event, player_position, competitors,
+              championship_rounds=None):
+    championship_rounds = championship_rounds or []
     all_results = list(results)
-    if current_event and player_position and player_position > 0:
+    if (current_event and player_position and player_position > 0
+            and round_awards_points(current_event, championship_rounds)):
         all_results.append(
             {
                 "event_id": current_event.get("id", ""),
@@ -278,6 +293,7 @@ def standings(events, results, current_event, player_position, competitors):
     championship_events = [
         event for event in events
         if event.get("quest_id", "") == current_event.get("quest_id", "")
+        and round_awards_points(event, championship_rounds)
     ] if current_event else events
     race_count = len(championship_events)
     points = defaultdict(int)
@@ -327,6 +343,7 @@ def process(request):
             event if championship else None,
             player_position,
             competitors,
+            request.get("championship_rounds") or [],
         ) if championship else [],
         "track_id": str(request.get("track_id", "")),
         "racers": request.get("racers") or [],

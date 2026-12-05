@@ -19,6 +19,9 @@ The startup screen provides four choices:
 1. **Load Game**
    - Opens the save-slot chooser for the selected valid dataset.
    - Does not silently load the newest save.
+   - Clicking a slot only selects it. A dedicated **Load** button sits to the
+     left of the Export/Import controls, is greyed out while no slot is
+     selected, and becomes the primary red action once a slot is selected.
    - Validates the save's dataset identity before loading. Compatible revisions
      of the same dataset family load without an “own risk” prompt.
    - Preserves the save's owned-object and active-content snapshots while using
@@ -192,12 +195,23 @@ values exist.
 The dashboard also provides an engagement-oriented action layer:
 
 - **Career pulse** identifies the next scheduled opportunity, countdown,
-  readiness, entry cost, reward, and a direct route to act;
+  readiness, entry cost, reward, and a direct route to act. If the player is
+  enrolled in one or more championships, it proposes the next point-scoring
+  race in that championship (the earliest such race when more than one
+  championship is joined). If the player is not enrolled, it proposes track
+  days or one-off events within the next 30 days that are better than the last
+  one-off event the player completed, using any of level, first-place prize, or
+  paddock-cred reward. Candidates are then ranked by reward pool, level, and
+  paddock cred;
 - **Momentum** surfaces the latest result, reward change, and compact resource
   forecast;
-- **Career goals** lists up to three dataset-defined quest/championship goals
-  that are currently joined or eligible, with a direct route to the relevant
-  content.
+- **Career goals** lists up to three championships that are better than the
+  player's current championship. The current championship is the most recently
+  joined membership; if the player is not enrolled, it is the most recently
+  completed championship, tracked independently from later one-off events.
+  A candidate qualifies when it has a higher level, a higher first-place prize,
+  or higher paddock-cred reward. Goals are ranked by level, first-place prize,
+  and paddock cred, and the current/last championship is not repeated.
 
 These are presentation of existing dataset and campaign state. They do not
 add separate persisted goal fields.
@@ -225,6 +239,10 @@ Each owned object may display:
 - service state;
 - sale availability and the reason a sale is blocked.
 
+Selling a trailer that is still a prerequisite for an owned vehicle is allowed,
+but the confirmation dialog warns which owned vehicle(s) will become unusable
+until a replacement trailer is bought.
+
 For serviceable objects, the UI shows every configured service, its cost,
 readiness/requirement state, service interval where available, and the service
 action.
@@ -235,7 +253,9 @@ The inventory can also show dataset-specific concepts such as:
 - sponsor agreements;
 - supplied or loaned vehicles/equipment;
 - companions or managers;
-- trophy results and achievement statistics.
+- trophy results and achievement statistics. Persisted championship
+  achievements are listed with championship name, level, finishing position,
+  and the player's age when it was achieved (for example, `21 years old`).
 
 Championship trophies are informational achievement objects: they are not
 sellable and do not open a catalog HTML detail view when no trophy detail is
@@ -334,17 +354,27 @@ Events may support:
 - owned vehicle selection;
 - rental vehicle selection;
 - alarm creation;
-- manual result entry;
+- editable imported result rows;
 - race-results plugin import;
 - championship finishing position;
 - pole position;
 - competitor/standings data;
-- pending-result review.
-- a transient approach choice such as safer/lower reward, balanced, or
-  riskier/higher reward when the dataset and resolution flow expose it;
+- pending-result review;
 - race-result plugin entry first shows dataset-provided GTR2 instructions and
-  requires Continue before result retrieval.
+  requires Continue before result retrieval;
+- once a result file has been detected, the review controls appear on one row
+  from left to right as **Read results** (re-read the same file), **Reset**
+  (clear the imported rows and stay in the dialog), and **Choose file** (select
+  another result file);
 - imported race results show the detected track.
+
+The race result table is the source of truth after import. The former
+“How did … finish” text field is not displayed; users correct the result by
+editing the table rows.
+
+The UI no longer exposes a transient “Choose your approach” choice. Result
+resolution always uses the balanced baseline; the backend may still accept the
+parameter for older API callers and saves.
 
 Completed event entries show the selected vehicle, result, outcome, rewards,
 and relevant recorded history.
@@ -602,6 +632,19 @@ The program supplies parsing, display, path validation, and external-link
 opening. `gtr2career/requirements.txt` supplies the actual GTR2 dependency
 list.
 
+When an event has no dedicated `html/<event_id>_gtr2.html`, the GTR2 guidance
+screen uses the dataset label `gtr2_default_instructions`. The template
+contains placeholders for track, car, opponents, and race time, for example:
+
+```text
+Go to 'Race Weekend' and choose: Track: {track} / Car: {car} /
+Opponents: {opponents} / Race Time: {race_time} / Qualy session,
+then complete the whole race and click below on the 'Continue button'
+```
+
+The UI fills the placeholders from the event and owned vehicle. The same
+fallback applies to rental entries.
+
 ## 15. GUI quality and error rules
 
 The GUI must:
@@ -621,6 +664,12 @@ visibly distinct from ordinary ledger updates. Tutorial hints may be shown
 inline with dashboard momentum/resource guidance rather than as a separate
 permanent accounting panel.
 
+Calendar-facing messages use the short date presentation, for example
+`05.Jul.`, instead of “day 200”. This applies to scheduled-event messages,
+sponsor/loan dates, and similar status text when the dataset uses the month/day
+calendar mode. Championship achievements show the player's age at achievement
+instead of a calendar date.
+
 ## 16. Career progression and automatic-play diagnostics
 
 For datasets that model staged careers, the GUI should show the next
@@ -629,6 +678,8 @@ progression dependencies without hiding configured content:
 - the next licence and its prerequisites;
 - the next championship's usable calendar window;
 - required vehicle class, equipment, insurance, trailer, manager, and sponsor;
+  trailer requirements are hierarchical, so a more expensive trailer in the
+  same group satisfies a cheaper trailer requirement;
 - estimated enrolment, entry, service, living, and financing runway;
 - whether an offer is manager-arranged, negotiated, pending activation, or
   unavailable.
@@ -648,6 +699,8 @@ up to N cars.” It must identify the achieved milestone, list newly available
 actions or capacity, and remain dismissible through the normal alert queue
 without advancing time while open. Reopening or loading a save must not show
 the same achievement again unless the dataset explicitly marks it repeatable.
+Historical achievement repair on load restores missing trophies/history without
+queuing a new “Championship won” popup.
 
 When manager offers are enabled, the sponsor dialog should expose the
 configured baseline offer, manager contribution, negotiation room, walkaway
@@ -673,6 +726,12 @@ author.
 
 The editor must use the configured player image as a full-size asset. It must
 not derive `thumb_player.jpeg` from `player.jpeg`.
+
+All authored and generated HTML must stay human-readable: one element per line,
+attributes on the element's opening line, indentation reflecting nesting, and
+no minified pages. This applies to dataset catalog pages, the editable
+`html/templates/` files, the built-in fallback templates, and plugin HTML
+surfaces. Regenerating an entity must preserve this formatting.
 
 ## 19. Player profile editing
 
