@@ -10685,7 +10685,7 @@ const DEFAULT_CAR_HTML_TEMPLATE: &str = r#"<!doctype html>
     <link rel="stylesheet" href="./gtr-theme.css">
     <link rel="stylesheet" href="./gtr-card.css">
   </head>
-  <body class="catalog-page">
+  <body class="catalog-page vehicle-page">
     <div class="catalog-container">
       <main class="catalog-card red">
         <div class="catalog-card-inner">
@@ -10743,6 +10743,14 @@ fn vehicle_html(
             .collect(),
         12,
     );
+    let trailer = {
+        let required = row_value(row, "requires_object_ids");
+        if required.trim().is_empty() {
+            "None".to_string()
+        } else {
+            escape_dataset_html(required)
+        }
+    };
     render_editor_html_template(
         template,
         &[
@@ -10754,10 +10762,7 @@ fn vehicle_html(
                 "power",
                 &escape_dataset_html(row_value(row, "max_power_hp")),
             ),
-            (
-                "trailer",
-                &escape_dataset_html(row_value(row, "requires_object_ids")),
-            ),
+            ("trailer", trailer.as_str()),
             ("maintenance", &maintenance),
         ],
     )
@@ -11109,9 +11114,8 @@ fn save_dataset_car(request: DatasetCarRequest) -> Result<DatasetEditorCar, Stri
         || request.price < 0
         || request.weight_kg <= 0
         || request.max_power_hp <= 0
-        || request.trailer_id.trim().is_empty()
     {
-        return Err("Car name, price, weight, power, and trailer are required".into());
+        return Err("Car name, price, weight, and power are required".into());
     }
     for key in [
         "tires", "oil", "engine", "gearbox", "brakes", "cosmetic", "bolt_on", "factory",

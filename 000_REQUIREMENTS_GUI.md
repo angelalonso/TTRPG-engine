@@ -501,13 +501,19 @@ replayability information, and state-transition verification data.
 
 The Dataset Editor is a native dataset-authoring surface. It provides
 **Add car** and **Edit car** actions for the selected dataset. The dialog
-collects the car name, weight, power, price, required trailer, and optional
-image; it previews editable price-derived maintenance costs and requires
-explicit confirmation before saving. Car controls are grouped separately from
+collects the car name, weight, power, price, optional required trailer, and
+optional image; the trailer selector includes a **No trailer required** option.
+It previews editable price-derived maintenance costs and requires explicit
+confirmation before saving. Car controls are grouped separately from
 reserved race and championship authoring areas. It writes the dataset's related CSV rows,
 stable-ID references, 800x600 source image, 400x300 thumbnail, and standard
 vehicle HTML page. Editing pre-fills current values and updates references
 when the stable ID changes. A missing image uses a generated placeholder JPEG.
+The editor header provides an **Exit** action using the same confirmation as the
+game: **Back to main**, **Exit**, and **Cancel**, with the same wording.
+Pressing Escape in the main editor view opens the same confirmation; Escape
+cancels the confirmation. While an editor form dialog is open, Escape does not
+open the exit confirmation.
 
 The **Races** section provides native Add/Edit actions for core race fields:
 name, day, entry fee, reward pool, tags, licence/equipment requirements, and
@@ -518,7 +524,10 @@ images, and dataset revision data while preserving existing championship round
 rows. Generated pages use the editable templates in
 `gtr2career/html/templates/car.html`, `race.html`, and
 `championship.html`; saving an entity regenerates its corresponding
-`gtr2career/html/<id>.html` file from the applicable template.
+`gtr2career/html/<id>.html` file from the applicable template. Vehicle pages,
+including editor-generated and fallback-template pages, use the
+`catalog-page vehicle-page` body class so the vehicle image fills the available
+left panel and responds to window resizing.
 Race and championship dialogs also provide a separate organiser-image
 selector. Their position rewards are edited as repeatable position/amount
 rows rather than as a single opaque string.

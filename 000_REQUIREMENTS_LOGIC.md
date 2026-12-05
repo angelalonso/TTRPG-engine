@@ -756,8 +756,8 @@ The in-game Dataset Editor provides native car authoring for the selected
 dataset. It must:
 
 - derive a lowercase stable ID from the name using underscores;
-- require name, non-negative price, positive weight and power, and a trailer
-  object ID;
+- require name, non-negative price, and positive weight and power; the
+  required trailer/object ID is optional and may be left empty;
 - calculate and display maintenance costs as rounded-up percentages of price:
   tires 2.5%, oil 0.75%, engine 12%, gearbox 8%, brakes 3%, cosmetic 1%,
   bolt-on 6%, and factory rebuild 20%;
@@ -768,7 +768,9 @@ dataset. It must:
   unrelated dataset values;
 - normalize the source image to 800x600 and create `thumb_<id>.jpeg` at
   400x300, using a generated placeholder JPEG when no image is selected;
-- generate the standard vehicle HTML page from the shared catalog template;
+- generate the standard vehicle HTML page from the shared catalog template,
+  including the `vehicle-page` body class required for the responsive
+  full-height vehicle image;
 - pre-fill current values when editing and update all stable-ID references,
   images, HTML paths, and generated cost IDs when the ID changes;
 - increment `dataset_revision` and keep a one-step migration, serialized

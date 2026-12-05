@@ -1,8 +1,4 @@
 id,cost_id,trigger_type,trigger_ref,amount_multiplier,probability,interval_days,charge_mode,resolution_mode,pending_message,message,damage_type,unavailable_days,event_interval,no_event_days
-formula_ford_race_tires,formula_ford_tires,event_completed,,1.0,1.0,0,immediate,object_service,"After this race, your tires are gone! You will need a new set of tires before racing next time",,,0,0,0
-formula_ford_race_oil,formula_ford_oil,event_completed,,1.0,1.0,0,immediate,object_service,"After this race, your engine oil needs changing! You will need fresh oil before racing next time",,,0,0,0
-formula_ford_engine_year,formula_ford_engine,day_elapsed,,1.0,1.0,365,immediate,charge,,,,0,0,0
-formula_ford_gearbox_year,formula_ford_gearbox,day_elapsed,,1.0,1.0,365,immediate,charge,,,,0,0,0
 monthly_garage_rent,service_4_id,day_elapsed,,1.0,1.0,30,immediate,charge,,,,0,0,0
 cosmetic_fix_daily,cosmetic_fix,day_elapsed,,1.0,0.25,365,immediate,charge,,A cosmetic issue appeared on {object_id}. A cosmetic fix costing {currency}{amount} was applied.,,0,0,0
 bolt_on_repair_daily,bolt_on_repair,day_elapsed,,1.0,0.1,365,immediate,charge,,A bolt-on repair is needed for {object_id}. The car is unavailable for one day and costs {currency}{amount}.,,1,0,0
@@ -14,3 +10,15 @@ manager_monthly_fee,manager_monthly_fee,day_elapsed,,1.0,1.0,30,immediate,charge
 living_cost_monthly,living_cost,day_elapsed,,1.0,1.0,30,immediate,charge,,"Living costs, including insurance, of {currency}{amount} were charged.",,0,0,0
 cosmetic_fix_track_day,cosmetic_fix,event_completed,track_day,1.0,0.2,0,immediate,object_service,The car needs cosmetic attention before it can race again.,The track day caused cosmetic wear. Repair it in the garage for {currency}{amount}.,cosmetic_fix,0,0,0
 bolt_on_repair_track_day,bolt_on_repair,event_completed,track_day,1.0,0.08,0,immediate,object_service,The car needs bolt-on repair before it can race again.,The track day caused bolt-on damage. Repair it in the garage for {currency}{amount}.,bolt_on_repair,1,0,0
+formula_ford_tires_race,formula_ford_tires,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+formula_ford_oil_race,formula_ford_oil,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+formula_ford_engine_annual,formula_ford_engine,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+formula_ford_gearbox_annual,formula_ford_gearbox,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+chevrolet_corvette_c5_r_tires_race,chevrolet_corvette_c5_r_tires,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+chevrolet_corvette_c5_r_oil_race,chevrolet_corvette_c5_r_oil,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+chevrolet_corvette_c5_r_engine_annual,chevrolet_corvette_c5_r_engine,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+chevrolet_corvette_c5_r_gearbox_annual,chevrolet_corvette_c5_r_gearbox,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+vw_scirocco_1981_tires_race,vw_scirocco_1981_tires,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+vw_scirocco_1981_oil_race,vw_scirocco_1981_oil,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+vw_scirocco_1981_engine_annual,vw_scirocco_1981_engine,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+vw_scirocco_1981_gearbox_annual,vw_scirocco_1981_gearbox,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,

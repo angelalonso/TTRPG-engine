@@ -622,7 +622,10 @@ export const App: React.FC = () => {
   if (!gameState) {
     if (editorDatasetPath) {
       return (
-        <DatasetEditor datasetPath={editorDatasetPath} />
+        <DatasetEditor
+          datasetPath={editorDatasetPath}
+          onExitToMain={() => setEditorDatasetPath(null)}
+        />
       );
     }
     return <StartupScreen onStarted={applyLoadedState} onEditor={setEditorDatasetPath} />;

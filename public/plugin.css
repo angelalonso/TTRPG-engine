@@ -400,6 +400,12 @@ body:has(.dataset-editor-screen) {
   padding-bottom: 1rem;
 }
 
+.dataset-editor-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .dataset-editor-header button,
 .dataset-editor-dialog-actions button {
   margin-left: 0.5rem;
