@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64 cabextract zip curl nodejs npm
+
+      - name: Install Rust Target & Toolchain
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+
+      - name: Build Windows Package via Makefile
+        run: |
+          make build-windows WINDOWS_BUNDLES=none
+
+      - name: Create Release and Upload Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            gtr2career_win.zip*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,4 +1,3 @@
-src-tauri/target/**
 **/dist
 node_modules/**
 
@@ -11,6 +10,7 @@ rl/models/**
 rl/data/**
 .venv/
 src-tauri/webview2-runtime/
+src-tauri/target/**
 .cache/webview2/
 release/
 ttrpg-engine-windows/
