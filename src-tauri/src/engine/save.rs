@@ -2,7 +2,7 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 
 pub const CURRENT_SAVE_VERSION: u32 = 3;
-pub const CURRENT_SCHEMA_VERSION: u32 = 6;
+pub const CURRENT_SCHEMA_VERSION: u32 = 7;
 const LEGACY_SAVE_VERSION: u32 = 1;
 const FULL_STATE_SAVE_VERSION: u32 = 2;
 
@@ -211,6 +211,10 @@ pub fn migrate_payload(mut payload: Value) -> Result<Value, String> {
         if let Some(player) = root.get_mut("player").and_then(Value::as_object_mut) {
             player.entry("portrait_data_url").or_insert(Value::Null);
         }
+    }
+    if schema_version < 7 {
+        root.entry("achievement_history")
+            .or_insert_with(|| Value::Array(Vec::new()));
     }
 
     if save_version == SaveVersion::Legacy {

@@ -1323,12 +1323,12 @@ def run_gui(args: argparse.Namespace) -> int:
         safe_css = stylesheet.replace("</style", "<\\/style")
         return f"""<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sponsor Negotiation</title>
-  <style>{safe_css}</style>
-  <style>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sponsor Negotiation</title>
+    <style>{safe_css}</style>
+    <style>
     html, body {{ min-height: 100%; }}
     body {{ overflow: auto; padding: 3rem 1rem 2.5rem !important; }}
     .negotiation-window {{ width: min(980px, 100%); margin: 0 auto; }}
@@ -1360,50 +1360,74 @@ def run_gui(args: argparse.Namespace) -> int:
     .rejected h2 {{ color: #ff9a9f !important; }}
     @media (max-width: 760px) {{ .dashboard {{ grid-template-columns: 1fr; }} .topline {{ align-items: start; flex-direction: column; }} .package {{ grid-template-columns: 1fr; }} }}
   </style>
-</head>
-<body>
-  <main class="negotiation-window">
-    <header class="topline">
-      <div><div class="eyebrow">TTRPG ENGINE / DRIVER SERVICES</div><h1>SPONSOR NEGOTIATION</h1></div>
-      <div id="sponsor-tier" class="sponsor-tier"></div>
-    </header>
-    <section class="toolbar">
-      <label>Sponsorship period <select id="scope"></select></label>
-      <label id="target-wrap">Target <select id="target"></select></label>
-      <label>Vehicle <select id="car"></select></label>
-      <span id="manager"></span>
-    </section>
-    <div id="error"></div>
-    <div class="dashboard">
-      <section class="panel">
-        <h2 id="sponsor-name"></h2>
-        <p id="dialogue" class="dialogue"></p>
-        <div class="metrics">
-          <div class="metric"><small>Attraction score</small><strong id="attraction"></strong></div>
-          <div class="metric"><small>Race tier</small><strong id="race-tier"></strong></div>
-          <div class="metric"><small>Round</small><strong id="round"></strong></div>
-          <div class="metric"><small>Negotiation status</small><strong id="status"></strong></div>
+  </head>
+  <body>
+    <main class="negotiation-window">
+      <header class="topline">
+        <div>
+          <div class="eyebrow">TTRPG ENGINE / DRIVER SERVICES</div>
+          <h1>SPONSOR NEGOTIATION</h1>
         </div>
-        <p id="log" class="log"></p>
+        <div id="sponsor-tier" class="sponsor-tier"></div>
+      </header>
+      <section class="toolbar">
+        <label>
+          Sponsorship period
+          <select id="scope"></select>
+        </label>
+        <label id="target-wrap">
+          Target
+          <select id="target"></select>
+        </label>
+        <label>
+          Vehicle
+          <select id="car"></select>
+        </label>
+        <span id="manager"></span>
       </section>
-      <aside class="panel">
-        <h2>Negotiation brief</h2>
-        <p>Build a package that reflects your results, audience value, and the sponsor's walkaway limit.</p>
-        <p id="objection"></p>
-        <p id="agreement"></p>
-      </aside>
-    </div>
-    <section id="package-panel" class="panel" style="margin-top:1rem">
-      <h2>Proposed package</h2>
-      <div id="package" class="package"></div>
-      <div class="actions" style="margin-top:1rem">
-        <button id="send">Send proposal</button>
-        <button id="accept">Accept sponsor proposal</button>
-        <button id="close">Close</button>
+      <div id="error"></div>
+      <div class="dashboard">
+        <section class="panel">
+          <h2 id="sponsor-name"></h2>
+          <p id="dialogue" class="dialogue"></p>
+          <div class="metrics">
+            <div class="metric">
+              <small>Attraction score</small>
+              <strong id="attraction"></strong>
+            </div>
+            <div class="metric">
+              <small>Race tier</small>
+              <strong id="race-tier"></strong>
+            </div>
+            <div class="metric">
+              <small>Round</small>
+              <strong id="round"></strong>
+            </div>
+            <div class="metric">
+              <small>Negotiation status</small>
+              <strong id="status"></strong>
+            </div>
+          </div>
+          <p id="log" class="log"></p>
+        </section>
+        <aside class="panel">
+          <h2>Negotiation brief</h2>
+          <p>Build a package that reflects your results, audience value, and the sponsor's walkaway limit.</p>
+          <p id="objection"></p>
+          <p id="agreement"></p>
+        </aside>
       </div>
-    </section>
-  </main>
-  <script>
+      <section id="package-panel" class="panel" style="margin-top:1rem">
+        <h2>Proposed package</h2>
+        <div id="package" class="package"></div>
+        <div class="actions" style="margin-top:1rem">
+          <button id="send">Send proposal</button>
+          <button id="accept">Accept sponsor proposal</button>
+          <button id="close">Close</button>
+        </div>
+      </section>
+    </main>
+    <script>
     let state = {initial};
     let proposalSent = !state.cold_call;
     const numberKeys = ['initial_money', 'monthly_payment', 'result_bonus', 'dnf_penalty'];
@@ -1500,7 +1524,7 @@ def run_gui(args: argparse.Namespace) -> int:
     window.addEventListener('beforeunload', () => navigator.sendBeacon('/api/action', JSON.stringify({{ action: 'close' }})));
     render();
   </script>
-</body>
+  </body>
 </html>"""
 
     class Handler(BaseHTTPRequestHandler):
