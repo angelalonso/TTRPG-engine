@@ -670,7 +670,10 @@ Owned objects retain their captured definition, acquisition price, acquisition
 day, stable definition ID, stable instance ID, and mutable service/loan state.
 Joined or in-progress championships and events retain their captured rules,
 rewards, obligations, and related definitions until their persisted activity
-is complete. A later dataset revision changes prices and rules for future
+is complete. Asset paths are not gameplay rules: if a saved event/object
+definition has an empty or placeholder image path and the current catalog has
+a real image for the same stable ID, loading uses the current image path while
+keeping the captured rules and rewards. A later dataset revision changes prices and rules for future
 acquisitions and newly joined content without rewriting those snapshots.
 
 The current `gtr2career` dataset is revision **78**. Recent migrations cover:
@@ -830,6 +833,12 @@ The active dataset contains:
   export additionally flattens championship round/calendar details into one
   row per quest. `gtr2career_events_quests.csv` combines both exports using a
   `record_type` column.
+
+The active dataset contains the nine 1997 BTCC manufacturer cars (Audi, BMW,
+Ford, Honda, Nissan, Peugeot, Renault, Vauxhall, and Volvo). All BTCC 1997
+rounds list those cars as their only eligible vehicles; the championship cars
+field mirrors the same list for authoring. The championship requires the
+National A licence, and every BTCC car requires a motorhome.
 
 The dataset can be replaced by another dataset without changing the generic
 engine, provided it supplies the required schema and valid references.

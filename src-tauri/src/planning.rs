@@ -962,7 +962,7 @@ mod tests {
             .find(|option| option.ready_after_preparation)
             .expect("a purchasable hypothetical setup should exist");
         for id in [
-            "honda_civic",
+            "honda_civic_cup_eg9",
             "license_national_b",
             "helmet",
             "tracksuit",

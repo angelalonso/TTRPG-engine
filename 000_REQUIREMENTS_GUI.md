@@ -195,14 +195,17 @@ values exist.
 The dashboard also provides an engagement-oriented action layer:
 
 - **Career pulse** identifies the next scheduled opportunity, countdown,
-  readiness, entry cost, reward, and a direct route to act. If the player is
-  enrolled in one or more championships, it proposes the next point-scoring
-  race in that championship (the earliest such race when more than one
-  championship is joined). If the player is not enrolled, it proposes track
-  days or one-off events within the next 30 days that are better than the last
-  one-off event the player completed, using any of level, first-place prize, or
-  paddock-cred reward. Candidates are then ranked by reward pool, level, and
-  paddock cred;
+  entry cost, and reward. It uses a compact layout with no action button or
+  long preparation hint; the readiness status (Ready to go, Preparation
+  needed, or Open career) sits to the right of the track image and its text.
+  If the player is enrolled in one or more championships, it proposes the next
+  point-scoring race in that championship (the earliest such race when more
+  than one championship is joined). If the player is not enrolled, it proposes
+  track days or one-off events within the next 30 days that are better than the
+  last one-off event the player completed, using any of level, first-place
+  prize, or paddock-cred reward. Candidates are then ranked by reward pool,
+  level, and paddock cred. The pulse opportunity title uses the same compact
+  heading size as the Career Goals section title;
 - **Momentum** surfaces the latest result, reward change, and compact resource
   forecast;
 - **Career goals** lists up to three championships that are better than the
@@ -211,7 +214,9 @@ The dashboard also provides an engagement-oriented action layer:
   completed championship, tracked independently from later one-off events.
   A candidate qualifies when it has a higher level, a higher first-place prize,
   or higher paddock-cred reward. Goals are ranked by level, first-place prize,
-  and paddock cred, and the current/last championship is not repeated.
+  and paddock cred, and the current/last championship is not repeated. Goal
+  buttons and their text use a compact size so that three goals fit without
+  increasing the section height.
 
 These are presentation of existing dataset and campaign state. They do not
 add separate persisted goal fields.
@@ -245,7 +250,9 @@ until a replacement trailer is bought.
 
 For serviceable objects, the UI shows every configured service, its cost,
 readiness/requirement state, service interval where available, and the service
-action.
+action. In the Service Bay, each car is identified by its clickable image
+instead of a separate car-name heading; clicking the image opens the car's HTML
+detail. The image alt text/title still carries the car name.
 
 The inventory can also show dataset-specific concepts such as:
 
@@ -376,8 +383,9 @@ The UI no longer exposes a transient “Choose your approach” choice. Result
 resolution always uses the balanced baseline; the backend may still accept the
 parameter for older API callers and saves.
 
-Completed event entries show the selected vehicle, result, outcome, rewards,
-and relevant recorded history.
+The event table does not repeat the full completed-event history at its bottom;
+recorded results remain available through the Event Log, race status, and the
+championship result editor.
 
 Recorded championship race results can be edited from the championship
 progress popup. The races view also provides access to the same edit action.
@@ -415,9 +423,12 @@ Championship details can show:
 - finishing positions;
 - received rewards.
 
-The Championships tab provides a checkbox to include all configured
-championships. When it is unchecked, the normal eligibility visibility rules
-may hide championships above the player's current licence progression.
+The Championships tab provides a **Show All** checkbox to include all
+configured championships. To its left, a status message describes the active
+view: when the checkbox is unchecked it states the highest visible licence
+limit, such as `Licence International C and lower`, matching the normal
+eligibility visibility rules. When checked it states that all configured
+championships are shown.
 
 Joining is blocked when requirements are missing. Pending sponsor or other
 requirements use a neutral warning presentation rather than the joined-state

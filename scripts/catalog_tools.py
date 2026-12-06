@@ -164,12 +164,16 @@ def car_html(row: dict[str, str], costs: dict[str, dict[str, str]]) -> str:
     )
     main = (
         f'<div class="catalog-image"><img src="{esc(image_src(row.get("image_path", ""), "./img/" + row["id"] + ".jpeg"))}" '
-        f'alt="{esc(row["name"])}"></div>{stats}'
+        f'alt="{esc(row["name"])}"></div>'
+    )
+    requirement = row.get("requires_object_ids") or "None"
+    aside = (
+        f"<h1>{esc(row['name'])}</h1>"
+        f"<p><strong>Required equipment:</strong> {esc(requirement)}</p>"
+        f"{stats}"
         '<section class="catalog-details"><h2>MAINTENANCE COSTS</h2>'
         f"<ul>{list_items(details)}</ul></section>"
     )
-    requirement = row.get("requires_object_ids") or "None"
-    aside = f"<h1>{esc(row['name'])}</h1><p><strong>Required equipment:</strong> {esc(requirement)}</p>"
     return page(row["name"], "red", "", main, aside, "catalog-page vehicle-page")
 
 

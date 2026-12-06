@@ -833,6 +833,16 @@ export const App: React.FC = () => {
     if (!requiredLicense || requiredLicense.license_level <= 0) return true;
     return highestOwnedLicenseLevel >= Math.max(0, requiredLicense.license_level - 1);
   };
+  const highestVisibleLicence = catalog.objects
+    .filter((object) => catalogObjectType(object).toLowerCase() === 'license')
+    .filter((object) => object.license_level <= Math.max(1, highestOwnedLicenseLevel + 1))
+    .sort((left, right) => left.license_level - right.license_level)
+    .at(-1);
+  const championshipVisibilityLabel = showAllChampionships
+    ? 'All configured championships'
+    : highestVisibleLicence
+      ? `Licence ${highestVisibleLicence.name} and lower`
+      : 'All configured championships';
   const budget = getCharacteristic(player, currencyCharacteristicId);
   const livingCostBase = catalog.costs.find((cost) => cost.id === 'living_cost')?.amount || 0;
   const ownedCarValue = player.inventory
@@ -1151,9 +1161,6 @@ export const App: React.FC = () => {
                 : 'Your next move is yours to choose'}
             </h2>
           </div>
-          <span style={nextUpcomingEvent?.ready ? styles.readyBadge : styles.focusBadge}>
-            {nextUpcomingEvent ? (nextUpcomingEvent.ready ? 'Ready to go' : 'Preparation needed') : 'Open career'}
-          </span>
         </div>
         <div style={styles.pulseGrid}>
           <div style={styles.pulseFeature}>
@@ -1179,18 +1186,9 @@ export const App: React.FC = () => {
               )}
             </div>
           </div>
-          <div style={styles.pulseActions}>
-            <button
-              type="button"
-              style={styles.primaryAction}
-              onClick={() => setTab(nextUpcomingEvent?.event.quest_id ? 'championships' : 'events')}
-            >
-              {nextUpcomingEvent?.event.quest_id ? `Open ${questPlural}` : `Open ${eventPlural}`}
-            </button>
-            <span style={styles.pulseHint}>
-              {nextUpcomingEvent?.ready
-                ? 'You can make this happen now.'
-                : 'Check the requirements and choose how to prepare.'}
+          <div style={styles.pulseStatus}>
+            <span style={nextUpcomingEvent?.ready ? styles.readyBadge : styles.focusBadge}>
+              {nextUpcomingEvent ? (nextUpcomingEvent.ready ? 'Ready to go' : 'Preparation needed') : 'Open career'}
             </span>
           </div>
         </div>
@@ -1217,7 +1215,7 @@ export const App: React.FC = () => {
         </div>
         <ResourceForecast state={gameState} compact />
       </section>
-      <section className="dashboard-career-goals" style={styles.dashboardCard}>
+      <section className="dashboard-career-goals" style={{ ...styles.dashboardCard, ...styles.careerGoals }}>
         <div style={styles.sectionHeader}>
           <div>
             <span style={styles.eyebrow}>Career goals</span>
@@ -1234,8 +1232,8 @@ export const App: React.FC = () => {
                 style={styles.goalItem}
                 onClick={() => setTab('championships')}
               >
-                <strong>{goal.title}</strong>
-                <span>{goal.detail}</span>
+                <strong style={styles.goalTitle}>{goal.title}</strong>
+                <span style={styles.goalDetail}>{goal.detail}</span>
               </button>
             ))}
           </div>
@@ -1598,7 +1596,26 @@ export const App: React.FC = () => {
                 style={styles.inventoryObjectImage}
               />
             )}
-          {isChampionshipTrophy ? (
+          {activeInventoryTab.id === 'service_bay' ? (
+            <button
+              type="button"
+              style={styles.serviceBayImageButton}
+              title={object.name}
+              aria-label={object.name}
+              onClick={() => setSelectedDetail({
+                title: object.name,
+                descriptionPath: object.description_html,
+                imagePath: inventoryImagePath(object),
+                footer: null,
+              })}
+            >
+              <DatasetImage
+                path={datasetThumbnailPath(inventoryImagePath(object))}
+                alt={object.name}
+                style={styles.serviceBayImage}
+              />
+            </button>
+          ) : isChampionshipTrophy ? (
             <span style={styles.inventoryTitle}>{object.name}</span>
           ) : (
             <button
@@ -2442,33 +2459,6 @@ export const App: React.FC = () => {
             })}
           </tbody>
         </table>
-        {gameState.event_history.length > 0 && (
-          <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
-            <h2>{getLabel(catalog, 'completed_name', 'Completed')} {eventPlural}</h2>
-            {gameState.event_history.slice().reverse().map((history) => {
-              const event = catalog.events.find((entry) => entry.id === history.event_id);
-              const object = player.inventory.find((entry) => entry.id === history.object_id)
-                || catalog.objects.find((entry) => entry.id === history.object_id);
-              return (
-                <div key={history.id} style={styles.row}>
-                  <span>
-                    {event?.name || history.event_id} with {object?.name || history.object_id}:
-                    {history.object_id && !player.inventory.some((entry) => entry.id === history.object_id) ? ' (rented)' : ''}
-                    {' '}{history.result} ({history.outcome})
-                  </span>
-                  {(history.reward_awarded !== 0 || history.charisma_reward_awarded !== 0) && (
-                    <span>
-                      {history.reward_awarded > 0 && `${currency}${history.reward_awarded.toLocaleString()}`}
-                      {history.reward_awarded !== 0 && history.charisma_reward_awarded !== 0 && ' | '}
-                      {history.charisma_reward_awarded !== 0
-                        && `${history.charisma_reward_awarded > 0 ? '+' : ''}${history.charisma_reward_awarded} paddock cred`}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </section>
-        )}
       </div>
     );
   };
@@ -2922,13 +2912,14 @@ export const App: React.FC = () => {
               {ownedVehicles.map((vehicle) => <option key={vehicle.definition_id} value={vehicle.definition_id}>{vehicle.name}</option>)}
             </select>
           </label>
+          <span style={styles.muted}>{championshipVisibilityLabel}</span>
           <label>
             <input
               type="checkbox"
               checked={showAllChampionships}
               onChange={(event) => setShowAllChampionships(event.target.checked)}
             />
-            {' '}Show all configured {questPlural.toLowerCase()}
+            {' '}Show All
           </label>
           </div>
         </section>
@@ -4041,27 +4032,28 @@ const styles: Record<string, React.CSSProperties> = {
   pillButton: { border: '1px solid var(--control-border)', borderRadius: '999px', background: 'var(--surface-background)', color: 'var(--secondary-text)', padding: '0.4rem 0.85rem', cursor: 'pointer' },
   main: { flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', paddingRight: '0.25rem' },
   dashboardGrid: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '1rem' },
-  careerPulse: { padding: '1.35rem', color: 'var(--white-text)', border: '1px solid var(--primary-accent-border)', borderRadius: '14px', background: 'var(--primary-accent)', boxShadow: '0 12px 30px var(--modal-overlay)' },
+  careerPulse: { padding: '0.9rem 1rem', color: 'var(--white-text)', border: '1px solid var(--primary-accent-border)', borderRadius: '14px', background: 'var(--primary-accent)', boxShadow: '0 12px 30px var(--modal-overlay)' },
   pulseHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' },
   eyebrow: { display: 'block', marginBottom: '0.35rem', color: 'color-mix(in srgb, var(--white-text) 72%, transparent)', fontSize: '0.75rem', fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase' },
-  pulseTitle: { margin: 0, fontSize: 'clamp(1.25rem, 2vw, 1.8rem)' },
+  pulseTitle: { margin: 0, fontSize: '1.15rem' },
   readyBadge: { padding: '0.35rem 0.65rem', borderRadius: '999px', background: 'var(--success-background)', color: 'var(--success-text)', fontWeight: 800, whiteSpace: 'nowrap' },
   focusBadge: { padding: '0.35rem 0.65rem', borderRadius: '999px', background: 'color-mix(in srgb, var(--warning-background) 85%, transparent)', color: 'var(--white-text)', fontWeight: 800, whiteSpace: 'nowrap' },
-  pulseGrid: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '1.5rem', alignItems: 'center', marginTop: '1.1rem' },
-  pulseFeature: { display: 'flex', alignItems: 'center', gap: '1rem', minWidth: 0 },
-  pulseImage: { width: 110, height: 72, flex: '0 0 110px', objectFit: 'cover', borderRadius: 8, background: 'var(--app-background)' },
-  pulseCopy: { margin: 0, color: 'color-mix(in srgb, var(--white-text) 88%, transparent)', lineHeight: 1.45 },
-  pulseReward: { margin: '0.45rem 0 0', color: 'color-mix(in srgb, var(--white-text) 72%, transparent)', fontSize: '0.9rem' },
-  pulseActions: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.5rem' },
-  primaryAction: { padding: '0.7rem 1rem', border: '1px solid color-mix(in srgb, var(--white-text) 45%, transparent)', borderRadius: 7, background: 'var(--white-text)', color: 'var(--primary-accent)', cursor: 'pointer', fontWeight: 800, whiteSpace: 'nowrap' },
-  pulseHint: { maxWidth: 220, color: 'color-mix(in srgb, var(--white-text) 72%, transparent)', fontSize: '0.8rem', textAlign: 'right' },
+  pulseGrid: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '1rem', alignItems: 'center', marginTop: '0.65rem' },
+  pulseFeature: { display: 'flex', alignItems: 'center', gap: '0.85rem', minWidth: 0 },
+  pulseImage: { width: 96, height: 62, flex: '0 0 96px', objectFit: 'cover', borderRadius: 8, background: 'var(--app-background)' },
+  pulseCopy: { margin: 0, color: 'color-mix(in srgb, var(--white-text) 88%, transparent)', lineHeight: 1.35 },
+  pulseReward: { margin: '0.3rem 0 0', color: 'color-mix(in srgb, var(--white-text) 72%, transparent)', fontSize: '0.85rem' },
+  pulseStatus: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end' },
   momentumCard: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', padding: '1.1rem 1.35rem', border: '1px solid var(--surface-border)', borderRadius: '12px', background: 'var(--surface-background)' },
   momentumTitle: { margin: 0, fontSize: '1.15rem' },
   momentumStats: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', color: 'var(--muted-text)', whiteSpace: 'nowrap' },
   sectionHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', gridColumn: '1 / -1' },
   sectionTitle: { margin: 0, fontSize: '1.15rem' },
-  goalList: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', gridColumn: '1 / -1' },
-  goalItem: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.3rem', padding: '0.9rem', border: '1px solid var(--surface-border)', borderRadius: '8px', background: 'var(--app-background)', color: 'var(--primary-text)', cursor: 'pointer', textAlign: 'left' },
+  goalList: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.5rem', gridColumn: '1 / -1' },
+  goalItem: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.15rem', padding: '0.45rem 0.6rem', border: '1px solid var(--surface-border)', borderRadius: '8px', background: 'var(--app-background)', color: 'var(--primary-text)', cursor: 'pointer', textAlign: 'left' },
+  goalTitle: { fontSize: '0.9rem' },
+  goalDetail: { fontSize: '0.76rem', lineHeight: 1.25 },
+  careerGoals: { padding: '0.9rem 1rem', gap: '0.75rem', alignContent: 'start' },
   dashboardCard: { display: 'grid', gridTemplateColumns: 'minmax(150px, 0.35fr) minmax(0, 1fr)', gap: '1.5rem', background: 'var(--surface-background)', border: '1px solid var(--surface-border)', borderRadius: '12px', padding: '1.25rem', boxShadow: '0 8px 24px var(--modal-overlay)' },
   portraitPanel: { display: 'flex', flexDirection: 'column', minWidth: 0 },
   characterSheet: { minWidth: 0 },
@@ -4075,6 +4067,8 @@ const styles: Record<string, React.CSSProperties> = {
   statBarFill: { display: 'block', height: '100%', borderRadius: 999 },
   inventoryTitle: { fontSize: '1.5rem', fontWeight: 700 },
   inventoryObjectImage: { display: 'block', width: 180, height: 120, objectFit: 'contain', borderRadius: 8, background: 'var(--app-background)', marginBottom: '0.75rem' },
+  serviceBayImageButton: { display: 'block', width: '100%', maxWidth: 320, padding: 0, border: 0, borderRadius: 8, background: 'none', cursor: 'pointer', textAlign: 'left' },
+  serviceBayImage: { display: 'block', width: '100%', height: 180, objectFit: 'contain', borderRadius: 8, background: 'var(--app-background)' },
   pendingEvent: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', padding: '0.75rem 0', borderBottom: '1px solid var(--surface-border)' },
   resultControls: { display: 'flex', gap: '0.5rem', flexWrap: 'wrap' },
   actions: { display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' },
