@@ -123,27 +123,27 @@ fia_gt_championship,FIA GT Championship,10,fia_gt_championship_round_8,FIA GT Ch
 fia_gt_championship,FIA GT Championship,11,fia_gt_championship_round_9,FIA GT Championship Rd. 11 - Round 9: Barcelona,279,2500,22000,viper_gtsr;ferrari_f550;ferrari_f575;murcielago_rgt;lister_storm;maserati_mc12;porsche_911_gt2;saleen_s7r;corvette_c5r;helmet,yes
 fia_gt_championship,FIA GT Championship,12,fia_gt_championship_round_10,FIA GT Championship Rd. 12 - Round 10: Enna-Pergusa,300,2500,22000,viper_gtsr;ferrari_f550;ferrari_f575;murcielago_rgt;lister_storm;maserati_mc12;porsche_911_gt2;saleen_s7r;corvette_c5r;helmet,yes
 fia_gt_championship,FIA GT Championship,13,fia_gt_championship_round_11,FIA GT Championship Rd. 13 - Round 11: Bahrain,321,2500,22000,viper_gtsr;ferrari_f550;ferrari_f575;murcielago_rgt;lister_storm;maserati_mc12;porsche_911_gt2;saleen_s7r;corvette_c5r;helmet,yes
-btcc_1997,BTCC 1997,1,btcc_1997_r01,BTCC'97 Rd. 1 - Donington GP,91,0,0,,yes
-btcc_1997,BTCC 1997,2,btcc_1997_r02,BTCC'97 Rd. 2 - Donington GP,91,0,0,,yes
-btcc_1997,BTCC 1997,3,btcc_1997_r03,BTCC'97 Rd. 3 - Silverstone International,112,0,0,,yes
-btcc_1997,BTCC 1997,4,btcc_1997_r04,BTCC'97 Rd. 4 - Silverstone International,112,0,0,,yes
-btcc_1997,BTCC 1997,5,btcc_1997_r05,BTCC'97 Rd. 5 - Thruxton,126,0,0,,yes
-btcc_1997,BTCC 1997,6,btcc_1997_r06,BTCC'97 Rd. 6 - Thruxton,126,0,0,,yes
-btcc_1997,BTCC 1997,7,btcc_1997_r07,BTCC'97 Rd. 7 - Brands Hatch Indy,140,0,0,,yes
-btcc_1997,BTCC 1997,8,btcc_1997_r08,BTCC'97 Rd. 8 - Brands Hatch Indy,140,0,0,,yes
-btcc_1997,BTCC 1997,9,btcc_1997_r09,BTCC'97 Rd. 9 - Oulton Park Fosters,147,0,0,,yes
-btcc_1997,BTCC 1997,10,btcc_1997_r10,BTCC'97 Rd. 10 - Oulton Park Fosters,147,0,0,,yes
-btcc_1997,BTCC 1997,11,btcc_1997_r11,BTCC'97 Rd. 11 - Donington National,168,0,0,,yes
-btcc_1997,BTCC 1997,12,btcc_1997_r12,BTCC'97 Rd. 12 - Donington National,168,0,0,,yes
-btcc_1997,BTCC 1997,13,btcc_1997_r13,BTCC'97 Rd. 13 - Croft,182,0,0,,yes
-btcc_1997,BTCC 1997,14,btcc_1997_r14,BTCC'97 Rd. 14 - Croft,182,0,0,,yes
-btcc_1997,BTCC 1997,15,btcc_1997_r15,BTCC'97 Rd. 15 - Knockhill,217,0,0,,yes
-btcc_1997,BTCC 1997,16,btcc_1997_r16,BTCC'97 Rd. 16 - Knockhill,217,0,0,,yes
-btcc_1997,BTCC 1997,17,btcc_1997_r17,BTCC'97 Rd. 17 - Snetterton,224,0,0,,yes
-btcc_1997,BTCC 1997,18,btcc_1997_r18,BTCC'97 Rd. 18 - Snetterton,224,0,0,,yes
-btcc_1997,BTCC 1997,19,btcc_1997_r19,BTCC'97 Rd. 19 - Thruxton,238,0,0,,yes
-btcc_1997,BTCC 1997,20,btcc_1997_r20,BTCC'97 Rd. 20 - Thruxton,238,0,0,,yes
-btcc_1997,BTCC 1997,21,btcc_1997_r21,BTCC'97 Rd. 21 - Brands Hatch Indy,252,0,0,,yes
-btcc_1997,BTCC 1997,22,btcc_1997_r22,BTCC'97 Rd. 22 - Brands Hatch Indy,252,0,0,,yes
-btcc_1997,BTCC 1997,23,btcc_1997_r23,BTCC'97 Rd. 23 - Silverstone International,266,0,0,,yes
-btcc_1997,BTCC 1997,24,btcc_1997_r24,BTCC'97 Rd. 24 - Silverstone International,266,0,0,,yes
+btcc_1997,BTCC 1997,1,btcc_1997_r01,BTCC'97 Rd. 1 - Donington GP,91,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,2,btcc_1997_r02,BTCC'97 Rd. 2 - Donington GP,91,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,3,btcc_1997_r03,BTCC'97 Rd. 3 - Silverstone International,112,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,4,btcc_1997_r04,BTCC'97 Rd. 4 - Silverstone International,112,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,5,btcc_1997_r05,BTCC'97 Rd. 5 - Thruxton,126,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,6,btcc_1997_r06,BTCC'97 Rd. 6 - Thruxton,126,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,7,btcc_1997_r07,BTCC'97 Rd. 7 - Brands Hatch Indy,140,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,8,btcc_1997_r08,BTCC'97 Rd. 8 - Brands Hatch Indy,140,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,9,btcc_1997_r09,BTCC'97 Rd. 9 - Oulton Park Fosters,147,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,10,btcc_1997_r10,BTCC'97 Rd. 10 - Oulton Park Fosters,147,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,11,btcc_1997_r11,BTCC'97 Rd. 11 - Donington National,168,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,12,btcc_1997_r12,BTCC'97 Rd. 12 - Donington National,168,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,13,btcc_1997_r13,BTCC'97 Rd. 13 - Croft,182,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,14,btcc_1997_r14,BTCC'97 Rd. 14 - Croft,182,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,15,btcc_1997_r15,BTCC'97 Rd. 15 - Knockhill,217,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,16,btcc_1997_r16,BTCC'97 Rd. 16 - Knockhill,217,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,17,btcc_1997_r17,BTCC'97 Rd. 17 - Snetterton,224,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,18,btcc_1997_r18,BTCC'97 Rd. 18 - Snetterton,224,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,19,btcc_1997_r19,BTCC'97 Rd. 19 - Thruxton,238,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,20,btcc_1997_r20,BTCC'97 Rd. 20 - Thruxton,238,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,21,btcc_1997_r21,BTCC'97 Rd. 21 - Brands Hatch Indy,252,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,22,btcc_1997_r22,BTCC'97 Rd. 22 - Brands Hatch Indy,252,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,23,btcc_1997_r23,BTCC'97 Rd. 23 - Silverstone International,266,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+btcc_1997,BTCC 1997,24,btcc_1997_r24,BTCC'97 Rd. 24 - Silverstone International,266,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes

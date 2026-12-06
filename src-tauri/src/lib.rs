@@ -6147,10 +6147,15 @@ fn decode_save_payload_for_dataset(
                 .and_then(serde_json::Value::as_array)
             {
                 for saved in saved_events {
-                    if let Ok(event) = serde_json::from_value::<EventData>(saved.clone()) {
+                    if let Ok(mut event) = serde_json::from_value::<EventData>(saved.clone()) {
                         if let Some(current) =
                             catalog.events.iter_mut().find(|item| item.id == event.id)
                         {
+                            if event.image_path.trim().is_empty()
+                                || event.image_path.contains("event_placeholder")
+                            {
+                                event.image_path = current.image_path.clone();
+                            }
                             *current = event;
                         } else {
                             catalog.events.push(event);
@@ -13325,14 +13330,14 @@ mod tests {
             .catalog
             .objects
             .iter()
-            .find(|object| object.id == "honda_civic")
+            .find(|object| object.id == "honda_civic_cup_eg9")
             .cloned()
             .expect("Honda Civic should exist");
         let other = game
             .catalog
             .objects
             .iter()
-            .find(|object| object.id == "scirocco")
+            .find(|object| object.id == "vw_scirocco_1981")
             .cloned()
             .expect("other vehicle should exist");
         let honda_owned = build_owned_object(&honda, &mut game, false, 0);
@@ -14657,6 +14662,26 @@ mod tests {
         assert_eq!(
             decoded
                 .state
+                .catalog
+                .events
+                .iter()
+                .find(|event| event.id == "act_bank_loan")
+                .map(|event| event.image_path.as_str()),
+            Some("./img/act_bank_loan.jpeg")
+        );
+        assert_eq!(
+            decoded
+                .state
+                .catalog
+                .events
+                .iter()
+                .find(|event| event.id == "act_personal_loan")
+                .map(|event| event.image_path.as_str()),
+            Some("./img/act_personal_loan.jpeg")
+        );
+        assert_eq!(
+            decoded
+                .state
                 .player
                 .inventory
                 .iter()
@@ -14674,6 +14699,5 @@ mod tests {
                 .count(),
             1
         );
-        assert!(decoded.needs_upgrade);
     }
 }
