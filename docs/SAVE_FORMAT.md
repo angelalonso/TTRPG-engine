@@ -1,6 +1,6 @@
 # Save format and compatibility
 
-Dataset revision 115 is the current `gtr2career` dataset revision. It preserves
+Dataset revision 139 is the current `gtr2career` dataset revision. It preserves
 serialized campaign state while updating targeted event and championship HTML
 reward presentation. Revision 41 renamed the stable trailer
 definitions to `enclosed_trailer` and `motorhome`; revision 42 assigns
@@ -26,6 +26,11 @@ Revision 115 adds the BTCC 1997 championship, explicit race start times,
 configured position/pole scoring, and consistent championship round labels.
 The migration is state-preserving; existing championship results default to no
 pole-position bonus when loaded from older saves.
+Revision 139 changes championship progression levels: Formula Ford becomes
+level 2; Porsche Cup, BTCC 1997, and British GTO become level 3; FIA N-GT
+becomes level 4; and FIA GT becomes level 5. Existing trophy IDs are preserved,
+while their stored levels and achievement-history levels are migrated to the
+new progression levels.
 Revision 50 tightens vehicle price bands by progression level: higher-level
 cars are always more expensive, while cars within one level remain close enough
 to preserve meaningful choice without undermining progression. The migration

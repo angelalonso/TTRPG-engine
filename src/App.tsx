@@ -269,7 +269,7 @@ export const App: React.FC = () => {
   const [championshipFilter, setChampionshipFilter] = useState('');
   const [showAllChampionships, setShowAllChampionships] = useState(false);
   const [championshipVehicleFilter, setChampionshipVehicleFilter] = useState<string[]>([]);
-  const [championshipSort, setChampionshipSort] = useState<'name' | 'races' | 'status' | 'points'>('name');
+  const [championshipSort, setChampionshipSort] = useState<'level' | 'name' | 'races' | 'status' | 'points'>('level');
   const [championshipSortDirection, setChampionshipSortDirection] = useState<SortDirection>('asc');
   const [inventoryTab, setInventoryTab] = useState('');
   const [marketCategory, setMarketCategory] = useState<string | null>(null);
@@ -1743,6 +1743,12 @@ export const App: React.FC = () => {
       ...availableMarketTypes.filter((type) => !configuredMarketOrder.includes(type)),
     ];
     const selectedType = marketTypes.includes(marketCategory || '') ? marketCategory || '' : marketTypes[0] || '';
+    const formatCarAcquisitionMessage = (message: string) => {
+      if (selectedType.toLowerCase() !== 'vehicle') return message;
+      if (/you don't have enough money/i.test(message)) return 'Not enough Money';
+      const prerequisite = message.match(/^Cannot acquire '[^']+'! You need:\s*(.+)$/);
+      return prerequisite ? `Please get first: ${prerequisite[1]}` : message;
+    };
     const marketObjects = catalog.objects
       .filter((object) => !marketHiddenObjectIds.has(object.id))
       .filter((object) => catalogObjectType(object).toLowerCase() !== 'achievements')
@@ -1840,8 +1846,8 @@ export const App: React.FC = () => {
               const unavailable = backendEligibility
                 ? !backendEligibility.can_acquire
                 : missing.length > 0 || budget < price || (object.lifetime_days === 0 && player.inventory.some((owned) => objectMatchesId(owned, object.id)));
-              const availabilityReason = backendEligibility?.acquire_reason
-                || (missing.length > 0 ? `Requires: ${missing.join(', ')}` : budget < price ? 'Insufficient funds' : 'Available');
+              const availabilityReason = formatCarAcquisitionMessage(backendEligibility?.acquire_reason
+                || (missing.length > 0 ? `Requires: ${missing.join(', ')}` : budget < price ? 'Insufficient funds' : 'Available'));
               const isInsurance = catalogObjectType(object).toLowerCase() === 'insurance';
               const activeInsurance = player.inventory.find((owned) => catalogObjectType(owned).toLowerCase() === 'insurance');
               const activeInsuranceDefinition = activeInsurance
@@ -1867,7 +1873,7 @@ export const App: React.FC = () => {
                       }
                       setSelectedDetail(null);
                     } catch (error) {
-                      setDetailMessage(String(error));
+                      setDetailMessage(formatCarAcquisitionMessage(String(error)));
                     }
                   }}
                 >
@@ -2854,7 +2860,10 @@ export const App: React.FC = () => {
         .some((event) => selectedVehicleMatches(event, championshipVehicleFilter)))
       .sort((left, right) => {
         let comparison = 0;
-        if (championshipSort === 'races') {
+        if (championshipSort === 'level') {
+          comparison = (left.level ?? Number.POSITIVE_INFINITY) - (right.level ?? Number.POSITIVE_INFINITY)
+            || left.name.localeCompare(right.name);
+        } else if (championshipSort === 'races') {
           comparison = catalog.events.filter((event) => event.quest_id === left.id).length
             - catalog.events.filter((event) => event.quest_id === right.id).length;
         } else if (championshipSort === 'status') {
@@ -2926,15 +2935,15 @@ export const App: React.FC = () => {
         <table style={{ ...styles.dataTable, gridColumn: '1 / -1' }}>
           <thead>
             <tr>
-              {(['name', 'races', 'status', 'points'] as const).map((column) => (
+              {(['level', 'name', 'races', 'status', 'points'] as const).map((column) => (
                 <th key={column} style={styles.dataTableHeader}>
                   {sortHeader(
-                    column === 'name' ? questName : column === 'races' ? `Number of ${eventPlural.toLowerCase()}` : column === 'points' ? getLabel(catalog, 'progress_name', 'Progress') : 'Status',
+                    column === 'level' ? 'Level' : column === 'name' ? questName : column === 'races' ? `Number of ${eventPlural.toLowerCase()}` : column === 'points' ? getLabel(catalog, 'progress_name', 'Progress') : 'Status',
                     column,
                     championshipSort,
                     championshipSortDirection,
                     (nextColumn) => {
-                      const next = nextColumn as 'name' | 'races' | 'status' | 'points';
+                      const next = nextColumn as 'level' | 'name' | 'races' | 'status' | 'points';
                       setChampionshipSortDirection(championshipSort === next ? championshipSortDirection === 'asc' ? 'desc' : 'asc' : 'asc');
                       setChampionshipSort(next);
                     },
@@ -3188,6 +3197,7 @@ export const App: React.FC = () => {
                 ),
               })}
             >
+              <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{quest.level ?? '—'}</td>
               <td style={styles.dataTableCell}><button style={styles.linkButton} onClick={() => setSelectedDetail({
                 title: quest.name,
                 questId: quest.id,

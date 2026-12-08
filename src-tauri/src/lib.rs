@@ -3114,7 +3114,7 @@ fn missing_object_prerequisites(
     requirements
 }
 
-fn object_requirement_summary(game: &GameState, object_id: &str) -> String {
+fn object_requirement_name(game: &GameState, object_id: &str) -> String {
     let Some(object) = game
         .catalog
         .objects
@@ -3123,12 +3123,7 @@ fn object_requirement_summary(game: &GameState, object_id: &str) -> String {
     else {
         return object_id.to_string();
     };
-    let cost = if object.object_type.eq_ignore_ascii_case("license") && object.license_fee > 0.0 {
-        object.license_fee
-    } else {
-        object.price
-    };
-    format!("{} [{}; cost {:.0}]", object.name, object.id, cost)
+    object.name.clone()
 }
 
 fn mark_object_service_needed(
@@ -4782,20 +4777,18 @@ fn can_buy_object(game: &GameState, object: &engine::loader::ObjectData) -> Resu
     require_resource(game, "budget", acquisition_cost, "acquire this object")?;
     if acquisition_cost > 0.0 && characteristic_value(game, "budget") < acquisition_cost {
         return Err(format!(
-            "Cannot acquire '{}': requires {:.0} budget, but only {:.0} is available",
-            object.name,
-            acquisition_cost,
-            characteristic_value(game, "budget")
+            "Cannot acquire '{}': you don't have enough money",
+            object.name
         ));
     }
     let missing = missing_object_prerequisites(game, object);
     if !missing.is_empty() {
         return Err(format!(
-            "Cannot acquire '{}': required object(s) missing: {}",
+            "Cannot acquire '{}'! You need: {}",
             object.name,
             missing
                 .iter()
-                .map(|id| object_requirement_summary(game, id))
+                .map(|id| object_requirement_name(game, id))
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
@@ -7621,21 +7614,19 @@ fn buy_object_in_place(game: &mut GameState, object_id: &str) -> Result<(), Stri
     require_resource(game, "budget", acquisition_cost, "acquire this object")?;
     if acquisition_cost > 0.0 && characteristic_value(game, "budget") < acquisition_cost {
         return Err(format!(
-            "Cannot acquire '{}': requires {:.0} budget, but only {:.0} is available",
-            object.name,
-            acquisition_cost,
-            characteristic_value(game, "budget")
+            "Cannot acquire '{}': you don't have enough money",
+            object.name
         ));
     }
 
     let missing = missing_object_prerequisites(game, &object);
     if !missing.is_empty() {
         return Err(format!(
-            "Cannot acquire '{}': required object(s) missing: {}",
+            "Cannot acquire '{}'! You need: {}",
             object.name,
             missing
                 .iter()
-                .map(|id| object_requirement_summary(game, id))
+                .map(|id| object_requirement_name(game, id))
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
@@ -12986,16 +12977,17 @@ mod tests {
     }
 
     #[test]
-    fn blocked_purchase_reports_required_and_available_budget() {
+    fn blocked_purchase_reports_insufficient_money() {
         let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 1);
         game.player.characteristics.insert("budget".into(), 1.0);
 
         let error = buy_object_for_sim(&mut game, "manager")
             .expect_err("manager purchase should be blocked by budget");
 
-        assert!(error.contains("requires"));
-        assert!(error.contains("available"));
-        assert!(error.contains("1"));
+        assert_eq!(
+            error,
+            "Cannot acquire 'Manager': you don't have enough money"
+        );
     }
 
     #[test]

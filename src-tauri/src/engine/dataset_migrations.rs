@@ -123,6 +123,7 @@ fn has_migration(from: u32, to: u32) -> bool {
             | (103, 104)
             | (108, 109)
             | (114, 115)
+            | (138, 139)
     )
 }
 
@@ -213,6 +214,7 @@ fn migrate_step(payload: Value, from: u32, to: u32) -> Result<Value, String> {
         (103, 104) => migrate_gtr2career_national_sponsor_retainer_dataset_revision(payload),
         (108, 109) => migrate_gtr2career_one_time_job_rules_dataset_revision(payload),
         (114, 115) => migrate_gtr2career_btcc_1997_dataset_revision(payload),
+        (138, 139) => migrate_gtr2career_championship_levels_dataset_revision(payload),
         _ => Err(format!(
             "No dataset migration is defined from revision {from} to {to}"
         )),
@@ -224,6 +226,69 @@ fn migrate_gtr2career_btcc_1997_dataset_revision(payload: Value) -> Result<Value
     if !payload.is_object() {
         return Err("Save payload must be a JSON object".into());
     }
+    Ok(payload)
+}
+
+fn migrate_gtr2career_championship_levels_dataset_revision(
+    mut payload: Value,
+) -> Result<Value, String> {
+    let root = payload
+        .as_object_mut()
+        .ok_or_else(|| "Save payload must be a JSON object".to_string())?;
+    let level_by_championship = [
+        ("formula_ford_championship", 2),
+        ("porsche_cup_championship", 3),
+        ("british_gto_championship", 3),
+        ("fia_ngt_championship", 4),
+        ("fia_gt_championship", 5),
+        ("btcc_1997", 3),
+    ];
+
+    if let Some(inventory) = root
+        .get_mut("player")
+        .and_then(Value::as_object_mut)
+        .and_then(|player| player.get_mut("inventory"))
+        .and_then(Value::as_array_mut)
+    {
+        for object in inventory {
+            let Some(object) = object.as_object_mut() else {
+                continue;
+            };
+            let Some(id) = object.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some((_, level)) = level_by_championship
+                .iter()
+                .find(|(championship_id, _)| id.starts_with(&format!("trophy_{championship_id}_")))
+            else {
+                continue;
+            };
+            object.insert("trophy_level".into(), (*level).into());
+        }
+    }
+
+    if let Some(records) = root
+        .get_mut("achievement_history")
+        .and_then(Value::as_array_mut)
+    {
+        for record in records {
+            let Some(record) = record.as_object_mut() else {
+                continue;
+            };
+            let Some(championship_id) = record.get("championship_id").and_then(Value::as_str)
+            else {
+                continue;
+            };
+            let Some((_, level)) = level_by_championship
+                .iter()
+                .find(|(candidate, _)| *candidate == championship_id)
+            else {
+                continue;
+            };
+            record.insert("level".into(), (*level).into());
+        }
+    }
+
     Ok(payload)
 }
 
@@ -1079,6 +1144,23 @@ mod tests {
         let migrated = migrate_payload(fixture, 1, 2).unwrap();
         assert_eq!(migrated["dataset_revision_number"], 2);
         assert_eq!(migrated["dataset_revision"], "sha256:revision-1");
+    }
+
+    #[test]
+    fn migrates_championship_level_fixture_without_renaming_trophies() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/dataset_revision_138.json"))
+                .expect("dataset revision fixture should be valid JSON");
+
+        let migrated = migrate_payload(fixture, 138, 139).unwrap();
+        assert_eq!(migrated["dataset_revision_number"], 139);
+        assert_eq!(
+            migrated["player"]["inventory"][0]["id"],
+            "trophy_formula_ford_championship_1_level_1"
+        );
+        assert_eq!(migrated["player"]["inventory"][0]["trophy_level"], 2);
+        assert_eq!(migrated["player"]["inventory"][1]["trophy_level"], 5);
+        assert_eq!(migrated["achievement_history"][0]["level"], 3);
     }
 
     #[test]
