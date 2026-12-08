@@ -18,13 +18,14 @@ activity_name,Actions
 currency_symbol,$
 days_per_year,365
 starting_age_days,6570
-speed_icon_paused,/img/pause.svg
-speed_icon_normal,/img/normal.svg
-speed_icon_fast,/img/fast.svg
-speed_icon_fastest,/img/fastest.svg
-settings_icon,/img/settings.svg
-save_icon,/img/save.svg
-load_icon,/img/load.svg
+speed_icon_paused,/img/button_pause.png
+speed_icon_normal,/img/button_onedayeveryfivesec.png
+speed_icon_fast,/img/button_onedaypersec.png
+speed_icon_fastest,/img/button_oneweekpersec.png
+settings_icon,/img/button_settings.png
+save_icon,/img/button_save.png
+load_icon,/img/button_load.png
+exit_icon,/img/button_exit.png
 event_log_name,Event Log
 view_event_log_label,View Event Log
 character_sheet_name,Character Sheet
