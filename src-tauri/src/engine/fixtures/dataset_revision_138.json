@@ -1,0 +1,22 @@
+{
+  "dataset_revision": "sha256:revision-138",
+  "dataset_revision_number": 138,
+  "player": {
+    "inventory": [
+      {
+        "id": "trophy_formula_ford_championship_1_level_1",
+        "trophy_level": 1
+      },
+      {
+        "id": "trophy_fia_gt_championship_1_level_3",
+        "trophy_level": 3
+      }
+    ]
+  },
+  "achievement_history": [
+    {
+      "championship_id": "btcc_1997",
+      "level": 1
+    }
+  ]
+}
