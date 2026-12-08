@@ -116,6 +116,19 @@ including sponsored or branded variants of equipment.
 The program defines evaluation semantics. The dataset defines which
 requirements exist and which objects satisfy them.
 
+### 4.1 Shared progression tier
+
+Datasets may define an optional ordinal `progression_tier` field on object,
+event, and quest/championship definitions. It provides a common comparison
+axis for cars, races, and championships, but does not replace `price`,
+`required_license_id`, `license_level`, manager requirements, or any other
+eligibility condition.
+
+The engine treats a missing tier as unknown and must not infer one from a
+display name, price, or licence requirement. The GUI and planning views may
+use the field for ordering and recommendations, while commitment and
+eligibility decisions continue to evaluate the configured requirements.
+
 ## 5. Objects and transactions
 
 The generic object model supports:
