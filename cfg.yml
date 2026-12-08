@@ -1,7 +1,7 @@
 dataset_path: "/home/aaf/Software/Dev/TTRPG-engine/gtr2career"
 fullscreen: false
-window_width: 1920
-window_height: 1011
+window_width: 1972
+window_height: 1110
 game_directory: "/home/aaf/Software/000_Recovery_Windows/GTR2/00_COPIES/00_steamonly"
 results_directory: "/home/aaf/Software/Dev/TTRPG-engine"
 driver_names: []
