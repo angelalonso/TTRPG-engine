@@ -148,21 +148,23 @@ const speedIconKeys: Record<TimeSpeed, string> = {
   RealTime: 'speed_icon_normal',
 };
 const defaultSpeedIcons: Record<TimeSpeed, string> = {
-  Paused: './img/pause.svg',
-  OneDayEveryFiveSec: './img/normal.svg',
-  OneDayPerSec: './img/fast.svg',
-  OneWeekPerSec: './img/fastest.svg',
-  RealTime: './img/normal.svg',
+  Paused: './img/button_pause.png',
+  OneDayEveryFiveSec: './img/button_onedayeveryfivesec.png',
+  OneDayPerSec: './img/button_onedaypersec.png',
+  OneWeekPerSec: './img/button_oneweekpersec.png',
+  RealTime: './img/button_onedayeveryfivesec.png',
 };
 const headerIconKeys = {
   settings: 'settings_icon',
   save: 'save_icon',
   load: 'load_icon',
+  exit: 'exit_icon',
 };
 const defaultHeaderIcons: Record<string, string> = {
-  settings_icon: './img/settings.svg',
-  save_icon: './img/save.svg',
-  load_icon: './img/load.svg',
+  settings_icon: './img/button_settings.png',
+  save_icon: './img/button_save.png',
+  load_icon: './img/button_load.png',
+  exit_icon: './img/button_exit.png',
 };
 const defaultIconsByKey: Record<string, string> = {
   speed_icon_paused: defaultSpeedIcons.Paused,
@@ -3295,16 +3297,16 @@ export const App: React.FC = () => {
               aria-label={speed}
               style={{
                 ...styles.speedButton,
-                border: gameState.time_speed === speed ? '2px solid var(--primary-accent)' : '1px solid var(--muted-text)',
+                outline: gameState.time_speed === speed ? '2px solid var(--primary-accent)' : 'none',
+                outlineOffset: gameState.time_speed === speed ? 1 : 0,
                 boxShadow: gameState.time_speed === speed ? '0 0 0 2px color-mix(in srgb, var(--primary-accent) 25%, transparent)' : 'none',
-                background: 'var(--white-text)',
               }}
               onClick={() => setTimeSpeed(speed).then(setGameState)}
             >
               <img
               src={headerIcons[speedIconKeys[speed]] || defaultSpeedIcons[speed]}
               alt={speed}
-              style={{ width: 18, height: 18, display: 'block' }}
+              style={styles.headerIcon}
               />
             </button>
           ))}
@@ -3348,7 +3350,7 @@ export const App: React.FC = () => {
               onConfirm: () => void getCurrentWindow().close(),
             })}
           >
-            <span aria-hidden="true">✕</span>
+            <img src={headerIcons[headerIconKeys.exit] || defaultHeaderIcons.exit_icon} alt="" style={styles.headerIcon} />
           </button>
         </div>
       </header>

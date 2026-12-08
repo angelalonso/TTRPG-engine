@@ -91,7 +91,7 @@ export const IntroPlugin: React.FC<IntroPluginProps> = ({ onClose, datasetPath, 
     else if (scene === 'story-1') setScene('story-2');
     else onClose();
   };
-  const image = scene === 'story-1' ? '/img/gtr2_career_1.jpeg' : '/img/gtr2_career_2.jpeg';
+  const image = scene === 'story-1' ? '/img/gtr2career_1.gif' : '/img/gtr2career_2.gif';
   const text = scene === 'story-1'
     ? `Walking away from family expectations, the journey starts here. Armed with £${moneyAmount.toFixed(0)} and a key to a modest flat, the road ahead is uncertain, but the destination is clear.`
     : 'Inside, the focus shifts straight to the plan. Scanning used car listings, balancing a tight budget, and lining up work—every step toward the starting line begins in this room.';
