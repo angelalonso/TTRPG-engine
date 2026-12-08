@@ -859,11 +859,11 @@ pub struct CostRule {
     pub message: String,
     #[serde(default)]
     pub damage_type: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_zero_u32")]
     pub unavailable_days: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_zero_u32")]
     pub event_interval: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_zero_u32")]
     pub no_event_days: u32,
     #[serde(default)]
     pub service_slot: Option<usize>,
@@ -2502,6 +2502,27 @@ mod tests {
                 .filter(|warning| warning.contains("missing asset"))
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn empty_cost_rule_numeric_fields_default_to_zero() {
+        let catalog = super::GameCatalog::load_from_directory(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../gtr2career"
+        ));
+        let rule = catalog
+            .cost_rules
+            .iter()
+            .find(|rule| rule.id == "formula_ford_tires_race")
+            .expect("sample cost rule should exist");
+
+        assert_eq!(rule.unavailable_days, 0);
+        assert_eq!(rule.event_interval, 0);
+        assert_eq!(rule.no_event_days, 0);
+        assert!(catalog
+            .dataset_warnings
+            .iter()
+            .all(|warning| !warning.contains("cost_rules.csv")));
     }
 
     #[test]

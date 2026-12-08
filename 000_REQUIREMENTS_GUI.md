@@ -313,6 +313,20 @@ The program does not contain racing prices or object names. Those values come
 from dataset tables such as `objects.csv`, `costs.csv`, `requirements.csv`,
 and `config.csv`.
 
+### 7.1 Shared progression tier
+
+When a dataset compares cars, races, and championships on a common progression
+axis, it may provide an optional ordinal `progression_tier` field for each
+entity. The GUI may display, filter, sort, and use this value for
+recommendations consistently across the Market car list, Events/Races, and
+Championships.
+
+`progression_tier` is a presentation and comparison value. It is not a price,
+licence requirement, manager level, or automatic eligibility gate. Missing
+values remain visible as unclassified rather than being inferred from display
+names or prices. Actual availability continues to use the configured
+requirements and licence checks.
+
 ## 8. Events
 
 Events can be filtered by:
