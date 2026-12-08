@@ -10,10 +10,6 @@ manager_monthly_fee,manager_monthly_fee,day_elapsed,,1.0,1.0,30,immediate,charge
 living_cost_monthly,living_cost,day_elapsed,,1.0,1.0,30,immediate,charge,,"Living costs, including insurance, of {currency}{amount} were charged.",,0,0,0
 cosmetic_fix_track_day,cosmetic_fix,event_completed,track_day,1.0,0.2,0,immediate,object_service,The car needs cosmetic attention before it can race again.,The track day caused cosmetic wear. Repair it in the garage for {currency}{amount}.,cosmetic_fix,0,0,0
 bolt_on_repair_track_day,bolt_on_repair,event_completed,track_day,1.0,0.08,0,immediate,object_service,The car needs bolt-on repair before it can race again.,The track day caused bolt-on damage. Repair it in the garage for {currency}{amount}.,bolt_on_repair,1,0,0
-chevrolet_corvette_c5_r_tires_race,chevrolet_corvette_c5_r_tires,event_completed,,1.0,1.0,0,immediate,object_service,,,,0,0,0
-chevrolet_corvette_c5_r_oil_race,chevrolet_corvette_c5_r_oil,event_completed,,1.0,1.0,0,immediate,object_service,,,,0,0,0
-chevrolet_corvette_c5_r_engine_annual,chevrolet_corvette_c5_r_engine,day_elapsed,,1.0,1.0,365,immediate,charge,,,,0,0,0
-chevrolet_corvette_c5_r_gearbox_annual,chevrolet_corvette_c5_r_gearbox,day_elapsed,,1.0,1.0,365,immediate,charge,,,,0,0,0
 vw_scirocco_1981_tires_race,vw_scirocco_1981_tires,event_completed,,1.0,1.0,0,immediate,object_service,,,,0,0,0
 vw_scirocco_1981_oil_race,vw_scirocco_1981_oil,event_completed,,1.0,1.0,0,immediate,object_service,,,,0,0,0
 vw_scirocco_1981_engine_annual,vw_scirocco_1981_engine,day_elapsed,,1.0,1.0,365,immediate,charge,,,,0,0,0
@@ -62,3 +58,15 @@ hot_hatch_200_peugeot_207_tires_race,hot_hatch_200_peugeot_207_tires,event_compl
 hot_hatch_200_peugeot_207_oil_race,hot_hatch_200_peugeot_207_oil,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
 hot_hatch_200_peugeot_207_engine_annual,hot_hatch_200_peugeot_207_engine,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
 hot_hatch_200_peugeot_207_gearbox_annual,hot_hatch_200_peugeot_207_gearbox,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+ferrari_f550_tires_race,ferrari_f550_tires,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+ferrari_f550_oil_race,ferrari_f550_oil,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+ferrari_f550_engine_annual,ferrari_f550_engine,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+ferrari_f550_gearbox_annual,ferrari_f550_gearbox,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+maserati_mc12_gt1_tires_race,maserati_mc12_gt1_tires,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+maserati_mc12_gt1_oil_race,maserati_mc12_gt1_oil,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+maserati_mc12_gt1_engine_annual,maserati_mc12_gt1_engine,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+maserati_mc12_gt1_gearbox_annual,maserati_mc12_gt1_gearbox,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+chevrolet_corvette_c5_r_tires_race,chevrolet_corvette_c5_r_tires,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+chevrolet_corvette_c5_r_oil_race,chevrolet_corvette_c5_r_oil,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+chevrolet_corvette_c5_r_engine_annual,chevrolet_corvette_c5_r_engine,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+chevrolet_corvette_c5_r_gearbox_annual,chevrolet_corvette_c5_r_gearbox,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
