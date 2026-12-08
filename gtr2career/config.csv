@@ -95,13 +95,14 @@ race_day_stamina_cost,20
 cosmetic_race_cred_penalty,2
 daily_stamina_recovery,25
 weekend_stamina_recovery,50
-speed_icon_paused,./img/pause.png
-speed_icon_normal,./img/normal.png
-speed_icon_fast,./img/fast.png
-speed_icon_fastest,./img/fastest.png
-settings_icon,./img/settings.png
-save_icon,./img/save.png
-load_icon,./img/load.png
+speed_icon_paused,./img/button_pause.png
+speed_icon_normal,./img/button_onedayeveryfivesec.png
+speed_icon_fast,./img/button_onedaypersec.png
+speed_icon_fastest,./img/button_oneweekpersec.png
+settings_icon,./img/button_settings.png
+save_icon,./img/button_save.png
+load_icon,./img/button_load.png
+exit_icon,./img/button_exit.png
 market_category_vehicle,Cars
 market_category_equipment,Race Gear
 market_category_trailer,Trailer
