@@ -103,7 +103,20 @@ must be explicitly overwritten or given a different name.
 The Space key toggles between paused time and the previous non-paused speed
 when focus is not inside a text input or other editable field.
 
-### 3.1 Top-right icon loading
+### 3.1 Visual theme and intro imagery
+
+The selected dataset supplies the GUI theme tokens. For the active
+`gtr2career/` dataset, controls use the same visual language as the top-right
+icon buttons: graphite/grey surfaces and borders, cream/tan highlights, and
+muted red primary and danger actions. Red remains visually distinct for
+primary actions, errors, and danger states rather than being replaced by
+neutral grey.
+
+Intro story GIFs are displayed at their source brightness. The generic intro
+container must not apply a full-screen darkening overlay to the story images;
+text readability is handled by the text styling itself.
+
+### 3.2 Top-right icon loading
 
 The program contains bundled fallback SVG icons under the application
 `./img/` directory:

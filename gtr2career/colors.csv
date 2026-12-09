@@ -1,17 +1,17 @@
 element_id,label,hex_color,category,default_hex
-app_background,Application background,#0F172A,Surface,#0F172A
-surface_background,Panel and card background,#1E293B,Surface,#1E293B
-surface_border,Panel border,#334155,Surface,#334155
-control_border,Control border,#475569,Controls,#475569
-control_background,Control background,#334155,Controls,#334155
-primary_accent,Primary action,#2563EB,Controls,#2563EB
-primary_accent_border,Primary action border,#93C5FD,Controls,#93C5FD
-primary_text,Primary text,#F8FAFC,Text,#F8FAFC
-secondary_text,Secondary text,#E2E8F0,Text,#E2E8F0
-muted_text,Muted text,#94A3B8,Text,#94A3B8
-subtle_text,Subtle text,#CBD5E1,Text,#CBD5E1
-link_text,Link text,#BFDBFE,Text,#BFDBFE
-dark_text,Dark text,#0F172A,Text,#0F172A
+app_background,Application background,#303438,Surface,#303438
+surface_background,Panel and card background,#111316,Surface,#111316
+surface_border,Panel border,#3B4045,Surface,#3B4045
+control_border,Control border,#737B82,Controls,#737B82
+control_background,Control background,#313439,Controls,#313439
+primary_accent,Primary action,#B84A4A,Controls,#B84A4A
+primary_accent_border,Primary action border,#C5A87B,Controls,#C5A87B
+primary_text,Primary text,#F3F4F5,Text,#F3F4F5
+secondary_text,Secondary text,#D4D7DA,Text,#D4D7DA
+muted_text,Muted text,#8B9298,Text,#8B9298
+subtle_text,Subtle text,#AEB4B9,Text,#AEB4B9
+link_text,Link text,#EACA6F,Text,#EACA6F
+dark_text,Dark text,#08090B,Text,#08090B
 white_text,White text,#FFFFFF,Text,#FFFFFF
 success_text,Success text,#86EFAC,Status,#86EFAC
 success_background,Success background,#166534,Status,#166534
@@ -19,18 +19,18 @@ warning_text,Warning text,#FBBF24,Status,#FBBF24
 warning_background,Warning background,#854D0E,Status,#854D0E
 pending_background,Pending requirements background,#3F474D,Status,#3F474D
 error_text,Error text,#FCA5A5,Status,#FCA5A5
-error_background,Error background,#7F1D1D,Status,#7F1D1D
-error_border,Error border,#EF4444,Status,#EF4444
+error_background,Error background,#3A1518,Status,#3A1518
+error_border,Error border,#D45050,Status,#D45050
 error_light_text,Error banner text,#FEE2E2,Status,#FEE2E2
-info_background,Information banner,#1E3A8A,Status,#1E3A8A
-info_border,Information border,#3B82F6,Status,#3B82F6
-info_text,Information text,#BFDBFE,Status,#BFDBFE
+info_background,Information banner,#1E293B,Status,#1E293B
+info_border,Information border,#C5A87B,Status,#C5A87B
+info_text,Information text,#D4D7DA,Status,#D4D7DA
 championship_race_text,Championship race label,#C4B5FD,Event labels,#C4B5FD
 race_event_text,Race label,#93C5FD,Event labels,#93C5FD
 test_event_text,Test label,#FDE68A,Event labels,#FDE68A
 trackday_event_text,Trackday label,#86EFAC,Event labels,#86EFAC
 meet_event_text,Meet label,#FDA4AF,Event labels,#FDA4AF
-progress_background,Progress track,#334155,Charts,#334155
+progress_background,Progress track,#313439,Charts,#313439
 progress_high,Progress high,#22C55E,Charts,#22C55E
 progress_medium,Progress medium,#EAB308,Charts,#EAB308
 progress_low,Progress low,#EF4444,Charts,#EF4444
@@ -38,9 +38,9 @@ modal_overlay,Modal overlay,#020617,Overlays,#020617
 modal_overlay_dark,Dark modal overlay,#000000,Overlays,#000000
 light_surface,Light content surface,#F8FAFC,Surface,#F8FAFC
 light_frame,Light frame,#FFFFFF,Surface,#FFFFFF
-danger_action,Danger action,#EF4444,Controls,#EF4444
+danger_action,Danger action,#D45050,Controls,#D45050
 attention_text,Attention text,#F59E0B,Status,#F59E0B
-danger_text,Danger text,#B91C1C,Status,#B91C1C
+danger_text,Danger text,#FF777C,Status,#FF777C
 speed_normal_text,Normal speed text,#BBF7D0,Status,#BBF7D0
 speed_fast_text,Fast speed text,#FEF08A,Status,#FEF08A
 speed_fastest_text,Fastest speed text,#FED7AA,Status,#FED7AA

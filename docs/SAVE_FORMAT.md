@@ -247,6 +247,10 @@ insurance, equipment lifetimes, job income, sponsorship terms, and loan
 defaults. Its migration is state-preserving because these rules affect future
 transactions and do not change the serialized shape of an existing campaign.
 
+Dataset revision 148 updates the `gtr2career` GUI theme tokens to the
+graphite/grey, cream/tan, and muted-red palette used by the top-right controls.
+The migration is state-preserving and only advances the dataset revision.
+
 Dataset revision 4 raised the monthly living-cost baseline to £675 plus £75 per
 owned vehicle, which produced £750/month for the starter garage, and moderately
 adjusted job income to keep routine work viable. Its migration is

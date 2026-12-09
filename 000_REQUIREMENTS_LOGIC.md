@@ -689,7 +689,7 @@ a real image for the same stable ID, loading uses the current image path while
 keeping the captured rules and rewards. A later dataset revision changes prices and rules for future
 acquisitions and newly joined content without rewriting those snapshots.
 
-The current `gtr2career` dataset is revision **78**. Recent migrations cover:
+The current `gtr2career` dataset is revision **148**. Recent migrations cover:
 
 - trailer ID renames;
 - vehicle-specific maintenance-cost normalization;
@@ -712,6 +712,8 @@ The current `gtr2career` dataset is revision **78**. Recent migrations cover:
   obsolete catalogue aliases.
 - work activity ID renames, generated job HTML, and synchronized job image
   and thumbnail assets.
+- the dataset-driven graphite, cream, and muted-red visual theme used by the
+  application controls.
 
 Schema version 7 adds the persisted `achievement_history` collection.
 Pre-v7 saves migrate with an empty collection. When the save is decoded, the
