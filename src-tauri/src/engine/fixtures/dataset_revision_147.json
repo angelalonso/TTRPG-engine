@@ -1,0 +1,10 @@
+{
+  "save_version": 3,
+  "schema_version": 7,
+  "dataset_revision": "sha256:revision-147",
+  "dataset_revision_number": 147,
+  "player": {
+    "name": "Driver",
+    "inventory": []
+  }
+}

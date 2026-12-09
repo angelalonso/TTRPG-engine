@@ -6,21 +6,21 @@
  */
 :root {
   color-scheme: dark;
-  --app-background: #08090b;
+  --app-background: #303438;
   --surface-background: #111316;
   --primary-text: #f3f4f5;
   --secondary-text: #d4d7da;
-  --subtle-text: #9da3a8;
+  --subtle-text: #aeb4b9;
   --muted-text: #8b9298;
   --surface-border: #3b4045;
   --control-border: #737b82;
-  --control-background: #1c2024;
-  --primary-accent: #d71920;
-  --primary-accent-border: #ff4b51;
+  --control-background: #313439;
+  --primary-accent: #b84a4a;
+  --primary-accent-border: #c5a87b;
   --white-text: #ffffff;
   --danger-text: #ff777c;
-  --error-background: #7f1d1d;
-  --error-border: #ef4444;
+  --error-background: #3a1518;
+  --error-border: #d45050;
   --error-light-text: #fee2e2;
   --modal-overlay: rgb(2 6 23 / 72%);
   --modal-overlay-dark: rgb(2 6 23 / 45%);
@@ -154,7 +154,7 @@ body,
 body {
   padding: 0 !important;
   overflow: hidden;
-  background: #303438 !important;
+  background: var(--app-background) !important;
   letter-spacing: 0.025em;
 }
 
@@ -166,9 +166,9 @@ body::after {
 button,
 .button {
   border-radius: 0 !important;
-  border-color: #737b82 !important;
-  background: #272c31 !important;
-  color: #f3f4f5 !important;
+  border-color: var(--control-border) !important;
+  background: var(--control-background) !important;
+  color: var(--primary-text) !important;
   font-family: 'Rajdhani', 'Arial Narrow', sans-serif !important;
   font-weight: 600;
   letter-spacing: 0.055em;
@@ -178,9 +178,9 @@ button,
 
 button:hover,
 .button:hover {
-  border-color: #f02a32 !important;
-  background: #3a2023 !important;
-  color: #ffffff !important;
+  border-color: var(--primary-accent-border) !important;
+  background: color-mix(in srgb, var(--control-background) 72%, var(--primary-accent)) !important;
+  color: var(--white-text) !important;
 }
 
 button:active,
@@ -222,7 +222,7 @@ h2 { font-size: 1.35rem; }
 #root > div,
 .app,
 [style*='background: var(--app-background)'] {
-  background-color: #303438 !important;
+  background-color: var(--app-background) !important;
   background-image: none !important;
 }
 
@@ -232,13 +232,13 @@ h2 { font-size: 1.35rem; }
 }
 
 .app > header {
-  border-bottom: 1px solid #e51d25 !important;
+  border-bottom: 1px solid var(--primary-accent) !important;
   padding-bottom: 0.7rem !important;
 }
 
 .app > nav {
-  border-top: 1px solid rgb(229 29 37 / 60%);
-  border-bottom: 1px solid #31363b;
+  border-top: 1px solid color-mix(in srgb, var(--primary-accent) 60%, transparent);
+  border-bottom: 1px solid var(--surface-border);
   padding: 0.5rem 0;
   margin: 0.85rem 0 !important;
 }
@@ -252,8 +252,8 @@ h2 { font-size: 1.35rem; }
 
 .app > nav button:hover,
 .app > nav button[style*='primary-accent'] {
-  border-bottom-color: #e51d25 !important;
-  background: rgb(229 29 37 / 13%) !important;
+  border-bottom-color: var(--primary-accent) !important;
+  background: color-mix(in srgb, var(--primary-accent) 13%, transparent) !important;
 }
 
 .dashboard-grid {
@@ -379,12 +379,12 @@ body:has(.dataset-editor-screen) {
 }
 
 .dataset-editor-delete-button {
-  background: #b3261e;
-  color: #fff;
+  background: var(--danger-action, var(--primary-accent));
+  color: var(--white-text);
 }
 
 .dataset-editor-delete-button:hover:not(:disabled) {
-  background: #8f1d18;
+  background: color-mix(in srgb, var(--danger-action, var(--primary-accent)) 78%, black);
 }
 
 .dataset-editor-future-section {
@@ -514,7 +514,7 @@ table {
 
 th {
   color: #f3f4f5 !important;
-  border-bottom-color: #e51d25 !important;
+  border-bottom-color: var(--primary-accent) !important;
 }
 
 td {
@@ -522,9 +522,9 @@ td {
 }
 
 [style*='primary-accent'] {
-  background: #a80f16 !important;
-  border-color: #ff5960 !important;
-  color: #ffffff !important;
+  background: var(--primary-accent) !important;
+  border-color: var(--primary-accent-border) !important;
+  color: var(--white-text) !important;
 }
 
 [style*='modal-overlay'],

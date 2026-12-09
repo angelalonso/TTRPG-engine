@@ -124,6 +124,7 @@ fn has_migration(from: u32, to: u32) -> bool {
             | (108, 109)
             | (114, 115)
             | (138, 139)
+            | (147, 148)
     )
 }
 
@@ -215,6 +216,7 @@ fn migrate_step(payload: Value, from: u32, to: u32) -> Result<Value, String> {
         (108, 109) => migrate_gtr2career_one_time_job_rules_dataset_revision(payload),
         (114, 115) => migrate_gtr2career_btcc_1997_dataset_revision(payload),
         (138, 139) => migrate_gtr2career_championship_levels_dataset_revision(payload),
+        (147, 148) => migrate_gtr2career_visual_theme_dataset_revision(payload),
         _ => Err(format!(
             "No dataset migration is defined from revision {from} to {to}"
         )),
@@ -293,6 +295,13 @@ fn migrate_gtr2career_championship_levels_dataset_revision(
 }
 
 fn migrate_gtr2career_social_event_rules_dataset_revision(payload: Value) -> Result<Value, String> {
+    Ok(payload)
+}
+
+fn migrate_gtr2career_visual_theme_dataset_revision(payload: Value) -> Result<Value, String> {
+    if !payload.is_object() {
+        return Err("Save payload must be a JSON object".into());
+    }
     Ok(payload)
 }
 
@@ -1294,6 +1303,19 @@ mod tests {
         assert_eq!(migrated["dataset_revision_number"], 115);
         assert_eq!(migrated["dataset_revision"], "sha256:revision-114");
         assert_eq!(migrated["player"]["name"], "Driver");
+    }
+
+    #[test]
+    fn migrates_revision_one_hundred_forty_seven_fixture_to_visual_theme_revision() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/dataset_revision_147.json"))
+                .expect("dataset revision fixture should be valid JSON");
+        let mut expected = fixture.clone();
+        expected["dataset_revision_number"] = serde_json::json!(148);
+        assert_eq!(migrate_payload(fixture.clone(), 147, 148).unwrap(), expected);
+        assert_eq!(migration_steps(147, 148).unwrap(), vec![147]);
+        assert!(migrate_payload(fixture.clone(), 149, 148).is_err());
+        assert_eq!(fixture["dataset_revision_number"], 147);
     }
 
     #[test]

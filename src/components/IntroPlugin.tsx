@@ -162,7 +162,6 @@ export const IntroPlugin: React.FC<IntroPluginProps> = ({ onClose, datasetPath, 
           <div style={styles.storyImageFrame}>
             <img src={image} alt="" style={styles.storyImage} />
           </div>
-          <div style={styles.storyShade} />
           <div style={styles.story}><p>{renderLinkedText(text)}</p></div>
         </>
       )}
@@ -200,12 +199,6 @@ const styles: Record<string, React.CSSProperties> = {
     maxWidth: '100%',
     maxHeight: '100%',
     margin: 'auto',
-  },
-  storyShade: {
-    position: 'absolute',
-    inset: 0,
-    background: 'rgba(0, 0, 0, .62)',
-    pointerEvents: 'none',
   },
   card: { width: 'min(1080px, 94vw)', padding: '2rem', background: 'rgba(15, 23, 42, .94)', border: '1px solid #64748b', borderRadius: 12 },
   welcomeText: { maxWidth: '72ch', margin: '1rem 0', lineHeight: 1.5 },
