@@ -7,6 +7,7 @@
 :root {
   color-scheme: dark;
   --app-background: #303438;
+  --app-background-gradient: linear-gradient(to bottom, #1D3A50, #3A2D52);
   --surface-background: #111316;
   --primary-text: #f3f4f5;
   --secondary-text: #d4d7da;
@@ -34,7 +35,7 @@ body {
   margin: 0;
   min-width: 280px;
   padding: 1rem;
-  background: var(--app-background);
+  background: var(--app-background-gradient);
   color: var(--primary-text);
   font: 16px/1.4 'Rajdhani', 'Arial Narrow', sans-serif;
 }
@@ -154,7 +155,7 @@ body,
 body {
   padding: 0 !important;
   overflow: hidden;
-  background: var(--app-background) !important;
+  background: var(--app-background-gradient) !important;
   letter-spacing: 0.025em;
 }
 
@@ -181,6 +182,24 @@ button:hover,
   border-color: var(--primary-accent-border) !important;
   background: color-mix(in srgb, var(--control-background) 72%, var(--primary-accent)) !important;
   color: var(--white-text) !important;
+}
+
+/* The startup choices reveal their themed surface only when interacted with. */
+.startup-choice {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+
+.startup-choice:hover,
+.startup-choice:focus-visible {
+  border-color: transparent !important;
+  background: #FFF4D9 !important;
+  color: #C67532 !important;
+}
+
+.startup-choice:focus-visible {
+  outline: 2px solid #F5D6A4;
+  outline-offset: 2px;
 }
 
 button:active,
@@ -219,11 +238,11 @@ h2 { font-size: 1.35rem; }
 
 /* The main game and editor use inline styles, so these selectors intentionally
    reinforce the visual system across every screen and modal. */
+#root,
 #root > div,
-.app,
-[style*='background: var(--app-background)'] {
-  background-color: var(--app-background) !important;
-  background-image: none !important;
+.app {
+  background: var(--app-background-gradient) !important;
+  background-attachment: fixed !important;
 }
 
 .app {
