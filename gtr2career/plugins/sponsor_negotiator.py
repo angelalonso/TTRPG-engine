@@ -55,6 +55,7 @@ class Sponsor:
     repair_value: int
     brand: str
     minimum_xp: int
+    required_license_id: str = ""
 
     @classmethod
     def from_row(cls, row: dict[str, str]) -> "Sponsor":
@@ -80,6 +81,7 @@ class Sponsor:
             repair_value=money_amount(row.get("repair_value", "0") or 0),
             brand=row.get("brand", "").strip(),
             minimum_xp=positive_int(row.get("minimum_xp", "0") or "0"),
+            required_license_id=row.get("required_license_id", "").strip(),
         )
 
 
@@ -134,6 +136,24 @@ def load_sponsors(dataset_path: str | None) -> tuple[Sponsor, ...]:
     return DEFAULT_SPONSORS
 
 
+def load_license_levels(dataset_path: str | None) -> dict[str, int]:
+    if not dataset_path:
+        return {}
+    path = Path(dataset_path) / "objects.csv"
+    if not path.is_file():
+        return {}
+    try:
+        with path.open(newline="", encoding="utf-8") as handle:
+            return {
+                row.get("id", "").strip(): int(row.get("license_level", "0") or 0)
+                for row in csv.DictReader(handle)
+                if row.get("type", "").strip().lower() == "license"
+                and row.get("id", "").strip()
+            }
+    except (OSError, ValueError, csv.Error):
+        return {}
+
+
 def positive_int(value: str) -> int:
     parsed = int(value)
     if parsed < 0:
@@ -154,6 +174,7 @@ def money_amount(value: Any) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run sponsor matchmaking and negotiation.")
     parser.add_argument("--exp", type=positive_int, default=0)
+    parser.add_argument("--license-level", type=positive_int, default=0)
     parser.add_argument("--results", type=positive_int, default=50)
     parser.add_argument("--charisma", type=positive_int, default=1)
     parser.add_argument("--has-agent", action=argparse.BooleanOptionalAction, default=False)
@@ -187,6 +208,7 @@ class Negotiation:
         self.rng = random.Random(args.seed)
         self.args = args
         self.sponsors = load_sponsors(args.dataset_path)
+        self.license_levels = load_license_levels(args.dataset_path)
         self.results = clamp(args.results, 0, 100)
         self.charisma = args.charisma
         self.manager_level = clamp(args.agent_level if args.has_agent else 0, 0, 10)
@@ -194,6 +216,7 @@ class Negotiation:
         self.race_tier = args.race_tier
         self.scope = args.scope
         self.xp = args.exp
+        self.license_level = args.license_level
         self.attraction = self._attraction()
         self.available = self._available_sponsors()
         self.cold_call = args.approach == "cold_call"
@@ -208,6 +231,7 @@ class Negotiation:
         )
         self.sponsor_offer_value = money_amount(self.benchmark_value * (0.78 if self.cold_call else 0.98))
         self.player_request_value = money_amount(self.benchmark_value * (1.05 if self.cold_call else 1.15))
+        self.leverage_ratio = self._leverage_ratio()
         self.current_terms = self._terms_at_value(
             self.player_request_value if self.cold_call else self.sponsor_offer_value
         )
@@ -241,19 +265,43 @@ class Negotiation:
             + min(self.charisma, 20) * 1.5
         )
 
+    def _leverage_ratio(self) -> float:
+        """Sponsored party's share of an agreement-zone settlement."""
+        ratio = 0.5
+        ratio += (self.attraction - 100.0) / 1000.0
+        ratio += self.manager_level * 0.01
+        ratio += min(self.charisma, 20) * 0.005
+        return clamp(ratio, 0.2, 0.8)
+
+    def _maximum_sponsor_tier(self) -> int:
+        if not self.has_manager:
+            return 0
+        maximum = min(4, max(0, int(self.manager_level) - 1))
+        if self.attraction >= 120:
+            maximum = min(4, maximum + 1)
+        return maximum
+
+    def _required_license_level(self, sponsor: Sponsor) -> int:
+        return self.license_levels.get(sponsor.required_license_id, 0)
+
+    def _license_allows(self, sponsor: Sponsor) -> bool:
+        if not sponsor.required_license_id:
+            return True
+        required_level = self._required_license_level(sponsor)
+        return required_level > 0 and self.license_level >= required_level
+
     def _available_sponsors(self) -> list[Sponsor]:
         if not self.has_manager:
             max_tier = 0
         else:
-            max_tier = min(4, max(0, int(self.manager_level) - 1))
-            if self.attraction >= 120:
-                max_tier = min(4, max_tier + 1)
+            max_tier = self._maximum_sponsor_tier()
         candidates = [
             sponsor
             for sponsor in self.sponsors
             if self.xp >= sponsor.minimum_xp
             if TIER_LEVEL.get(sponsor.tier, 0) <= max_tier
             and self.race_tier in sponsor.interested_tiers
+            and self._license_allows(sponsor)
         ]
         return candidates
 
@@ -284,6 +332,18 @@ class Negotiation:
                     if self.xp < sponsor.minimum_xp:
                         raise ValueError(
                             f"{sponsor.name} requires at least {sponsor.minimum_xp} XP"
+                        )
+                    if self.race_tier not in sponsor.interested_tiers:
+                        raise ValueError(
+                            f"{sponsor.name} is not interested in {self.race_tier} races"
+                        )
+                    if TIER_LEVEL.get(sponsor.tier, 0) > self._maximum_sponsor_tier():
+                        raise ValueError(
+                            f"{sponsor.name} requires manager access to the {sponsor.tier} tier"
+                        )
+                    if not self._license_allows(sponsor):
+                        raise ValueError(
+                            f"{sponsor.name} requires licence {sponsor.required_license_id}"
                         )
                     return sponsor
             raise ValueError(f"unknown sponsor: {requested}")
@@ -370,6 +430,21 @@ class Negotiation:
             f"(package {package_value}, limit {limit}, excess {excess})."
         )
 
+    def _settlement_value(self) -> float:
+        return self.player_request_value + self.leverage_ratio * (
+            self.sponsor_offer_value - self.player_request_value
+        )
+
+    def _player_walkaway_error(self, package_value: float) -> dict[str, Any]:
+        return {
+            "status": "BELOW_RESERVATION",
+            "error": (
+                "The proposed package is below your minimum acceptable value "
+                f"(package {money_amount(package_value)}, "
+                f"minimum {money_amount(self.player_reservation)})."
+            ),
+        }
+
     def _acceptance_ratio(self) -> float:
         return self._proposal_value(self.current_terms) / max(1.0, self.benchmark_value)
 
@@ -390,6 +465,7 @@ class Negotiation:
                 "brand": sponsor.brand,
                 "opening_offer": money_amount(self._benchmark_value(sponsor) * 0.9),
                 "minimum_xp": sponsor.minimum_xp,
+                "required_license_id": sponsor.required_license_id,
                 "can_cold_call": self.xp >= sponsor.minimum_xp and self.race_tier in sponsor.interested_tiers,
             }
             for sponsor in self.sponsors
@@ -401,6 +477,7 @@ class Negotiation:
             {"id": "charm", "text": "[Charm] Sell the partnership and its audience value."},
             {"id": "logic_rebuttal", "text": "[Logic] Match the package to results and race tier."},
             {"id": "counter_proposal", "text": "[Counter] Submit the current package for review."},
+            {"id": "walk_away", "text": "[Walk away] End the negotiation without a deal."},
         ]
 
     def initial(self) -> dict[str, Any]:
@@ -411,6 +488,7 @@ class Negotiation:
             "sponsor_id": self.sponsor.id,
             "sponsor_tier": self.sponsor.tier,
             "sponsor_brand": self.sponsor.brand,
+            "sponsor_required_license_id": self.sponsor.required_license_id,
             "race_tier": self.race_tier,
             "scope": self.scope,
             "attraction_score": round(self.attraction, 2),
@@ -421,6 +499,7 @@ class Negotiation:
             "sponsor_offer_value": money_amount(self.sponsor_offer_value),
             "player_request_value": money_amount(self.player_request_value),
             "zopa_open": self.sponsor_offer_value >= self.player_request_value,
+            "leverage_ratio": round(self.leverage_ratio, 3),
             "approaching_sponsors": [
                 sponsor.id for sponsor in self.available[:3]
             ] if self.has_manager else [],
@@ -517,7 +596,7 @@ class Negotiation:
             min(self.sponsor_offer_value, self.player_request_value)
         )
         if self.sponsor_offer_value >= self.player_request_value:
-            final_value = self.player_request_value + 0.5 * (self.sponsor_offer_value - self.player_request_value)
+            final_value = self._settlement_value()
             self.current_terms = self._terms_at_value(final_value)
             return self._resolution("SIGNED", "The negotiation reached a fair agreement.", 1.0)
         if self.leverage == 0 or self.round >= 8:
@@ -546,17 +625,30 @@ class Negotiation:
         if action_id == "counter_proposal":
             proposal = request.get("proposal")
             if not isinstance(proposal, dict):
-                return {"status": "ERROR", "error": "counter_proposal requires proposal"}
+                return {"status": "INVALID_PROPOSAL", "error": "counter_proposal requires proposal"}
             proposal = dict(proposal)
+            unknown = sorted(set(proposal) - set(self.ideal))
+            if unknown:
+                return {"status": "INVALID_PROPOSAL", "error": f"unknown proposal fields: {', '.join(unknown)}"}
+            for key in ("maintenance", "entry_fees", "gear", "car"):
+                if key in proposal and not isinstance(proposal[key], bool):
+                    return {"status": "INVALID_PROPOSAL", "error": f"{key} must be a boolean"}
             for key in ("initial_money", "monthly_payment", "result_bonus", "dnf_penalty"):
                 if key in proposal:
                     try:
+                        if float(proposal[key]) < 0:
+                            return {"status": "INVALID_PROPOSAL", "error": f"{key} must be non-negative"}
                         proposal[key] = money_amount(proposal[key])
                     except ValueError as error:
-                        return {"status": "ERROR", "error": str(error)}
-            self.current_terms.update({key: value for key, value in proposal.items() if key in self.ideal})
+                        return {"status": "INVALID_PROPOSAL", "error": str(error)}
+            candidate_terms = dict(self.current_terms)
+            candidate_terms.update(proposal)
             if self.scope != "year":
-                self.current_terms["monthly_payment"] = 0
+                candidate_terms["monthly_payment"] = 0
+            candidate_value = self._proposal_value(candidate_terms)
+            if candidate_value < self.player_reservation:
+                return self._player_walkaway_error(candidate_value)
+            self.current_terms = candidate_terms
             self.round += 1
             self.player_request_value = self._proposal_value(self.current_terms)
             if self.player_request_value > self.sponsor_reservation * 1.02:
@@ -570,12 +662,19 @@ class Negotiation:
             ))
             self.current_terms = self._terms_at_value(self.sponsor_offer_value)
             if self.sponsor_offer_value >= self.player_request_value:
+                self.current_terms = self._terms_at_value(self._settlement_value())
                 return self._resolution("SIGNED", "The sponsor's counteroffer entered the agreement zone.", 1.0)
             if self.round >= 6:
                 return self._resolution("REJECTED", "The negotiation reached its limit without agreement.")
             return self._ongoing("The sponsor countered with a revised package.")
+        if action_id == "walk_away":
+            return self._resolution("REJECTED", "You walked away rather than accept the available package.")
         if action_id == "accept_proposal":
-            self.current_terms = self._terms_at_value(self.sponsor_offer_value)
+            accepted_terms = self._terms_at_value(self.sponsor_offer_value)
+            accepted_value = self._proposal_value(accepted_terms)
+            if accepted_value < self.player_reservation:
+                return self._player_walkaway_error(accepted_value)
+            self.current_terms = accepted_terms
             self.player_request_value = self.sponsor_offer_value
             return self._resolution("SIGNED", "You accepted the sponsor's proposal.", 1.0)
         if action_id == "select_sponsor":
@@ -631,6 +730,7 @@ def run_engine_request(args: argparse.Namespace, request: dict[str, Any]) -> int
         payload = {}
     values = {
         "exp": payload.get("exp", payload.get("experience", args.exp)),
+        "license_level": payload.get("license_level", args.license_level),
         "results": payload.get("results", args.results),
         "charisma": payload.get("charisma", args.charisma),
         "has_agent": payload.get("has_manager", payload.get("has_agent", args.has_agent)),

@@ -21,10 +21,10 @@ const fieldLabels: Record<string, string> = {
   entry_fees: 'Entry fees covered',
   gear: 'Race gear included',
   maintenance: 'Maintenance covered',
-  initial_money: 'Initial payment',
+  initial_money: 'Cash up front',
   monthly_payment: 'Monthly payment',
   result_bonus: 'Result bonus',
-  dnf_penalty: 'DNF penalty',
+  dnf_penalty: 'Penalty if you fail to finish',
 };
 
 type Proposal = Record<string, number | boolean>;
@@ -53,13 +53,31 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
   const dnfPenaltyCap = selectedCarValue > 0 ? selectedCarValue / 2 : undefined;
 
   const proposalValue = useMemo(() => {
-    const cashValue = Object.entries(proposal)
-      .filter(([, value]) => typeof value === 'number')
-      .reduce((total, [key, value]) => (
-        total + (key === 'dnf_penalty' ? -Number(value) : Number(value))
-      ), 0);
-    return cashValue + selectedCarValue;
-  }, [proposal, selectedCarValue]);
+    const initial = Number(proposal.initial_money || 0);
+    const monthly = Number(proposal.monthly_payment || 0) * 12;
+    const bonuses = Number(proposal.result_bonus || 0) * 3;
+    const penalties = Number(proposal.dnf_penalty || 0) * 2;
+    return initial
+      + monthly
+      + bonuses
+      - penalties
+      + (proposal.gear ? 3000 : 0)
+      + (car !== 'No car included' || proposal.car ? selectedCarValue || 17000 : 0)
+      + (proposal.maintenance ? 5000 : 0)
+      + (proposal.entry_fees ? 2500 : 0);
+  }, [proposal, selectedCarValue, car]);
+
+  const sponsorOfferValue = Number(state.sponsor_offer_value || 0);
+  const playerWalkaway = Number(state.player_walkaway || 0);
+  const sponsorWalkaway = Number(state.sponsor_walkaway || 0);
+  const sponsorFlexibility = sponsorWalkaway > 0
+    ? sponsorOfferValue / sponsorWalkaway > 0.9 ? 'Limited' : sponsorOfferValue / sponsorWalkaway > 0.75 ? 'Moderate' : 'Room to improve'
+    : 'Unknown';
+  const sponsorGoal = state.sponsor_brand === 'vehicle maintenance'
+    ? 'They want visible, reliable racing that puts their vehicle-support brand in front of other drivers.'
+    : state.sponsor_brand === 'hospitality'
+      ? 'They want positive race-weekend visibility and a driver who represents their brand well.'
+      : `They want visibility and positive results from your ${state.race_tier}-level racing.`;
 
   const applyResponse = (nextState: SponsorNegotiationState, gameState: GameState) => {
     const mergedState = { ...state, ...nextState };
@@ -68,6 +86,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
     setProposal(nextState.proposal || {});
     setTarget(nextState.selected_target || target);
     setCar(nextState.selected_car || car);
+    setError(nextState.error || '');
   };
 
   const act = async (action: Record<string, unknown>) => {
@@ -117,7 +136,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
         <header style={styles.header}>
           <div>
             <span style={styles.eyebrow}>TTRPG ENGINE / DRIVER SERVICES</span>
-            <h2 style={styles.title}>Sponsor negotiation</h2>
+            <h2 style={styles.title}>Fund your racing</h2>
           </div>
           <div style={styles.tier}>{state.sponsor_tier.toUpperCase()} / {state.sponsor_brand || 'PARTNERSHIP'}</div>
         </header>
@@ -127,19 +146,19 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
             <h3 style={styles.sectionTitle}>{state.sponsor_name}</h3>
             <p style={styles.dialogue}>{state.sponsor_dialogue}</p>
             <div style={styles.metrics}>
-              <Metric label="Attraction score" value={Number(state.attraction_score || 0).toFixed(1)} />
-              <Metric label="Race tier" value={state.race_tier} />
-              <Metric label="Round" value={String(state.round || 0)} />
-              <Metric label="Status" value={state.status} />
+              <Metric label="Why they are interested" value={`${Number(state.attraction_score || 0).toFixed(0)}% fit`} />
+              <Metric label="Racing reach" value={`${state.race_tier} level`} />
+              <Metric label="Conversation" value={`Round ${String(state.round || 0)}`} />
+              <Metric label="Status" value={state.status === 'BELOW_RESERVATION' ? 'Needs more value' : state.status} />
             </div>
             <NegotiationMeter
-              label="Your leverage"
+              label="Your negotiating position"
               value={Number(state.player_leverage || 0)}
               maximum={Number(state.player_leverage_max || 100)}
               tone="success"
             />
             <NegotiationMeter
-              label="Sponsor skepticism"
+              label="Sponsor confidence"
               value={Number(state.sponsor_skepticism || 0)}
               maximum={Number(state.sponsor_skepticism_max || 100)}
               tone="warning"
@@ -149,13 +168,13 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
             </p>
           </section>
           <aside style={styles.panel}>
-            <h3 style={styles.sectionTitle}>Negotiation brief</h3>
-            <p>Build a package that reflects your results, audience value, and the sponsor&apos;s walkaway limit.</p>
+            <h3 style={styles.sectionTitle}>Sponsor brief</h3>
+            <p>{sponsorGoal}</p>
             <p style={styles.muted}>{state.objection}</p>
             <div style={styles.metrics}>
-              <Metric label="Sponsor baseline" value={`£${Number(state.sponsor_offer_value || 0).toLocaleString()}`} />
-              <Metric label="Sponsor walkaway" value={`£${Number(state.sponsor_walkaway || 0).toLocaleString()}`} />
-              <Metric label="Your walkaway" value={`£${Number(state.player_walkaway || 0).toLocaleString()}`} />
+              <Metric label="Their current offer" value={`£${sponsorOfferValue.toLocaleString()}`} />
+              <Metric label="Sponsor flexibility" value={sponsorFlexibility} />
+              <Metric label="Your minimum deal" value={`£${playerWalkaway.toLocaleString()}`} />
               <Metric
                 label="Offer expiry"
                 value={state.proposal_expires ? String(state.proposal_expires) : 'Open negotiation'}
@@ -166,6 +185,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
                 ? `level ${state.manager_level} support is active; higher leverage and better sponsor access`
                 : 'no manager support; negotiate directly'}
             </p>
+            <p style={styles.muted}>Your deal must cover at least your minimum acceptable value. The sponsor&apos;s exact limit is not revealed.</p>
             {state.applies_next_year && (
               <p style={styles.notice}>
                 This agreement applies from next year ({activationDate}).
@@ -186,7 +206,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
           </label>
           {state.scope !== 'year' && (
             <label style={styles.toolbarLabel}>
-              Target
+              Racing opportunity
               <select value={target} disabled={busy} onChange={(event) => selectTarget(event.target.value)}>
                 <option value="">Choose target</option>
                 {targetOptions.map((option) => <option key={option.id} value={option.name}>{option.name}</option>)}
@@ -209,10 +229,24 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
         <section style={{
           ...styles.panel,
           ...styles.packagePanel,
-          ...(state.status === 'SIGNED' ? styles.signed : {}),
-          ...(state.status === 'REJECTED' ? styles.rejected : {}),
-        }}>
-          <h3 style={styles.sectionTitle}>Proposed package</h3>
+           ...(state.status === 'SIGNED' ? styles.signed : {}),
+           ...(state.status === 'REJECTED' ? styles.rejected : {}),
+           ...(state.status === 'BELOW_RESERVATION' ? styles.needsValue : {}),
+         }}>
+          <div style={styles.packageHeading}>
+            <div>
+              <h3 style={styles.sectionTitle}>Build your deal</h3>
+              <p style={styles.muted}>Ask for the support you need to make the next race or period viable.</p>
+            </div>
+            <div style={styles.offerBox}>
+              <small>SPONSOR&apos;S CURRENT OFFER</small>
+              <strong>£{sponsorOfferValue.toLocaleString()}</strong>
+            </div>
+          </div>
+          <div style={styles.comparisonRow}>
+            <span>Your minimum acceptable deal</span>
+            <strong>£{playerWalkaway.toLocaleString()}</strong>
+          </div>
           <div style={styles.packageGrid}>
             {booleanFields.map((key) => (
               <label key={key} style={styles.field}>
@@ -253,7 +287,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
               </label>
             ))}
           </div>
-          <p style={styles.total}>Package value: {proposalValue.toLocaleString()}</p>
+          <p style={styles.total}>Estimated deal value: £{proposalValue.toLocaleString()} <span style={styles.muted}>(cash, support, bonuses and expected costs)</span></p>
           <div style={styles.actions}>
             <button
               type="button"
@@ -271,7 +305,14 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
               disabled={busy || terminal || !proposalSent}
               onClick={() => void act({ action: 'accept_proposal' })}
             >
-              Accept sponsor proposal
+              Accept current offer
+            </button>
+            <button
+              type="button"
+              disabled={busy || terminal}
+              onClick={() => void act({ action: 'walk_away' })}
+            >
+              Walk away
             </button>
             <button type="button" disabled={busy} onClick={() => void close()}>Close</button>
           </div>
@@ -345,8 +386,12 @@ const styles: Record<string, React.CSSProperties> = {
   success: { color: '#b9f0ab' },
   error: { border: '1px solid #ff5960', background: '#3a1518', padding: '0.7rem', color: '#fff' },
   packagePanel: { marginTop: '1rem' },
+  packageHeading: { display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: '1rem' },
+  offerBox: { minWidth: '180px', padding: '0.65rem 0.8rem', border: '1px solid #fff59d', background: '#2b2613', color: '#fff59d' },
+  comparisonRow: { display: 'flex', justifyContent: 'space-between', gap: '1rem', margin: '0.8rem 0', padding: '0.65rem 0.75rem', borderLeft: '3px solid #8ed081', background: '#18231a', color: '#d4d7da' },
   signed: { borderColor: '#8ed081', boxShadow: '0 0 22px rgb(71 170 85 / 18%)' },
   rejected: { borderColor: '#ff5960', boxShadow: '0 0 22px rgb(255 89 96 / 18%)' },
+  needsValue: { borderColor: '#fff59d', boxShadow: '0 0 22px rgb(255 245 157 / 12%)' },
   packageGrid: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.7rem 1rem' },
   field: { display: 'grid', gridTemplateColumns: '1fr auto', gap: '0.35rem', alignItems: 'center', color: '#d4d7da' },
   counter: { gridColumn: '1 / -1', color: '#fff59d' },

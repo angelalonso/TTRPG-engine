@@ -250,21 +250,31 @@ def object_html(row: dict[str, str], objects: list[dict[str, str]]) -> str:
 
 def championship_html(row: dict[str, str], rounds: list[dict[str, str]]) -> str:
     related = [item for item in rounds if item.get("championship_id") == row["id"]]
-    details = [
-        ("ENTRY FEE", money(row.get("join_fee", ""))),
-        ("REWARDS", row.get("championship_rewards", "")),
-        ("REQUIRED LICENCE", row.get("required_license_id", "")),
-        ("ROUNDS", str(len(related))),
-    ]
-    round_items = "".join(
-        f"<li>{esc(item.get('event_name', item.get('event_id', '')))} — result pending</li>"
-        for item in related
+    reward_positions = ("1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th")
+    reward_items = []
+    for position, reward in zip(reward_positions, row.get("championship_rewards", "").split(";")):
+        _, _, amount = reward.partition(":")
+        if amount:
+            reward_items.append(
+                f'<li><span class="catalog-label">{position} PLACE</span>'
+                f'<span class="catalog-value">{money(amount)}</span></li>'
+            )
+    rewards_html = "".join(reward_items)
+    details_html = (
+        f'<li><span class="catalog-label">ENTRY FEE</span>'
+        f'<span class="catalog-value">{money(row.get("join_fee", ""))}</span></li>'
+        f'<li><span class="catalog-label">REWARDS</span>'
+        f'<ul class="catalog-reward-list">{rewards_html}</ul></li>'
+        f'<li><span class="catalog-label">REQUIRED LICENCE</span>'
+        f'<span class="catalog-value">{esc(row.get("required_license_id", ""))}</span></li>'
+        f'<li><span class="catalog-label">ROUNDS</span>'
+        f'<span class="catalog-value">{len(related)}</span></li>'
     )
     main = (
         f'<div class="catalog-image"><img src="{esc(image_src(row.get("image_path", "")))}" '
         f'alt="{esc(row["name"])}"></div>'
         '<section class="catalog-details"><h2>ENTRY AND REWARDS</h2>'
-        f"<ul>{list_items(details)}</ul></section>"
+        f"<ul>{details_html}</ul></section>"
     )
     organizer_image = image_src(
         row.get("organizer_image_path", ""),
@@ -276,9 +286,11 @@ def championship_html(row: dict[str, str], rounds: list[dict[str, str]]) -> str:
         '<img class="catalog-logo center" src="../img/championship_placeholder.svg" alt="Championship logo"></div>'
         f'<h1>{esc(row["name"])}</h1><p>Organized by 180 Motor Club. '
         "Join the championship to unlock its configured rounds.</p>"
-        f'<section class="catalog-rounds"><h2>Rounds and results</h2><ol>{round_items}</ol></section>'
-        f'<section class="entry-planner" data-engine-slot="quest-plan" data-quest-id="{esc(row["id"])}">'
-        "<h2>How do I enter this championship?</h2>"
-        "<p>Open this page in the game for live requirements and preparation costs.</p></section>"
+        '<section class="championship-live" data-engine-slot="quest-standings">'
+        '<h2>Standings</h2><p>Loading standings...</p></section>'
+        '<section class="championship-live" data-engine-slot="quest-calendar">'
+        '<h2>Calendar</h2><p>Loading calendar...</p></section>'
+        '<section class="championship-live" data-engine-slot="quest-info">'
+        '<h2>Info</h2><p>Loading race information...</p></section>'
     )
     return page(row["name"], "gold", "", main, aside)

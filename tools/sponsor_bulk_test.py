@@ -26,6 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--results", type=int, default=60)
     parser.add_argument("--exp", type=int, default=100)
+    parser.add_argument("--license-level", type=int, default=0)
     parser.add_argument("--charisma", type=int, default=5)
     parser.add_argument("--podiums", type=int, default=3)
     parser.add_argument("--wins", type=int, default=1)
@@ -35,6 +36,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--scope", choices=("race", "quest", "championship", "year"), default="race")
     parser.add_argument("--manager-level", type=int, default=0)
     parser.add_argument("--strategy", choices=("accept", "logic"), default="accept")
+    parser.add_argument(
+        "--adversarial",
+        action="store_true",
+        help="also run invalid sponsor-selection and proposal scenarios",
+    )
     parser.add_argument(
         "--matrix",
         action="store_true",
@@ -59,6 +65,18 @@ def parse_messages(stdout: str) -> list[dict[str, Any]]:
     return messages
 
 
+def proposal_value(proposal: dict[str, Any]) -> float:
+    value = float(proposal.get("initial_money", 0))
+    value += float(proposal.get("monthly_payment", 0)) * 12
+    value += float(proposal.get("result_bonus", 0)) * 3
+    value -= float(proposal.get("dnf_penalty", 0)) * 2
+    value += 3000 if proposal.get("gear") else 0
+    value += 17000 if proposal.get("car") else 0
+    value += 5000 if proposal.get("maintenance") else 0
+    value += 2500 if proposal.get("entry_fees") else 0
+    return value
+
+
 def run_once(args: argparse.Namespace, manager_level: int, race_tier: str, run_number: int) -> dict[str, Any]:
     command = [
         sys.executable,
@@ -72,6 +90,8 @@ def run_once(args: argparse.Namespace, manager_level: int, race_tier: str, run_n
         str(args.results),
         "--exp",
         str(args.exp),
+        "--license-level",
+        str(args.license_level),
         "--charisma",
         str(args.charisma),
         "--podiums",
@@ -119,6 +139,12 @@ def run_once(args: argparse.Namespace, manager_level: int, race_tier: str, run_n
             "proposal_expires": "",
             "status": "ERROR",
             "rounds": 0,
+            "signed_value": 0,
+            "player_walkaway": 0,
+            "sponsor_walkaway": 0,
+            "economic_valid": False,
+            "economic_invalid": False,
+            "signed_surplus": 0,
             "error": error_message,
         }
     messages = parse_messages(completed.stdout)
@@ -128,6 +154,13 @@ def run_once(args: argparse.Namespace, manager_level: int, race_tier: str, run_n
     terminal = next(
         (message for message in reversed(messages) if message.get("status") in {"SIGNED", "REJECTED", "BANNED"}),
         messages[-1],
+    )
+    signed_proposal = terminal.get("proposal", {}) if terminal.get("status") == "SIGNED" else {}
+    signed_value = proposal_value(signed_proposal) if signed_proposal else 0
+    player_walkaway = float(initial.get("player_walkaway", 0))
+    sponsor_walkaway = float(initial.get("sponsor_walkaway", 0))
+    economic_valid = terminal.get("status") != "SIGNED" or (
+        player_walkaway <= signed_value <= sponsor_walkaway * 1.02
     )
     return {
         "run": run_number,
@@ -140,6 +173,12 @@ def run_once(args: argparse.Namespace, manager_level: int, race_tier: str, run_n
         "proposal_expires": initial.get("proposal_expires") or "",
         "status": terminal.get("status", "ERROR"),
         "rounds": terminal.get("round", len(messages) - 1),
+        "signed_value": round(signed_value, 2),
+        "player_walkaway": round(player_walkaway, 2),
+        "sponsor_walkaway": round(sponsor_walkaway, 2),
+        "economic_valid": economic_valid,
+        "economic_invalid": terminal.get("status") == "SIGNED" and not economic_valid,
+        "signed_surplus": round(signed_value - player_walkaway, 2) if terminal.get("status") == "SIGNED" else 0,
         "error": terminal.get("error", ""),
     }
 
@@ -154,6 +193,63 @@ def scenarios(args: argparse.Namespace) -> list[tuple[int, str]]:
     return [(args.manager_level, args.race_tier)]
 
 
+def run_adversarial(args: argparse.Namespace) -> list[dict[str, Any]]:
+    cases = [
+        (
+            "wrong_race_tier",
+            ["--sponsor", "world_apex", "--race-tier", "local", "--exp", "1000", "--license-level", "7"],
+            {"action_id": "new_session"},
+            "ERROR",
+        ),
+        (
+            "missing_license",
+            ["--sponsor", "regional_motorsport_network", "--race-tier", "national", "--exp", "1000", "--license-level", "0", "--has-agent", "--agent-level", "2"],
+            {"action_id": "new_session"},
+            "ERROR",
+        ),
+        (
+            "below_player_reservation",
+            ["--sponsor", "local_repairmen", "--race-tier", "local", "--exp", "100", "--license-level", "7"],
+            {"action_id": "counter_proposal", "proposal": {"initial_money": 0, "monthly_payment": 0, "maintenance": False, "entry_fees": False, "gear": False, "car": False, "result_bonus": 0, "dnf_penalty": 0}},
+            "BELOW_RESERVATION",
+        ),
+        (
+            "invalid_proposal_shape",
+            ["--sponsor", "local_repairmen", "--race-tier", "local", "--exp", "100", "--license-level", "7"],
+            {"action_id": "counter_proposal", "proposal": "not an object"},
+            "INVALID_PROPOSAL",
+        ),
+        (
+            "above_sponsor_reservation",
+            ["--sponsor", "local_repairmen", "--race-tier", "local", "--exp", "100", "--license-level", "7"],
+            {"action_id": "counter_proposal", "proposal": {"initial_money": 1000000, "monthly_payment": 1000000}},
+            "REJECTED",
+        ),
+        (
+            "walk_away",
+            ["--sponsor", "local_repairmen", "--race-tier", "local", "--exp", "100", "--license-level", "7"],
+            {"action_id": "walk_away"},
+            "REJECTED",
+        ),
+    ]
+    results = []
+    for index, (name, extra, action, expected) in enumerate(cases):
+        command = [sys.executable, str(args.plugin), "--json", "--dataset-path", str(args.dataset), "--seed", str(args.seed + 10000 + index), *extra]
+        completed = subprocess.run(
+            command,
+            input=json.dumps(action) + "\n",
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        messages = parse_messages(completed.stdout) if completed.stdout.strip() else []
+        actual = messages[-1].get("status", "NO_OUTPUT") if messages else "NO_OUTPUT"
+        if completed.returncode != 0 and messages:
+            actual = messages[-1].get("status", "ERROR")
+        results.append({"scenario": name, "expected": expected, "actual": actual, "passed": actual == expected})
+    return results
+
+
 def render(results: list[dict[str, Any]], output_format: str) -> None:
     if output_format == "json":
         print(json.dumps(results, indent=2))
@@ -164,7 +260,7 @@ def render(results: list[dict[str, Any]], output_format: str) -> None:
         writer.writerows(results)
         return
 
-    headers = ("manager", "race tier", "runs", "signed", "rejected", "banned", "errors", "cold calls", "avg attraction")
+    headers = ("manager", "race tier", "runs", "signed", "rejected", "banned", "errors", "invalid deals", "avg rounds", "avg signed value", "avg surplus", "cold calls", "avg attraction")
     print(" | ".join(headers))
     print("-+-".join("-" * len(header) for header in headers))
     grouped: dict[tuple[int, str], list[dict[str, Any]]] = {}
@@ -173,10 +269,16 @@ def render(results: list[dict[str, Any]], output_format: str) -> None:
     for (manager, tier), group in grouped.items():
         statuses = Counter(result["status"] for result in group)
         attraction = sum(float(result["attraction"]) for result in group) / len(group)
+        signed = [result for result in group if result["status"] == "SIGNED"]
+        avg_rounds = sum(float(result["rounds"]) for result in group) / len(group)
+        avg_signed_value = sum(float(result["signed_value"]) for result in signed) / len(signed) if signed else 0
+        avg_surplus = sum(float(result["signed_surplus"]) for result in signed) / len(signed) if signed else 0
         print(
             f"{manager:7} | {tier:9} | {len(group):4} | "
             f"{statuses['SIGNED']:6} | {statuses['REJECTED']:8} | {statuses['BANNED']:6} | "
-            f"{statuses['ERROR']:6} | {sum(result['cold_call'] for result in group):10} | {attraction:14.2f}"
+            f"{statuses['ERROR']:6} | {sum(result['economic_invalid'] for result in group):12} | "
+            f"{avg_rounds:10.2f} | {avg_signed_value:16.2f} | {avg_surplus:12.2f} | "
+            f"{sum(result['cold_call'] for result in group):10} | {attraction:14.2f}"
         )
 
 
@@ -195,8 +297,17 @@ def main() -> int:
         for _ in range(args.runs):
             results.append(run_once(args, manager_level, race_tier, run_number))
             run_number += 1
+    adversarial = run_adversarial(args) if args.adversarial else []
+    if args.adversarial and args.format == "json":
+        print(json.dumps({"runs": results, "adversarial": adversarial}, indent=2))
+        return 0 if all(case["passed"] for case in adversarial) else 1
     render(results, args.format)
-    return 0
+    if adversarial:
+        print("\nAdversarial scenarios")
+        for case in adversarial:
+            status = "PASS" if case["passed"] else "FAIL"
+            print(f"{status} {case['scenario']}: expected {case['expected']}, actual {case['actual']}")
+    return 0 if all(case["passed"] for case in adversarial) else 1
 
 
 if __name__ == "__main__":

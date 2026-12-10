@@ -22,6 +22,8 @@ class SponsorPluginTests(unittest.TestCase):
                 "80",
                 "--exp",
                 "20",
+                "--license-level",
+                "7",
                 *extra,
             ],
             input=request,
@@ -118,6 +120,8 @@ class SponsorPluginTests(unittest.TestCase):
             "local_repairmen",
             "--exp",
             "20",
+            "--license-level",
+            "7",
             "--scope",
             "year",
             "--approach",
@@ -147,6 +151,8 @@ class SponsorPluginTests(unittest.TestCase):
                 "local_repairmen",
                 "--exp",
                 "20",
+                "--license-level",
+                "7",
                 "--scope",
                 "year",
                 "--approach",
@@ -233,6 +239,44 @@ class SponsorPluginTests(unittest.TestCase):
         state = json.loads(result.stdout.splitlines()[0])
         self.assertEqual(state["manager_level"], 4)
         self.assertTrue(state["approaching_sponsors"])
+
+    def test_explicit_sponsor_selection_enforces_race_tier_and_manager(self):
+        result = subprocess.run(
+            [
+                sys.executable, str(PLUGIN), "--json", "--dataset-path",
+                str(PLUGIN.parents[1]), "--sponsor", "world_apex",
+                "--race-tier", "local", "--exp", "1000", "--license-level", "7",
+            ],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("not interested in local races", result.stdout)
+
+    def test_counterproposal_below_player_walkaway_is_not_signed(self):
+        result = subprocess.run(
+            [
+                sys.executable, str(PLUGIN), "--json", "--dataset-path",
+                str(PLUGIN.parents[1]), "--sponsor", "local_repairmen",
+                "--race-tier", "local", "--exp", "100", "--license-level", "7",
+            ],
+            input=json.dumps({
+                "action_id": "counter_proposal",
+                "proposal": {
+                    "initial_money": 0, "monthly_payment": 0,
+                    "maintenance": False, "entry_fees": False, "gear": False,
+                    "car": False, "result_bonus": 0, "dnf_penalty": 0,
+                },
+            }) + "\n",
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        messages = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertEqual(messages[1]["status"], "BELOW_RESERVATION")
+        self.assertIn("minimum acceptable value", messages[1]["error"])
 
 
 if __name__ == "__main__":
