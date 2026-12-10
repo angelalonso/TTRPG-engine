@@ -35,6 +35,10 @@ The default commands use:
 - sponsor data: `gtr2career/sponsors.csv`
 - dataset directory: `gtr2career`
 
+Standalone runs should provide the player's highest owned licence level with
+`--license-level`. The game host supplies this automatically; for a fully
+unlocked standalone test use `--license-level 7`.
+
 ## Single interactive JSON run
 
 Start a cold call with no manager:
@@ -59,6 +63,11 @@ For a counter-proposal:
 
 The plugin returns `SIGNED`, `REJECTED`, or `BANNED` when the negotiation ends.
 Use `--seed` to reproduce the same sponsor selection and random decisions.
+
+Proposal validation uses `INVALID_PROPOSAL` for malformed input and
+`BELOW_RESERVATION` when a valid package is below the player's walkaway value.
+Those responses keep the negotiation open. Use `{"action_id":"walk_away"}`
+to end the negotiation deliberately without signing.
 
 The initial state exposes `median_benchmark`, sponsor and player walkaway
 limits, current offer/request values, and `zopa_open`. The negotiation applies
@@ -136,6 +145,8 @@ Run a complete manager/tier matrix:
 python3 tools/sponsor_bulk_test.py \
   --matrix \
   --runs 100 \
+  --exp 1000 \
+  --license-level 7 \
   --results 75 \
   --podiums 6 \
   --wins 3 \
@@ -143,11 +154,17 @@ python3 tools/sponsor_bulk_test.py \
   --format table
 ```
 
+Add `--adversarial` to run invalid sponsor-selection, licence, malformed
+proposal, reservation, sponsor-limit, and explicit walk-away scenarios.
+The table also reports average rounds, average signed package value, and
+average surplus above the player's reservation.
+
 The matrix covers manager levels `0`, `2`, `5`, and `8` against all five race
 tiers. This is useful for checking that higher manager levels reduce cold calls
-and expose more important sponsors. With the current dataset, continental and
-world rows correctly report `ERROR` because no sponsors for those tiers have
-been configured yet.
+and expose more important sponsors. With `--exp 1000`, continental and world
+rows are exercised when the manager level is high enough. Lower XP values
+correctly report `ERROR` for sponsors whose configured `minimum_xp` has not
+been reached.
 
 Available strategies:
 

@@ -8901,6 +8901,14 @@ fn open_sponsor_negotiation(
         .filter(|history| history.player_position == 1)
         .count() as u32;
     let xp = characteristic_value(&game, "xp");
+    let license_level = game
+        .player
+        .inventory
+        .iter()
+        .filter(|object| object.license_level > 0)
+        .map(|object| object.license_level)
+        .max()
+        .unwrap_or(0);
     let minimum_xp = sponsor_id
         .as_deref()
         .and_then(|requested| {
@@ -9088,6 +9096,8 @@ fn open_sponsor_negotiation(
             &target_name,
             "--exp",
             &xp.to_string(),
+            "--license-level",
+            &license_level.to_string(),
             "--results",
             &game.event_history.len().to_string(),
             "--podiums",

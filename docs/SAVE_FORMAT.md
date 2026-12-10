@@ -26,6 +26,11 @@ Revision 115 adds the BTCC 1997 championship, explicit race start times,
 configured position/pole scoring, and consistent championship round labels.
 The migration is state-preserving; existing championship results default to no
 pole-position bonus when loaded from older saves.
+Revision 155 adds the TVR Tuscan T400R and Nissan 350Z to every FIA N-GT event,
+keeps them eligible for British GTO, promotes them to level 4, and rebalances
+the level-3 British GTO vehicle prices. The migration is state-preserving:
+existing inventory retains its captured purchase price and eligibility, while
+future acquisitions use the new definitions.
 Revision 139 changes championship progression levels: Formula Ford becomes
 level 2; Porsche Cup, BTCC 1997, and British GTO become level 3; FIA N-GT
 becomes level 4; and FIA GT becomes level 5. Existing trophy IDs are preserved,

@@ -2,7 +2,7 @@
 
 - Please read 000_REQUIREMENTS_GUI.md and 000_REQUIREMENTS_LOGIC.md and take note of the rules of the program. Then check the following tasks and prove if there are incompatibilities between them. Last explain me the incompatibilities (if any) and ask for my confirmation before working on changes.
 
-- On the first screen I want the buttons to be transparent background and border until we hove with the mouse
+- We need a way to add a new class of cars that is sort of automated, using the dataset editor.
 
 
 - If there were changes (approved by me) that modified the way the program looks or works, please update 000_REQUIREMENTS_GUI.md and/or 000_REQUIREMENTS_LOGIC.md accordingly.

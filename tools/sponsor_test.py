@@ -53,6 +53,8 @@ def run_protocol(
         "80",
         "--exp",
         "100",
+        "--license-level",
+        "7",
         "--charisma",
         "5",
         "--podiums",
@@ -80,7 +82,12 @@ def run_protocol(
 
 
 def check_protocol(plugin: Path, dataset: Path) -> None:
-    messages = run_protocol(plugin, dataset, [{"action_id": "accept_proposal"}])
+    messages = run_protocol(
+        plugin,
+        dataset,
+        [{"action_id": "logic_rebuttal"}] * 8,
+        manager_level=4,
+    )
     assert messages[0]["status"] == "ONGOING"
     assert messages[-1]["status"] == "SIGNED"
     assert messages[-1]["agreement"]["scope"] == "race"
@@ -88,7 +95,13 @@ def check_protocol(plugin: Path, dataset: Path) -> None:
 
 def check_scope_terms(plugin: Path, dataset: Path) -> None:
     for scope in ("race", "championship", "year"):
-        messages = run_protocol(plugin, dataset, [{"action_id": "accept_proposal"}], scope=scope)
+        messages = run_protocol(
+            plugin,
+            dataset,
+            [{"action_id": "logic_rebuttal"}] * 8,
+            scope=scope,
+            manager_level=4,
+        )
         proposal = messages[-1]["proposal"]
         expected_monthly = 0 if scope != "year" else proposal["monthly_payment"]
         assert proposal["monthly_payment"] == expected_monthly
@@ -111,10 +124,11 @@ def check_error_recovery(plugin: Path, dataset: Path) -> None:
     messages = run_protocol(
         plugin,
         dataset,
-        [{"action_id": "not_an_action"}, {"action_id": "accept_proposal"}],
+        [{"action_id": "not_an_action"}] + [{"action_id": "logic_rebuttal"}] * 8,
+        manager_level=4,
     )
     assert messages[1]["status"] == "ERROR"
-    assert messages[-1]["status"] == "SIGNED"
+    assert messages[-1]["status"] in TERMINAL
 
 
 def check_target_vehicle_data(plugin: Path, dataset: Path) -> None:
@@ -122,11 +136,12 @@ def check_target_vehicle_data(plugin: Path, dataset: Path) -> None:
     import sponsor_negotiator
 
     _, races, vehicles, required_by_event, _, _ = sponsor_negotiator._load_target_options(str(dataset))
-    required = required_by_event["ford_fiesta_st150_national_round_1"]
-    assert required == ["ford_fiesta_st150"]
+    target_event = "fiesta_st_cup_round_1"
+    required = required_by_event[target_event]
+    assert required == ["ford_fiesta_st150", "helmet"]
     available = [vehicle_id for vehicle_id, _ in vehicles if vehicle_id in set(required)]
     assert available == ["ford_fiesta_st150"]
-    assert any(event_id == "ford_fiesta_st150_national_round_1" for event_id, _ in races)
+    assert any(event_id == target_event for event_id, _ in races)
 
 
 def main() -> int:

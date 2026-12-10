@@ -275,17 +275,17 @@ game more playable**.
 | `vwgolf` | £55,000 | [Racecarsdirect 151309](https://racecarsdirect.com/Advert/Details/151309), [162618](https://racecarsdirect.com/Advert/Details/162618) |
 | `radical` | £47,000 | Radical SR3 listings on [Racecarsdirect](https://racecarsdirect.com/) |
 | `porsche_996_cup` | £70,000 | Porsche 996 GT3 Cup listings on [Racecarsdirect](https://racecarsdirect.com/) |
-| `tvr_t400r` | £80,000 | [Racecarsdirect 151268](https://racecarsdirect.com/Advert/Details/151268), comparable TVR race car |
-| `mosler_mt900r` | £125,000 | [Racecarsdirect 164929](https://racecarsdirect.com/Advert/Details/164929) |
-| `porsche_biturbo` | £115,000 | [Racecarsdirect 165562](https://racecarsdirect.com/Advert/Details/165562), comparable 993 GT2 race car |
-| `morgan_aero` | £105,000 | [Racecarsdirect 152261](https://racecarsdirect.com/Advert/Details/152261) |
-| `gillet_vertigo` | £95,000 | proxy: small-marque GT2 race cars; exceptional [Racecarsdirect 164317](https://racecarsdirect.com/Advert/Details/164317) excluded as an outlier |
+| `tvr_t400r` | £170,000 | dual British GTO / FIA N-GT eligibility; class-access estimate based on [Racecarsdirect 151268](https://racecarsdirect.com/Advert/Details/151268) |
+| `mosler_mt900r` | £150,000 | [Racecarsdirect 164929](https://racecarsdirect.com/Advert/Details/164929), adjusted to preserve the British GTO price band |
+| `porsche_biturbo` | £135,000 | [Racecarsdirect 165562](https://racecarsdirect.com/Advert/Details/165562), adjusted to preserve the British GTO price band |
+| `morgan_aero` | £115,000 | [Racecarsdirect 152261](https://racecarsdirect.com/Advert/Details/152261), adjusted for its British GTO position |
+| `gillet_vertigo` | £90,000 | proxy: small-marque GT2 race cars; exceptional [Racecarsdirect 164317](https://racecarsdirect.com/Advert/Details/164317) excluded as an outlier |
 | `bmw_z3mcoupe` | £100,000 | [Racecarsdirect 165402](https://racecarsdirect.com/Advert/Details/165402) |
-| `nissan_350z` | £85,000 | 350Z race-car listings on [Racecarsdirect](https://racecarsdirect.com/) |
+| `nissan_350z` | £175,000 | dual British GTO / FIA N-GT eligibility; 350Z race-car listings on [Racecarsdirect](https://racecarsdirect.com/) |
 | `porsche_911_rs` | £190,000 | proxy: 964 RS/RSR and Carrera Cup listings on [Racecarsdirect](https://racecarsdirect.com/); model generation is ambiguous |
 | `porsche_911_rsr` | £195,000 | 2009 GT3 RSR and comparable Porsche race-car listings on [Racecarsdirect](https://racecarsdirect.com/) |
 | `ferrari_360` | £190,000 | Ferrari Challenge listings on [Racecarsdirect](https://racecarsdirect.com/); N-GT auction outliers excluded |
-| `bmw_m3_gtr` | £100,000 | proxy: GTR tribute/replica and S54 race cars on [Racecarsdirect](https://racecarsdirect.com/); genuine homologation cars are excluded |
+| `bmw_m3_gtr` | £140,000 | proxy: GTR tribute/replica and S54 race cars on [Racecarsdirect](https://racecarsdirect.com/); genuine homologation cars are excluded; adjusted for British GTO performance |
 | `maserati_mc12` | £330,000 | proxy: MC12 road-car values and Maserati GT3 comparables; no direct GT1 listing |
 | `corvette_c5r` | £300,000 | [Racecarsdirect 142935](https://racecarsdirect.com/Advert/Details/142935), factory C5-R comparable |
 | `ferrari_f550` | £310,000 | proxy: Prodrive Ferrari 550 GT1; [Racecarsdirect 121963](https://racecarsdirect.com/Advert/Details/121963) is parts-only |
