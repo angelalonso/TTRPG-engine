@@ -138,3 +138,7 @@ gillet_vertigo_tires_race,gillet_vertigo_tires,event_completed,,1.0,1.0,0,immedi
 gillet_vertigo_oil_race,gillet_vertigo_oil,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
 gillet_vertigo_engine_annual,gillet_vertigo_engine,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
 gillet_vertigo_gearbox_annual,gillet_vertigo_gearbox,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+hot_hatch_300_renault_megane_rs_tires_race,hot_hatch_300_renault_megane_rs_tires,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+hot_hatch_300_renault_megane_rs_oil_race,hot_hatch_300_renault_megane_rs_oil,event_completed,,1.0,1.0,0,immediate,object_service,,,,,,
+hot_hatch_300_renault_megane_rs_engine_annual,hot_hatch_300_renault_megane_rs_engine,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,
+hot_hatch_300_renault_megane_rs_gearbox_annual,hot_hatch_300_renault_megane_rs_gearbox,day_elapsed,,1.0,1.0,365,immediate,charge,,,,,,

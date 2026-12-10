@@ -1,0 +1,9 @@
+dataset_path: "gtr2career"
+fullscreen: false
+window_width: 1440
+window_height: 900
+game_directory: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\GTR 2 - FIA GT Racing Game"
+results_directory: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\GTR 2 - FIA GT Racing Game\\UserData\\Log\\Results"
+driver_names: []
+popup_categories: ["Income", "Costs applied", "Event incoming", "My Alarms"]
+show_hints: false

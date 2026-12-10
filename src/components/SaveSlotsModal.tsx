@@ -38,7 +38,7 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
   };
 
   return (
-    <div style={styles.overlay} onClick={onClose}>
+    <div className={mode === 'load' ? 'load-screen' : undefined} style={styles.overlay} onClick={onClose}>
       <div style={styles.modal} role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
         <h2>{mode === 'save' ? 'Save game' : 'Load saved game'}</h2>
         {mode === 'save' && (
@@ -63,6 +63,7 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
           {mode === 'load' && (
             <button
               type="button"
+              className="load-accent"
               style={selectedSlot ? styles.loadButton : undefined}
               disabled={busy || !selectedSlot}
               onClick={() => {
@@ -82,6 +83,7 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
           {slots.map((save) => (
             <div key={save.name} style={styles.slotRow} role="row">
               <button
+                className={selectedSlot === save.name ? 'load-selected' : undefined}
                 style={{
                   ...styles.cellButton,
                   ...styles.slotButton,
@@ -101,6 +103,7 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
               {mode === 'save' && overwriteSlot === save.name && (
                 <>
                   <button
+                    className="load-accent"
                     style={{ ...styles.cellButton, ...styles.deleteConfirmButton }}
                     disabled={busy}
                     onClick={() => void run(async () => {
@@ -127,6 +130,7 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
                 deleteSlot === save.name ? (
                   <>
                     <button
+                      className="load-accent load-delete"
                       style={{ ...styles.cellButton, ...styles.deleteConfirmButton }}
                       disabled={busy}
                       onClick={() => void run(async () => {
@@ -152,6 +156,7 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
                   <>
                     {save.can_migrate && (
                       <button
+                        className="load-accent"
                         style={{ ...styles.cellButton, ...styles.migrateButton }}
                         disabled={busy}
                         onClick={() => void run(() => onMigrate(save.name))}
@@ -163,6 +168,7 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
                     )}
                     {save.can_load_at_own_risk && (
                       <button
+                        className="load-accent"
                         style={{ ...styles.cellButton, ...styles.riskButton }}
                         disabled={busy}
                         onClick={() => void run(() => onLoadAtOwnRisk(save.name))}
@@ -173,6 +179,7 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
                       </button>
                     )}
                     <button
+                      className="load-accent load-delete"
                       style={{ ...styles.cellButton, ...styles.deleteButton }}
                       disabled={busy}
                       onClick={() => setDeleteSlot(save.name)}
