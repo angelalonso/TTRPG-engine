@@ -43,6 +43,15 @@ The startup screen provides four choices:
    - Requests confirmation with **Back to main**, **Exit**, and **Cancel**.
    - **Back to main** returns to the Start Game screen without closing.
 
+The four Start Game choice buttons are transparent and borderless in their idle
+state. On mouse hover or keyboard focus, they use a transparent border, a
+`#FEFDC2` background, and `#C67532` text. Keyboard focus retains a visible
+focus outline for accessibility.
+
+The outer application background uses a vertical gradient from `#1D3A50` at
+the top to `#3A2D52` at the bottom. Inner cards, dialogs, tables, and other
+surfaces retain their dataset-configured surface colors.
+
 Remembered dataset paths are stored by the application. Dataset content is
 read from the selected folder and is not copied into the program.
 

@@ -152,16 +152,16 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
         <h1>Start Game</h1>
         {mode === 'menu' ? (
           <div style={styles.choices}>
-            <button style={styles.choice} onClick={() => void openLoadGame()} disabled={loading}>
+            <button className="startup-choice" style={styles.choice} onClick={() => void openLoadGame()} disabled={loading}>
               Load Game
             </button>
-            <button style={styles.choice} onClick={() => { setMode('new'); setError(''); }} disabled={loading}>
+            <button className="startup-choice" style={styles.choice} onClick={() => { setMode('new'); setError(''); }} disabled={loading}>
               New Game
             </button>
-            <button style={styles.choice} onClick={() => { setMode('editor'); setError(''); }} disabled={loading}>
+            <button className="startup-choice" style={styles.choice} onClick={() => { setMode('editor'); setError(''); }} disabled={loading}>
               Dataset Editor
             </button>
-            <button style={styles.choice} onClick={() => setQuitConfirmOpen(true)} disabled={loading}>
+            <button className="startup-choice" style={styles.choice} onClick={() => setQuitConfirmOpen(true)} disabled={loading}>
               Quit Game
             </button>
           </div>
