@@ -1,5 +1,5 @@
 variable,value
-dataset_revision,155
+dataset_revision,156
 xp_name,XP
 forecast_title,Resource forecast
 forecast_days,30
@@ -60,7 +60,7 @@ service_action_name,Service
 license_not_resellable_message,Licences cannot be resold.
 sell_action_name,Sell
 sell_object_title,Sell object?
-loaned_object_message,Loaned sponsor {object_type}; returned on {day}.
+loaned_object_message,Loaned {object_label}. To be returned next {day}.
 pending_name,Pending
 completed_name,Completed
 filter_name,Filter

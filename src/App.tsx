@@ -3,7 +3,7 @@ import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
 import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ObjectTransactionEligibility, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
 import { getCharacteristic, getLabel } from './types/game';
 import { calendarMode, formatCalendarDay, formatEventDate, formatShortCalendarDay } from './utils/calendar';
-import { datasetAssetPath, datasetImagePath, datasetThumbnailPath } from './utils/assets';
+import { datasetImagePath, datasetThumbnailPath } from './utils/assets';
 import {
   buyObject,
   switchInsurance,
@@ -19,7 +19,6 @@ import {
   getAppConfig,
   saveAppConfig,
   getThemeColors,
-  loadDatasetAsset,
   loadDatasetText,
   autodetectRaceResultsPlugin,
   selectRaceResultsFile,
@@ -140,38 +139,18 @@ import { ResourceForecast } from './components/ResourceForecast';
 import { commitmentMessage } from './utils/planning';
 
 const speeds: TimeSpeed[] = ['Paused', 'OneDayEveryFiveSec', 'OneDayPerSec', 'OneWeekPerSec'];
-const speedIconKeys: Record<TimeSpeed, string> = {
-  Paused: 'speed_icon_paused',
-  OneDayEveryFiveSec: 'speed_icon_normal',
-  OneDayPerSec: 'speed_icon_fast',
-  OneWeekPerSec: 'speed_icon_fastest',
-  RealTime: 'speed_icon_normal',
-};
 const defaultSpeedIcons: Record<TimeSpeed, string> = {
-  Paused: './img/button_pause.png',
-  OneDayEveryFiveSec: './img/button_onedayeveryfivesec.png',
-  OneDayPerSec: './img/button_onedaypersec.png',
-  OneWeekPerSec: './img/button_oneweekpersec.png',
-  RealTime: './img/button_onedayeveryfivesec.png',
-};
-const headerIconKeys = {
-  settings: 'settings_icon',
-  save: 'save_icon',
-  load: 'load_icon',
-  exit: 'exit_icon',
+  Paused: '/img/button_pause.png',
+  OneDayEveryFiveSec: '/img/button_onedayeveryfivesec.png',
+  OneDayPerSec: '/img/button_onedaypersec.png',
+  OneWeekPerSec: '/img/button_oneweekpersec.png',
+  RealTime: '/img/button_onedayeveryfivesec.png',
 };
 const defaultHeaderIcons: Record<string, string> = {
-  settings_icon: './img/button_settings.png',
-  save_icon: './img/button_save.png',
-  load_icon: './img/button_load.png',
-  exit_icon: './img/button_exit.png',
-};
-const defaultIconsByKey: Record<string, string> = {
-  speed_icon_paused: defaultSpeedIcons.Paused,
-  speed_icon_normal: defaultSpeedIcons.OneDayEveryFiveSec,
-  speed_icon_fast: defaultSpeedIcons.OneDayPerSec,
-  speed_icon_fastest: defaultSpeedIcons.OneWeekPerSec,
-  ...defaultHeaderIcons,
+  settings_icon: '/img/button_settings.png',
+  save_icon: '/img/button_save.png',
+  load_icon: '/img/button_load.png',
+  exit_icon: '/img/button_exit.png',
 };
 
 const HINTS_SEEN_STORAGE_PREFIX = 'ttrpg-engine.hints-seen:';
@@ -308,7 +287,6 @@ export const App: React.FC = () => {
   const [activitySort, setActivitySort] = useState<'name' | 'type' | 'cost' | 'success' | 'pay' | 'frequency' | 'return'>('name');
   const [activitySortDirection, setActivitySortDirection] = useState<SortDirection>('asc');
   const [sponsors, setSponsors] = useState<SponsorData[]>([]);
-  const [headerIcons, setHeaderIcons] = useState(defaultHeaderIcons);
   const catalogObjectById = useMemo(
     () => new Map((gameState?.catalog.objects || []).map((object) => [object.id, object])),
     [gameState?.catalog.objects],
@@ -376,32 +354,6 @@ export const App: React.FC = () => {
       /^(error|failed|cannot|can't|could not|couldn't|no |not enough|insufficient|this .* (?:cannot|can't|is not|is already|has already)|already |required |you (?:cannot|can't|do not|don't|already)|missing |invalid |unable to|not available|unavailable|blocked|expired|rejected|denied|must |requires? |needs? |that attempt did not|the plan fell through|you gave it a try|this opportunity got away|you didn't get|someone better qualified|the position went)/i.test(value.trim()),
     );
   }, []);
-
-  useEffect(() => {
-    if (!gameState) return;
-    let cancelled = false;
-    const iconKeys = Array.from(new Set([
-      ...Object.values(speedIconKeys),
-      ...Object.values(headerIconKeys),
-    ]));
-
-    void Promise.all(iconKeys.map(async (key) => {
-      const configured = getLabel(gameState.catalog, key, '').trim();
-      if (!configured) return [key, defaultIconsByKey[key]] as const;
-      try {
-        return [key, await loadDatasetAsset(datasetAssetPath(configured))] as const;
-      } catch (error) {
-        console.error(`Unable to load configured dataset icon '${configured}'`, error);
-        return [key, defaultIconsByKey[key]] as const;
-      }
-    })).then((entries) => {
-      if (!cancelled) setHeaderIcons(Object.fromEntries(entries));
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [gameState?.catalog, gameState?.dataset_path]);
 
   const skipHints = useCallback(async () => {
     try {
@@ -893,6 +845,14 @@ export const App: React.FC = () => {
         cost: costFor(object, index),
       }))
       .filter(({ id }) => id);
+  const serviceCostLabel = (object: (typeof player.inventory)[number], name: string) => {
+    const objectName = object.name.trim();
+    let label = name.trim();
+    if (objectName && label.toLowerCase().startsWith(objectName.toLowerCase())) {
+      label = label.slice(objectName.length).replace(/^[\s\-–—:]+/, '');
+    }
+    return label.replace(/\b[a-z]/g, (character) => character.toUpperCase());
+  };
   const needsService = (object: (typeof player.inventory)[number], index: number) =>
     object[`service_${index}_needed` as keyof typeof object] as boolean;
   const statBar = (id: string, value: number) => {
@@ -1644,7 +1604,8 @@ export const App: React.FC = () => {
           )}
           {object.loaned && (
             <p style={styles.unavailableNotice}>
-              {getLabel(catalog, 'loaned_object_message', `Loaned ${objectLabel.toLowerCase()}; returned on ${formatHeaderDay(object.expires_day)}.`)
+              {getLabel(catalog, 'loaned_object_message', `Loaned ${objectLabel.toLowerCase()}. To be returned next ${formatHeaderDay(object.expires_day)}.`)
+                .replace('{object_label}', objectLabel.toLowerCase())
                 .replace('{object_type}', catalogObjectType(object))
                 .replace('{day}', formatHeaderDay(object.expires_day))}
             </p>
@@ -1652,7 +1613,9 @@ export const App: React.FC = () => {
           {definedCosts(object).map(({ index, id, cost }) => (
             <div key={index} style={styles.row}>
               <span>
-                {cost?.name || id} {cost ? `(${currency}${cost.amount.toLocaleString()})` : '(missing cost definition)'}:
+                {cost
+                  ? `${serviceCostLabel(object, cost.name)} - ${currency}${cost.amount.toLocaleString()}`
+                  : `${id} (missing cost definition)`}:
                 {' '}{needsService(object, index)
                   ? getLabel(catalog, 'required_status_name', 'Required')
                   : getLabel(catalog, 'ready_status_name', 'Ready')}
@@ -3255,7 +3218,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div style={styles.app}>
+    <div className="game-screen" style={styles.app}>
       <style>{`
         .data-table-row:hover > td {
           background: color-mix(in srgb, var(--surface-background) 88%, white) !important;
@@ -3304,7 +3267,7 @@ export const App: React.FC = () => {
               onClick={() => setTimeSpeed(speed).then(setGameState)}
             >
               <img
-              src={headerIcons[speedIconKeys[speed]] || defaultSpeedIcons[speed]}
+              src={defaultSpeedIcons[speed]}
               alt={speed}
               style={styles.headerIcon}
               />
@@ -3316,7 +3279,7 @@ export const App: React.FC = () => {
             style={styles.headerButton}
             onClick={() => void openSaveModal('save')}
           >
-            <img src={headerIcons[headerIconKeys.save] || defaultHeaderIcons.save_icon} alt="" style={styles.headerIcon} />
+            <img src={defaultHeaderIcons.save_icon} alt="" style={styles.headerIcon} />
           </button>
           <button
             title="Load"
@@ -3324,7 +3287,7 @@ export const App: React.FC = () => {
             style={styles.headerButton}
             onClick={() => void openSaveModal('load')}
           >
-            <img src={headerIcons[headerIconKeys.load] || defaultHeaderIcons.load_icon} alt="" style={styles.headerIcon} />
+            <img src={defaultHeaderIcons.load_icon} alt="" style={styles.headerIcon} />
           </button>
           <button
             title="Settings"
@@ -3332,7 +3295,7 @@ export const App: React.FC = () => {
             style={styles.headerButton}
             onClick={openConfig}
           >
-            <img src={headerIcons[headerIconKeys.settings] || defaultHeaderIcons.settings_icon} alt="" style={styles.headerIcon} />
+            <img src={defaultHeaderIcons.settings_icon} alt="" style={styles.headerIcon} />
           </button>
           <button
             title="Exit"
@@ -3350,7 +3313,7 @@ export const App: React.FC = () => {
               onConfirm: () => void getCurrentWindow().close(),
             })}
           >
-            <img src={headerIcons[headerIconKeys.exit] || defaultHeaderIcons.exit_icon} alt="" style={styles.headerIcon} />
+            <img src={defaultHeaderIcons.exit_icon} alt="" style={styles.headerIcon} />
           </button>
         </div>
       </header>

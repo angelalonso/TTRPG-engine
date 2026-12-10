@@ -5607,6 +5607,24 @@ fn dataset_revision_number(dataset_path: &str) -> Result<u32, String> {
     Ok(config_u32(&catalog, "dataset_revision", 1))
 }
 
+fn is_icon_label(key: &str) -> bool {
+    key.contains("_icon")
+}
+
+/// Presentation-only icon paths must follow the current dataset, not the save.
+fn strip_icon_labels(catalog: &mut GameCatalog) {
+    catalog.labels.values.retain(|key, _| !is_icon_label(key));
+}
+
+fn apply_current_icon_labels(catalog: &mut GameCatalog, current: &GameCatalog) {
+    strip_icon_labels(catalog);
+    for (key, value) in &current.labels.values {
+        if is_icon_label(key) {
+            catalog.labels.values.insert(key.clone(), value.clone());
+        }
+    }
+}
+
 fn write_save(game: &GameState, path: &Path) -> Result<String, String> {
     let parent = path
         .parent()
@@ -5618,6 +5636,7 @@ fn write_save(game: &GameState, path: &Path) -> Result<String, String> {
     persisted.dataset_revision = dataset_revision(&persisted.dataset_path)?;
     persisted.dataset_revision_number = dataset_revision_number(&persisted.dataset_path)?;
     persisted.dataset_id = dataset_identity(&persisted.dataset_path, &persisted.catalog);
+    strip_icon_labels(&mut persisted.catalog);
     capture_frozen_definitions(&mut persisted);
     persisted.save_version = engine::save::CURRENT_SAVE_VERSION;
     persisted.schema_version = engine::save::CURRENT_SCHEMA_VERSION;
@@ -6354,6 +6373,7 @@ fn load_game_from_with_options(
     loaded.dataset_path = selected.to_string_lossy().into_owned();
     let current_revision = dataset_revision(&dataset_path)?;
     let current_catalog = GameCatalog::load_from_directory_cached(&dataset_path);
+    apply_current_icon_labels(&mut loaded.catalog, &current_catalog);
     let current_dataset_id = dataset_identity(&dataset_path, &current_catalog);
     if !loaded.dataset_id.is_empty() && loaded.dataset_id != current_dataset_id {
         return Err("This save belongs to a different dataset family".into());
@@ -6529,6 +6549,7 @@ fn load_game(state: State<'_, AppState>) -> Result<GameState, String> {
     let mut loaded = decoded.state;
     let current_revision = dataset_revision(&current_path)?;
     let current_catalog = GameCatalog::load_from_directory_cached(&current_path);
+    apply_current_icon_labels(&mut loaded.catalog, &current_catalog);
     let current_dataset_id = dataset_identity(&current_path, &current_catalog);
     if !loaded.dataset_id.is_empty() && loaded.dataset_id != current_dataset_id {
         return Err("This save belongs to a different dataset family".into());
@@ -13524,6 +13545,74 @@ mod tests {
             .as_array()
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn icon_labels_are_stripped_and_refreshed_from_current_dataset() {
+        let mut game = new_game_seeded(dataset_path(), 2);
+        game.catalog
+            .labels
+            .values
+            .insert("speed_icon_paused".into(), "/old/pause.svg".into());
+        game.catalog
+            .labels
+            .values
+            .insert("settings_icon".into(), "/old/settings.svg".into());
+        game.catalog
+            .labels
+            .values
+            .insert("application_name".into(), "Saved name".into());
+
+        super::strip_icon_labels(&mut game.catalog);
+        assert!(!game.catalog.labels.values.contains_key("speed_icon_paused"));
+        assert!(!game.catalog.labels.values.contains_key("settings_icon"));
+        assert_eq!(
+            game.catalog
+                .labels
+                .values
+                .get("application_name")
+                .map(String::as_str),
+            Some("Saved name")
+        );
+
+        let mut current = crate::engine::loader::GameCatalog::default();
+        current
+            .labels
+            .values
+            .insert("speed_icon_paused".into(), "./img/new-pause.png".into());
+        current
+            .labels
+            .values
+            .insert("settings_icon".into(), "./img/new-settings.png".into());
+        current
+            .labels
+            .values
+            .insert("application_name".into(), "Current name".into());
+        super::apply_current_icon_labels(&mut game.catalog, &current);
+        assert_eq!(
+            game.catalog
+                .labels
+                .values
+                .get("speed_icon_paused")
+                .map(String::as_str),
+            Some("./img/new-pause.png")
+        );
+        assert_eq!(
+            game.catalog
+                .labels
+                .values
+                .get("settings_icon")
+                .map(String::as_str),
+            Some("./img/new-settings.png")
+        );
+        assert_eq!(
+            game.catalog
+                .labels
+                .values
+                .get("application_name")
+                .map(String::as_str),
+            Some("Saved name")
+        );
     }
 
     fn dataset_path() -> &'static str {

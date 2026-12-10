@@ -184,22 +184,70 @@ button:hover,
   color: var(--white-text) !important;
 }
 
-/* The startup choices reveal their themed surface only when interacted with. */
-.startup-choice {
+/* The startup choices and load screen reveal their themed surface only when interacted with. */
+.startup-choice,
+.load-screen button {
   border-color: transparent !important;
   background: transparent !important;
 }
 
 .startup-choice:hover,
-.startup-choice:focus-visible {
+.load-screen button:hover {
   border-color: transparent !important;
-  background: #FFF4D9 !important;
+  background: #FFE1AE !important;
   color: #C67532 !important;
+}
+
+.startup-choice-exit:hover,
+.load-screen button.load-accent:hover {
+  background: #FFAEBB !important;
+  color: #A00018 !important;
 }
 
 .startup-choice:focus-visible {
   outline: 2px solid #F5D6A4;
   outline-offset: 2px;
+}
+
+.load-screen {
+  background: var(--app-background-gradient) !important;
+}
+
+.load-screen button.load-selected {
+  border-color: var(--link-text) !important;
+}
+
+.load-screen button.load-delete {
+  color: var(--error-text) !important;
+}
+
+/* In-game controls use the same reveal-on-hover treatment as the startup screen. */
+.game-screen button {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+
+.game-screen button:hover:not(:disabled) {
+  border-color: transparent !important;
+  background: #FFE1AE !important;
+  color: #C67532 !important;
+}
+
+.game-screen button[style*='primary-accent'] {
+  color: var(--primary-accent-border) !important;
+}
+
+.game-screen button[style*='primary-accent']:hover:not(:disabled),
+.game-screen button[style*='danger-action']:hover:not(:disabled),
+.game-screen button[style*='error-text']:hover:not(:disabled),
+.game-screen button[style*='warning-text']:hover:not(:disabled),
+.game-screen button[aria-label='Exit']:hover:not(:disabled) {
+  background: #FFAEBB !important;
+  color: #A00018 !important;
+}
+
+.game-screen > nav button[style*='primary-accent'] {
+  border-bottom: 2px solid var(--primary-accent) !important;
 }
 
 button:active,

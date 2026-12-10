@@ -192,6 +192,11 @@ dataset supplies the baseline catalog and future content; saved snapshots
 override matching definitions used by existing campaign state. Owned objects
 retain their captured purchase price, stable `definition_id` and `instance_id`,
 and mutable service, expiry, loan, and acquisition-day state.
+Icon label keys (any key containing `_icon`) are deliberately not persisted in
+saves. They are stripped when writing and refreshed from the selected dataset
+when loading, so replacing dataset icon artwork or configuration does not
+require migrating saves. Header and speed button icons are loaded directly from
+`public/img` and are not configurable per dataset.
 Championship trophies use stable generated definition IDs rather than catalog
 row IDs. Save writing snapshots their generated definition, and loading can
 reconstruct a missing snapshot from the achievement template and trophy ID;
