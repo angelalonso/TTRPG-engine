@@ -333,6 +333,12 @@ export interface DatasetEditorRace {
   organizer_image_path: string;
   description_html: string;
   image_path: string;
+  venue_name: string;
+  race_class: string;
+  qualifying_sessions: number;
+  race_distance_laps: number;
+  start_grid: string;
+  opponent_count: number;
 }
 
 export interface DatasetEditorChampionship {
@@ -390,6 +396,12 @@ export interface DatasetRaceRequest {
   description: string;
   image_base64?: string;
   event_type?: string;
+  venue_name?: string;
+  race_class?: string;
+  qualifying_sessions?: number;
+  race_distance_laps?: number;
+  start_grid?: string;
+  opponent_count?: number;
 }
 export const saveDatasetRace = (request: DatasetRaceRequest) =>
   invoke<DatasetEditorRace>('save_dataset_race', { request });
@@ -450,6 +462,16 @@ export const saveDatasetVenture = (request: DatasetVentureRequest) =>
 export type DatasetEditorEntryKind = 'car' | 'race' | 'championship' | 'job' | 'venture';
 export const deleteDatasetEntry = (datasetPath: string, kind: DatasetEditorEntryKind, id: string) =>
   invoke<void>('delete_dataset_entry', { request: { dataset_path: datasetPath, kind, id } });
+export interface DatasetAddonInfo {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+}
+export const listDatasetAddons = (datasetPath: string) =>
+  invoke<DatasetAddonInfo[]>('list_dataset_addons', { datasetPath });
+export const importDatasetAddon = (datasetPath: string, archivePath: string) =>
+  invoke<DatasetAddonInfo>('import_dataset_addon', { datasetPath, archivePath });
 export interface RequirementPathCheck {
   path: string;
   exists: boolean;
@@ -526,6 +548,19 @@ export async function selectDatasetAsset(defaultPath = ''): Promise<string | nul
     defaultPath: defaultPath || undefined,
     filters: [
       { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'svg'] },
+      { name: 'All files', extensions: ['*'] },
+    ],
+  });
+  return Array.isArray(selected) ? selected[0] ?? null : selected;
+}
+
+export async function selectDatasetAddonArchive(defaultPath = ''): Promise<string | null> {
+  const selected = await open({
+    directory: false,
+    multiple: false,
+    defaultPath: defaultPath || undefined,
+    filters: [
+      { name: 'Dataset add-on packs', extensions: ['zip'] },
       { name: 'All files', extensions: ['*'] },
     ],
   });

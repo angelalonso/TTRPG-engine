@@ -401,6 +401,36 @@ pub fn capability_metadata() -> CapabilityMetadata {
                 ("success_rate", "number", false, "Base success probability"),
                 ("race_class", "string", false, "Dataset-defined race class"),
                 (
+                    "venue_name",
+                    "string",
+                    false,
+                    "Human-readable circuit or venue name",
+                ),
+                (
+                    "qualifying_sessions",
+                    "integer",
+                    false,
+                    "Number of qualifying sessions for race guidance",
+                ),
+                (
+                    "race_distance_laps",
+                    "integer",
+                    false,
+                    "Race distance in laps for race guidance",
+                ),
+                (
+                    "start_grid",
+                    "string",
+                    false,
+                    "Configured starting-grid type",
+                ),
+                (
+                    "opponent_count",
+                    "integer",
+                    false,
+                    "Configured opponent count for race guidance",
+                ),
+                (
                     "reliability",
                     "number",
                     false,

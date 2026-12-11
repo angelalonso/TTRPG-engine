@@ -1,9 +1,0 @@
-{
-  "save_version": 2,
-  "schema_version": 1,
-  "dataset_revision": "sha256:legacy",
-  "player": {
-    "name": "Driver",
-    "inventory": []
-  }
-}

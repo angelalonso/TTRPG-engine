@@ -174,9 +174,10 @@ asset, for example `./img/special-cover.png` and
 
 The native Dataset Editor uses the standard ID convention, normalizes car
 source images to 800x600, creates 400x300 thumbnails, and generates the
-vehicle HTML page. It increments `dataset_revision`; maintainers must retain
-the corresponding one-step migration and fixture when publishing that
-revision.
+vehicle HTML page. Content-only authoring does **not** increment the
+save-compatibility `dataset_revision`. Only changes to persisted state, stable
+identities, or serialized semantics require a new revision with its matching
+one-step migration and fixture.
 
 ## `costs.csv`
 

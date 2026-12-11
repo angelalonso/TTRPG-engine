@@ -401,7 +401,7 @@ mod tests {
             .catalog
             .objects
             .iter_mut()
-            .find(|object| object.id == "alfa_mito")
+            .find(|object| object.id == "hot_hatch_200_alfa_romeo_mito")
             .expect("configured vehicle should exist");
         object.transfer_policy = "rental".into();
         object.price = 100.0;
@@ -409,23 +409,25 @@ mod tests {
         let options = game.event_eligibility("race_thruxton_open");
         let rental = options
             .iter()
-            .find(|option| option.rented && option.selection_id == "alfa_mito")
+            .find(|option| option.rented && option.selection_id == "hot_hatch_200_alfa_romeo_mito")
             .expect("eligibility should expose the rental option");
         assert!(rental.available, "rental was rejected: {}", rental.reason);
         assert_eq!(rental.rental_cost, 4.0);
         assert!(rental.reason_code.is_empty());
         assert!(rental.failed_facts.is_empty());
 
-        game.rent_event("race_thruxton_open", "alfa_mito")
+        game.rent_event("race_thruxton_open", "hot_hatch_200_alfa_romeo_mito")
             .expect("direct rental should accept the eligible option");
         assert!(game.state().pending_events.iter().any(|entry| {
-            entry.event_id == "race_thruxton_open" && entry.object_id == "alfa_mito" && entry.rented
+            entry.event_id == "race_thruxton_open"
+                && entry.object_id == "hot_hatch_200_alfa_romeo_mito"
+                && entry.rented
         }));
         game.state_mut().current_day = 1;
         let duplicate = game
             .event_eligibility("race_thruxton_open")
             .into_iter()
-            .find(|option| option.rented && option.selection_id == "alfa_mito")
+            .find(|option| option.rented && option.selection_id == "hot_hatch_200_alfa_romeo_mito")
             .expect("rental option should remain discoverable after entry");
         assert!(!duplicate.available);
         assert_eq!(duplicate.reason_code, "duplicate_entry");
@@ -454,7 +456,7 @@ mod tests {
             .expect("helmet should satisfy the track-day requirement");
         game.buy_object("insurance_basic")
             .expect("insurance should be acquirable");
-        game.rent_event("trackday_anglesey_autumn", "alfa_mito")
+        game.rent_event("trackday_anglesey_autumn", "hot_hatch_200_alfa_romeo_mito")
             .expect("track-day rental should not require extra race gear");
 
         assert!(game
@@ -599,14 +601,14 @@ mod tests {
             .catalog
             .objects
             .iter_mut()
-            .find(|object| object.id == "alfa_mito")
+            .find(|object| object.id == "hot_hatch_200_alfa_romeo_mito")
             .expect("configured vehicle should exist");
         object.transfer_policy = "rental".into();
         object.price = 100.0;
 
         let before = serde_json::to_value(game.state()).expect("state should serialize");
         let error = game
-            .rent_event("race_thruxton_open", "alfa_mito")
+            .rent_event("race_thruxton_open", "hot_hatch_200_alfa_romeo_mito")
             .expect_err("rental without currency must fail explicitly");
 
         assert!(error.contains("dataset resource"));
@@ -761,14 +763,13 @@ mod tests {
         let catalog = &game.state().catalog;
 
         for object_id in [
-            "alfa_mito",
-            "citroen_ds3",
-            "ford_fiesta",
-            "seat_ibiza",
-            "vauxhall_corsa",
-            "peugeot_207",
-            "toyota_yaris",
-            "renault_clio",
+            "hot_hatch_200_alfa_romeo_mito",
+            "hot_hatch_200_ford_fiesta",
+            "hot_hatch_200_seat_ibiza",
+            "hot_hatch_200_vauxhall_corsa",
+            "hot_hatch_200_peugeot_207",
+            "hot_hatch_200_toyota_yaris",
+            "hot_hatch_200_renault_clio",
         ] {
             assert!(catalog.objects.iter().any(|object| object.id == object_id));
         }

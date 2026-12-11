@@ -556,6 +556,16 @@ pub struct EventData {
     #[serde(default)]
     pub race_class: String,
     #[serde(default)]
+    pub venue_name: String,
+    #[serde(default, deserialize_with = "deserialize_zero_u32")]
+    pub qualifying_sessions: u32,
+    #[serde(default, deserialize_with = "deserialize_zero_u32")]
+    pub race_distance_laps: u32,
+    #[serde(default)]
+    pub start_grid: String,
+    #[serde(default, deserialize_with = "deserialize_zero_u32")]
+    pub opponent_count: u32,
+    #[serde(default)]
     pub reliability: f64,
     #[serde(default)]
     pub home_track_bonus: f64,

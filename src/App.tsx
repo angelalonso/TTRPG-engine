@@ -564,6 +564,10 @@ export const App: React.FC = () => {
     const config = await getAppConfig();
     const configuredPopupCategories = config.popup_categories || state.popup_categories;
     const stateWithConfig = { ...stateWithDatasetPath, popup_categories: configuredPopupCategories };
+    const colors = await getThemeColors();
+    for (const [elementId, color] of Object.entries(colors)) {
+      document.documentElement.style.setProperty(`--${elementId.replaceAll('_', '-')}`, color);
+    }
     setGameState(stateWithConfig);
     setFullscreen(config.fullscreen);
     setWindowWidth(config.window_width);
@@ -574,10 +578,6 @@ export const App: React.FC = () => {
     setIntroVisible(showIntro);
     setTutorialHint(null);
     setEncounter(stateWithConfig.active_encounter || stateWithConfig.last_encounter_result || null);
-    const colors = await getThemeColors();
-    for (const [elementId, color] of Object.entries(colors)) {
-      document.documentElement.style.setProperty(`--${elementId.replaceAll('_', '-')}`, color);
-    }
   };
 
   if (!gameState) {
@@ -636,6 +636,29 @@ export const App: React.FC = () => {
     object.id === id || object.id.startsWith(`${id}_`);
   const catalogObjectType = (object: { object_type?: string; type?: string }) =>
     (object.object_type || object.type || '').trim();
+  const ownedSatisfiesRequirementId = (requiredId: string) => {
+    const required = catalog.objects.find((object) => object.id === requiredId);
+    return player.inventory.some((owned) => {
+      if (objectMatchesId(owned, requiredId)) return true;
+      if (!required?.requirement_group) return false;
+      const ownedDefinition = catalog.objects.find(
+        (object) => object.id === (owned.definition_id || owned.id),
+      );
+      if (
+        !ownedDefinition
+        || ownedDefinition.requirement_group.trim().toLowerCase()
+          !== required.requirement_group.trim().toLowerCase()
+      ) {
+        return false;
+      }
+      const ownedType = catalogObjectType(ownedDefinition).toLowerCase();
+      const requiredType = catalogObjectType(required).toLowerCase();
+      if (ownedType === 'trailer' || requiredType === 'trailer') {
+        return ownedType === 'trailer' && ownedDefinition.price >= required.price;
+      }
+      return true;
+    });
+  };
   const prizePositions = (event: (typeof catalog.events)[number]) => {
     const configured = (event.position_rewards || '')
       .split(';')
@@ -886,23 +909,61 @@ export const App: React.FC = () => {
     const ageDays = Math.max(0, gameState.player.age_days - daysAgo);
     return Math.floor(ageDays / Math.max(1, gameState.days_per_year));
   };
+  const gtr2InstructionsHtml = (html: string, event: EventData, carName = '') => {
+    const quest = event.quest_id
+      ? catalog.quests.find((entry) => entry.id === event.quest_id)
+      : undefined;
+    const configuredNumber = (key: string, fallback: number) => {
+      const value = Number(getLabel(catalog, key, String(fallback)));
+      return Number.isFinite(value) ? value : fallback;
+    };
+    const circuit = event.venue_name?.trim() || event.name;
+    const raceClass = (event.race_class?.trim()
+      || quest?.name
+      || getLabel(catalog, 'gtr2_default_class', 'Open'))
+      .replace(/\s+Championship$/i, '');
+    const qualifyingSessions = event.qualifying_sessions && event.qualifying_sessions > 0
+      ? event.qualifying_sessions
+      : configuredNumber('gtr2_default_qualifying_sessions', 1);
+    const qualifying = qualifyingSessions <= 1
+      ? 'Choose just one qualifying session'
+      : `Choose ${qualifyingSessions} qualifying sessions`;
+    const laps = event.race_distance_laps && event.race_distance_laps > 0
+      ? event.race_distance_laps
+      : configuredNumber('gtr2_default_race_laps', 10);
+    const distance = laps > 0 ? `${laps} Laps` : 'the event distance';
+    const raceTime = event.start_time?.trim()
+      || getLabel(catalog, 'gtr2_default_race_time', '15:00');
+    const startGrid = event.start_grid?.trim()
+      || getLabel(catalog, 'gtr2_default_start_grid', 'Rolling');
+    const configuredOpponents = event.opponent_count && event.opponent_count > 0
+      ? event.opponent_count
+      : configuredNumber('gtr2_default_opponents', 19);
+    const opponents = configuredOpponents > 0
+      ? String(configuredOpponents)
+      : 'full grid';
+    const values: Record<string, string> = {
+      track: circuit,
+      class: raceClass,
+      car: carName || 'your car',
+      qualifying,
+      distance,
+      race_time: raceTime,
+      start_grid: startGrid,
+      opponents,
+    };
+    return html.replace(
+      /\{(track|class|car|qualifying|distance|race_time|start_grid|opponents)\}/g,
+      (_match, key: string) => values[key] ?? '',
+    );
+  };
   const gtr2DefaultInstructions = (event: EventData, fallbackCar = '') => {
-    const requiredCars = event.required_object_ids
-      .split(';')
-      .map((id) => id.trim())
-      .filter(Boolean)
-      .join(', ');
     const template = getLabel(
       catalog,
       'gtr2_default_instructions',
-      "Go to 'Race Weekend' and choose: Track: {track} / Car: {car} / Opponents: {opponents} / Race Time: {race_time} / Qualy session, then complete the whole race and click below on the 'Continue button'",
+      '<p>GTR2 instructions for most fidelity:</p>\n<p>Enter \'Race Weekend\'</p>\n<ul>\n  <li>Circuit: {track}</li>\n  <li>Class: {class}</li>\n  <li>Car: {car}</li>\n  <li>Qualifying: {qualifying}</li>\n  <li>Distance: {distance}</li>\n  <li>Race Start Time: {race_time}</li>\n  <li>Start Grid: {start_grid}</li>\n  <li>Opponents: {opponents}</li>\n</ul>\n<p>... and adapt the rest to your skills.</p>',
     );
-    const text = template
-      .replace('{track}', event.name)
-      .replace('{car}', requiredCars || fallbackCar || 'your car')
-      .replace('{opponents}', 'full grid')
-      .replace('{race_time}', event.start_time || 'the configured race time');
-    return `<p>${text}</p>`;
+    return gtr2InstructionsHtml(template, event, fallbackCar);
   };
   const sortHeader = (
     label: string,
@@ -1376,180 +1437,17 @@ export const App: React.FC = () => {
     );
   };
 
-  const renderInventory = () => (
-    <div style={styles.grid}>
-      <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
-        <div style={styles.subnav}>
-          {inventoryTabs.map((entry) => (
-            <button
-              key={entry.id}
-              onClick={() => setInventoryTab(entry.id)}
-              style={entry.id === activeInventoryTab.id ? styles.selectedPill : styles.pillButton}
-            >
-              {tabIcon(`inventory_${entry.id}`) ? (
-                <img src={tabIcon(`inventory_${entry.id}`)} alt="" style={styles.tabIcon} />
-              ) : entry.name}
-            </button>
-          ))}
-        </div>
-      </section>
-      {activeInventoryTab.id === 'drivers_room' && (
-        <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
-          {(() => {
-            const activeInsurance = player.inventory.find((object) => catalogObjectType(object).toLowerCase() === 'insurance');
-            const details = activeInsurance ? insurancePolicyDetails(activeInsurance.definition_id) : null;
-            return (
-              <section style={{ ...styles.card, marginBottom: '1rem' }}>
-                <h2>Insurance costs</h2>
-                {!activeInsurance || !details ? (
-                  <p style={styles.muted}>No active insurance policy.</p>
-                ) : (
-                  <div style={styles.grid}>
-                    <p>Policy: <strong>{activeInsurance.name}</strong></p>
-                    <p>Base premium: {currency}{details.base.toLocaleString()}/year</p>
-                    <p>Owned cars: {currency}{ownedCarValue.toLocaleString()} × {(details.rate * 100).toLocaleString()}% = {currency}{(ownedCarValue * details.rate).toLocaleString()}</p>
-                    <p>Annual premium: {currency}{details.annual.toLocaleString()} (cap {currency}{details.cap.toLocaleString()})</p>
-                    <p>Monthly premium: {currency}{details.monthly.toLocaleString(undefined, { maximumFractionDigits: 2 })}</p>
-                  </div>
-                )}
-              </section>
-            );
-          })()}
-          <h2>Sponsor agreements</h2>
-          {(gameState.sponsor_contracts || []).length === 0 ? (
-            <p style={styles.muted}>No active sponsor agreements.</p>
-          ) : (
-            <div style={styles.grid}>
-              {(gameState.sponsor_contracts || []).map((contract) => (
-                <div key={contract.id} style={styles.card}>
-                  <h3>{contract.sponsor_name}</h3>
-                  <p style={styles.muted}>
-                    {contract.sponsor_tier} · {contract.scope}
-                    {contract.target_name ? ` · ${contract.target_name}` : ''}
-                  </p>
-                  <p>
-                    Active through {formatHeaderDay(contract.expires_day)}
-                  </p>
-                  <p>
-                    Initial: {currency}{contract.initial_money.toLocaleString()} ·
-                    Monthly: {currency}{contract.monthly_payment.toLocaleString()}
-                  </p>
-                  <p>
-                    {contract.entry_fees ? 'Entry fees covered' : 'Entry fees not covered'} ·
-                    {' '}{contract.maintenance
-                      ? `Repairs covered up to ${currency}${contract.repair_coverage.toLocaleString()}`
-                      : 'Repairs not covered'}
-                  </p>
-                  <p>
-                    {contract.car ? 'Car included' : 'No car'} ·
-                    {' '}{contract.gear ? 'Gear included' : 'No gear'} ·
-                    {' '}Bonus: {currency}{contract.result_bonus.toLocaleString()} ·
-                    {' '}DNF penalty: {currency}{contract.dnf_penalty.toLocaleString()}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-      {activeInventoryTab.types.some((type) => type.toLowerCase() === 'achievements') && (() => {
-        const levels = new Set<number>([0]);
-        player.inventory
-          .filter((object) => catalogObjectType(object).toLowerCase() === 'achievements')
-          .forEach((object) => levels.add(object.trophy_level || 0));
-        const stats = new Map<number, { races: number; wins: number; podiums: number; poles: number }>();
-        gameState.event_history.forEach((history) => {
-          const event = catalog.events.find((entry) => entry.id === history.event_id);
-          if (!event || !event.tags.split(';').some((tag) => ['race', 'track_day', 'trackday'].includes(tag.trim().toLowerCase()))) return;
-          const level = event.quest_id
-            ? catalog.quests.find((quest) => quest.id === event.quest_id)?.level || 0
-            : 0;
-          levels.add(level);
-          const current = stats.get(level) || { races: 0, wins: 0, podiums: 0, poles: 0 };
-          current.races += 1;
-          const position = history.player_position || 0;
-          const successful = history.outcome.toLowerCase() === 'success'
-            || history.outcome.toLowerCase() === 'successful';
-          if (position === 1 || (position === 0 && successful)) current.wins += 1;
-          if ((position >= 1 && position <= 3) || (position === 0 && successful)) current.podiums += 1;
-          if (history.pole_position) current.poles += 1;
-          stats.set(level, current);
-        });
-        return (
-          <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
-            <h2>Trophy results by level</h2>
-            <table style={styles.dataTable}>
-              <thead>
-                <tr>
-                  <th style={styles.dataTableHeader}>Level</th>
-                  <th style={{ ...styles.dataTableHeader, ...styles.numericHeader }}>Races</th>
-                  <th style={{ ...styles.dataTableHeader, ...styles.numericHeader }}>Wins</th>
-                  <th style={{ ...styles.dataTableHeader, ...styles.numericHeader }}>Podiums</th>
-                  <th style={{ ...styles.dataTableHeader, ...styles.numericHeader }}>Poles</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Array.from(levels).sort((left, right) => left - right).map((level) => {
-                  const row = stats.get(level) || { races: 0, wins: 0, podiums: 0, poles: 0 };
-                  return (
-                    <tr key={level}>
-                      <td style={styles.dataTableCell}>{level === 0 ? '0 (track days)' : level}</td>
-                      <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{row.races}</td>
-                      <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{row.wins}</td>
-                      <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{row.podiums}</td>
-                      <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{row.poles}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {(gameState.achievement_history || []).length > 0 && (
-              <>
-                <h2>Championship achievements</h2>
-                <table style={styles.dataTable}>
-                  <thead>
-                    <tr>
-                      <th style={styles.dataTableHeader}>Championship</th>
-                      <th style={styles.dataTableHeader}>Level</th>
-                      <th style={styles.dataTableHeader}>Position</th>
-                      <th style={styles.dataTableHeader}>Achieved at age</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...(gameState.achievement_history || [])]
-                      .sort((left, right) => right.achieved_day - left.achieved_day)
-                      .map((record) => (
-                        <tr key={record.id}>
-                          <td style={styles.dataTableCell}>{record.championship_name}</td>
-                          <td style={styles.dataTableCell}>{record.level}</td>
-                          <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>
-                            {record.position === 1 ? 'Champion' : `${record.position} place`}
-                          </td>
-                          <td style={styles.dataTableCell}>
-                            {playerAgeAt(record.achieved_day)} {playerAgeAt(record.achieved_day) === 1 ? 'year' : 'years'} old
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </>
-            )}
-          </section>
-        );
-      })()}
-      {inventoryObjects.length === 0
-        && activeInventoryTab.id !== 'drivers_room'
-        && !activeInventoryTab.types.some((type) => type.toLowerCase() === 'achievements') && (
-        <p>{getLabel(catalog, 'empty_inventory_message', `No ${objectsLabel.toLowerCase()} in ${activeInventoryTab.name.toLowerCase()}.`)}</p>
-      )}
-      {inventoryObjects.map((object) => (
-        <section
-          key={object.id}
-          style={{
-            ...styles.card,
-            opacity: object.unavailable_until_day > gameState.current_day ? 0.6 : 1,
-          }}
-        >
+  const renderInventoryObjectCard = (
+    object: (typeof player.inventory)[number],
+    compactTitle = false,
+  ) => (
+    <section
+      key={object.id}
+      style={{
+        ...styles.card,
+        opacity: object.unavailable_until_day > gameState.current_day ? 0.6 : 1,
+      }}
+    >
           {(() => {
             const transaction = objectEligibility[object.definition_id || object.id];
             const isChampionshipTrophy = Boolean(object.trophy_championship);
@@ -1585,7 +1483,7 @@ export const App: React.FC = () => {
               />
             </button>
           ) : isChampionshipTrophy ? (
-            <span style={styles.inventoryTitle}>{object.name}</span>
+            <span style={compactTitle ? styles.inventoryTitleCompact : styles.inventoryTitle}>{object.name}</span>
           ) : (
             <button
               style={styles.linkButton}
@@ -1596,7 +1494,7 @@ export const App: React.FC = () => {
                 footer: null,
               })}
             >
-              <span style={styles.inventoryTitle}>{object.name}</span>
+              <span style={compactTitle ? styles.inventoryTitleCompact : styles.inventoryTitle}>{object.name}</span>
             </button>
           )}
           {object.unavailable_until_day > gameState.current_day && (
@@ -1695,8 +1593,248 @@ export const App: React.FC = () => {
               </>
             );
           })()}
-        </section>
-      ))}
+    </section>
+  );
+
+  const renderInventory = () => (
+    <div style={styles.grid}>
+      <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
+        <div style={styles.subnav}>
+          {inventoryTabs.map((entry) => (
+            <button
+              key={entry.id}
+              onClick={() => setInventoryTab(entry.id)}
+              style={entry.id === activeInventoryTab.id ? styles.selectedPill : styles.pillButton}
+            >
+              {tabIcon(`inventory_${entry.id}`) ? (
+                <img src={tabIcon(`inventory_${entry.id}`)} alt="" style={styles.tabIcon} />
+              ) : entry.name}
+            </button>
+          ))}
+        </div>
+      </section>
+      {activeInventoryTab.id === 'drivers_room' && (() => {
+        const activeInsurance = player.inventory.find((object) => catalogObjectType(object).toLowerCase() === 'insurance');
+        const details = activeInsurance ? insurancePolicyDetails(activeInsurance.definition_id) : null;
+        const licences = player.inventory.filter((object) => catalogObjectType(object).toLowerCase() === 'license');
+        const trailers = player.inventory.filter((object) => catalogObjectType(object).toLowerCase() === 'trailer');
+        const equipmentGroups = [
+          { id: 'helmet', labelKey: 'driver_room_helmets_name', fallback: 'Helmets' },
+          { id: 'gloves', labelKey: 'driver_room_gloves_name', fallback: 'Gloves' },
+          { id: 'tracksuit', labelKey: 'driver_room_suits_name', fallback: 'Suits' },
+          { id: 'race_boots', labelKey: 'driver_room_boots_name', fallback: 'Boots' },
+        ];
+        const equipmentFor = (group: string) => player.inventory.filter((object) => {
+          if (catalogObjectType(object).toLowerCase() !== 'equipment') return false;
+          const definition = catalog.objects.find(
+            (candidate) => candidate.id === (object.definition_id || object.id),
+          );
+          return (definition?.requirement_group || '').trim().toLowerCase() === group;
+        });
+        return (
+          <>
+            <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
+              <h2>{getLabel(catalog, 'driver_room_sponsors_name', 'Sponsors')}</h2>
+              {(gameState.sponsor_contracts || []).length === 0 ? (
+                <p style={styles.muted}>No active sponsor agreements.</p>
+              ) : (
+                <div style={styles.grid}>
+                  {(gameState.sponsor_contracts || []).map((contract) => (
+                    <div key={contract.id} style={styles.card}>
+                      <h3>{contract.sponsor_name}</h3>
+                      <p style={styles.muted}>
+                        {contract.sponsor_tier} · {contract.scope}
+                        {contract.target_name ? ` · ${contract.target_name}` : ''}
+                      </p>
+                      <p>
+                        Active through {formatHeaderDay(contract.expires_day)}
+                      </p>
+                      <p>
+                        Initial: {currency}{contract.initial_money.toLocaleString()} ·
+                        Monthly: {currency}{contract.monthly_payment.toLocaleString()}
+                      </p>
+                      <p>
+                        {contract.entry_fees ? 'Entry fees covered' : 'Entry fees not covered'} ·
+                        {' '}{contract.maintenance
+                          ? `Repairs covered up to ${currency}${contract.repair_coverage.toLocaleString()}`
+                          : 'Repairs not covered'}
+                      </p>
+                      <p>
+                        {contract.car ? 'Car included' : 'No car'} ·
+                        {' '}{contract.gear ? 'Gear included' : 'No gear'} ·
+                        {' '}Bonus: {currency}{contract.result_bonus.toLocaleString()} ·
+                        {' '}DNF penalty: {currency}{contract.dnf_penalty.toLocaleString()}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+            <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
+              <h2>{getLabel(catalog, 'driver_room_insurance_name', 'Insurance')}</h2>
+              {!activeInsurance || !details ? (
+                <p style={styles.muted}>No active insurance policy.</p>
+              ) : (
+                <div style={styles.card}>
+                  <DatasetImage
+                    path={datasetThumbnailPath(inventoryImagePath(activeInsurance))}
+                    style={styles.inventoryObjectImage}
+                  />
+                  <button
+                    style={styles.linkButton}
+                    onClick={() => setSelectedDetail({
+                      title: activeInsurance.name,
+                      descriptionPath: activeInsurance.description_html,
+                      imagePath: inventoryImagePath(activeInsurance),
+                      footer: null,
+                    })}
+                  >
+                    <span style={styles.inventoryTitle}>{activeInsurance.name}</span>
+                  </button>
+                  <div style={styles.grid}>
+                    <p>Base premium: {currency}{details.base.toLocaleString()}/year</p>
+                    <p>Owned cars: {currency}{ownedCarValue.toLocaleString()} × {(details.rate * 100).toLocaleString()}% = {currency}{(ownedCarValue * details.rate).toLocaleString()}</p>
+                    <p>Annual premium: {currency}{details.annual.toLocaleString()} (cap {currency}{details.cap.toLocaleString()})</p>
+                    <p>Monthly premium: {currency}{details.monthly.toLocaleString(undefined, { maximumFractionDigits: 2 })}</p>
+                  </div>
+                  <button
+                    onClick={() => setConfirmation({
+                      title: 'Terminate insurance policy?',
+                      message: `Terminate ${activeInsurance.name}? You will no longer have this insurance coverage.`,
+                      confirmLabel: 'Terminate',
+                      onConfirm: () => {
+                        setConfirmation(null);
+                        void run(() => terminateInsurance(activeInsurance.id), 'Insurance policy terminated.');
+                      },
+                    })}
+                  >
+                    Terminate policy
+                  </button>
+                </div>
+              )}
+            </section>
+            {licences.length > 0 && (
+              <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
+                <h2>{getLabel(catalog, 'driver_room_licences_name', 'Licences')}</h2>
+                <div style={styles.grid}>
+                  {licences.map((object) => renderInventoryObjectCard(object, true))}
+                </div>
+              </section>
+            )}
+            {trailers.length > 0 && (
+              <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
+                <h2>{getLabel(catalog, 'driver_room_trailers_name', 'Trailers')}</h2>
+                <div style={styles.grid}>
+                  {trailers.map((object) => renderInventoryObjectCard(object, true))}
+                </div>
+              </section>
+            )}
+            {equipmentGroups.map((group) => {
+              const objects = equipmentFor(group.id);
+              if (objects.length === 0) return null;
+              return (
+                <section key={group.id} style={{ ...styles.card, gridColumn: '1 / -1' }}>
+                  <h2>{getLabel(catalog, group.labelKey, group.fallback)}</h2>
+                  <div style={styles.grid}>
+                    {objects.map((object) => renderInventoryObjectCard(object, true))}
+                  </div>
+                </section>
+              );
+            })}
+          </>
+        );
+      })()}
+      {activeInventoryTab.types.some((type) => type.toLowerCase() === 'achievements') && (() => {
+        const levels = new Set<number>([0]);
+        player.inventory
+          .filter((object) => catalogObjectType(object).toLowerCase() === 'achievements')
+          .forEach((object) => levels.add(object.trophy_level || 0));
+        const stats = new Map<number, { races: number; wins: number; podiums: number; poles: number }>();
+        gameState.event_history.forEach((history) => {
+          const event = catalog.events.find((entry) => entry.id === history.event_id);
+          if (!event || !event.tags.split(';').some((tag) => ['race', 'track_day', 'trackday'].includes(tag.trim().toLowerCase()))) return;
+          const level = event.quest_id
+            ? catalog.quests.find((quest) => quest.id === event.quest_id)?.level || 0
+            : 0;
+          levels.add(level);
+          const current = stats.get(level) || { races: 0, wins: 0, podiums: 0, poles: 0 };
+          current.races += 1;
+          const position = history.player_position || 0;
+          const successful = history.outcome.toLowerCase() === 'success'
+            || history.outcome.toLowerCase() === 'successful';
+          if (position === 1 || (position === 0 && successful)) current.wins += 1;
+          if ((position >= 1 && position <= 3) || (position === 0 && successful)) current.podiums += 1;
+          if (history.pole_position) current.poles += 1;
+          stats.set(level, current);
+        });
+        return (
+          <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
+            <h2>Trophy results by level</h2>
+            <table style={styles.dataTable}>
+              <thead>
+                <tr>
+                  <th style={styles.dataTableHeader}>Level</th>
+                  <th style={{ ...styles.dataTableHeader, ...styles.numericHeader }}>Races</th>
+                  <th style={{ ...styles.dataTableHeader, ...styles.numericHeader }}>Wins</th>
+                  <th style={{ ...styles.dataTableHeader, ...styles.numericHeader }}>Podiums</th>
+                  <th style={{ ...styles.dataTableHeader, ...styles.numericHeader }}>Poles</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from(levels).sort((left, right) => left - right).map((level) => {
+                  const row = stats.get(level) || { races: 0, wins: 0, podiums: 0, poles: 0 };
+                  return (
+                    <tr key={level}>
+                      <td style={styles.dataTableCell}>{level === 0 ? '0 (track days)' : level}</td>
+                      <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{row.races}</td>
+                      <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{row.wins}</td>
+                      <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{row.podiums}</td>
+                      <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{row.poles}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {(gameState.achievement_history || []).length > 0 && (
+              <>
+                <h2>Championship achievements</h2>
+                <table style={styles.dataTable}>
+                  <thead>
+                    <tr>
+                      <th style={styles.dataTableHeader}>Championship</th>
+                      <th style={styles.dataTableHeader}>Level</th>
+                      <th style={styles.dataTableHeader}>Position</th>
+                      <th style={styles.dataTableHeader}>Achieved at age</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...(gameState.achievement_history || [])]
+                      .sort((left, right) => right.achieved_day - left.achieved_day)
+                      .map((record) => (
+                        <tr key={record.id}>
+                          <td style={styles.dataTableCell}>{record.championship_name}</td>
+                          <td style={styles.dataTableCell}>{record.level}</td>
+                          <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>
+                            {record.position === 1 ? 'Champion' : `${record.position} place`}
+                          </td>
+                          <td style={styles.dataTableCell}>
+                            {playerAgeAt(record.achieved_day)} {playerAgeAt(record.achieved_day) === 1 ? 'year' : 'years'} old
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </section>
+        );
+      })()}
+      {inventoryObjects.length === 0
+        && activeInventoryTab.id !== 'drivers_room'
+        && !activeInventoryTab.types.some((type) => type.toLowerCase() === 'achievements') && (
+        <p>{getLabel(catalog, 'empty_inventory_message', `No ${objectsLabel.toLowerCase()} in ${activeInventoryTab.name.toLowerCase()}.`)}</p>
+      )}
+      {activeInventoryTab.id !== 'drivers_room' && inventoryObjects.map((object) => renderInventoryObjectCard(object))}
     </div>
   );
 
@@ -1777,7 +1915,7 @@ export const App: React.FC = () => {
         </div>
       </div>
       {marketError && <div style={styles.errorBanner}>{marketError}</div>}
-      <table style={{ ...styles.dataTable, gridColumn: '1 / -1' }}>
+      <table className="market-table" style={{ ...styles.dataTable, gridColumn: '1 / -1' }}>
         <thead>
           <tr>
             <th style={styles.dataTableHeader}>{sortHeader('Item', 'name', marketSort, marketSortDirection, (column) => {
@@ -1813,13 +1951,22 @@ export const App: React.FC = () => {
               const missing = [
                 object.license_previous_id && !player.inventory.some((owned) => objectMatchesId(owned, object.license_previous_id))
                   ? object.license_previous_id : '',
-                ...object.requires_object_ids.split(';').filter((id) => id && !player.inventory.some((owned) => objectMatchesId(owned, id))),
+                ...object.requires_object_ids
+                  .split(';')
+                  .filter((id) => id && !ownedSatisfiesRequirementId(id)),
               ].filter(Boolean);
               const unavailable = backendEligibility
                 ? !backendEligibility.can_acquire
                 : missing.length > 0 || budget < price || (object.lifetime_days === 0 && player.inventory.some((owned) => objectMatchesId(owned, object.id)));
-              const availabilityReason = formatCarAcquisitionMessage(backendEligibility?.acquire_reason
-                || (missing.length > 0 ? `Requires: ${missing.join(', ')}` : budget < price ? 'Insufficient funds' : 'Available'));
+              const availabilityReason = backendEligibility
+                ? (backendEligibility.can_acquire
+                  ? 'Available'
+                  : formatCarAcquisitionMessage(backendEligibility.acquire_reason || 'Unavailable'))
+                : formatCarAcquisitionMessage(
+                  missing.length > 0
+                    ? `Requires: ${missing.join(', ')}`
+                    : budget < price ? 'Insufficient funds' : 'Available',
+                );
               const isInsurance = catalogObjectType(object).toLowerCase() === 'insurance';
               const activeInsurance = player.inventory.find((owned) => catalogObjectType(owned).toLowerCase() === 'insurance');
               const activeInsuranceDefinition = activeInsurance
@@ -1885,7 +2032,7 @@ export const App: React.FC = () => {
                         path={datasetThumbnailPath(datasetImagePath(object.id, object.image_path))}
                         style={styles.marketThumbnail}
                       />
-                      <span style={unavailable ? styles.marketUnavailableName : styles.linkButton}>{object.name}</span>
+                      <span className={unavailable ? 'market-item-name market-unavailable-name' : 'market-item-name'} style={unavailable ? styles.marketUnavailableName : styles.linkButton}>{object.name}</span>
                     </button>
                   </ClickableTableCell>
                   <td style={{ ...styles.dataTableCell, ...styles.numericCell, ...(unavailable && budget < price ? styles.marketUnavailablePrice : {}) }}>
@@ -2048,6 +2195,13 @@ export const App: React.FC = () => {
           .filter((option) => !option.selection_id)
           .map((option) => option.reason),
       );
+      const cleanReason = (reason: string) => reason
+        .replace(/^Cannot enter '[^']*':\s*/, '')
+        .replace(/^Event:\s*/, '')
+        .trim();
+      const vehicleRequirement = (reason: string) =>
+        /an eligible (?:object|vehicle|car) is required/i.test(reason)
+        || /a (?:vehicle|car) owned by the player is required/i.test(reason);
       const messages = options
         .filter((option) => !option.available && option.reason && !option.rented)
         .map((option) => {
@@ -2055,41 +2209,29 @@ export const App: React.FC = () => {
           if (
             !option.selection_id
             && hasAvailableEntry
-            && (
-              option.reason.includes('an eligible object is required')
-              || option.reason.includes('an eligible vehicle is required')
-              || option.reason.includes('a vehicle owned by the player is required')
-            )
+            && vehicleRequirement(option.reason)
           ) return '';
           if (
             !option.selection_id
             && hasRentalOption
-            && option.reason.includes('a vehicle owned by the player is required')
+            && /a (?:vehicle|car) owned by the player is required/i.test(option.reason)
           ) return '';
           if (option.selection_id && eventWideReasons.has(option.reason)) return '';
           const selected = option.selection_id
             ? player.inventory.find((object) => object.id === option.selection_id)
               || catalog.objects.find((object) => object.id === option.definition_id)
             : undefined;
-          const vehicleRequired = option.reason.includes('a vehicle owned by the player is required')
-            || option.reason.includes('an eligible object is required');
-          if (vehicleRequired && selected && selected.object_type.toLowerCase() !== 'vehicle') return '';
-          return `${selected?.name || 'Event'}: ${option.reason}`;
+          if (vehicleRequirement(option.reason)) {
+            if (selected && selected.object_type.toLowerCase() !== 'vehicle') return '';
+            return cleanReason(option.reason);
+          }
+          return `${selected?.name || 'Event'}: ${cleanReason(option.reason)}`;
         });
       options
         .filter((option) => option.rented && !option.available
           && option.reason.includes('Insufficient funds for event entry and car rental'))
         .filter(() => !hasAvailableRental)
-        .forEach((option) => messages.push(`Event: ${option.reason}`));
-      if (event.quest_id && !hasAvailableEntry && !hasRentalOption) {
-        const allowedVehicles = event.required_object_ids.split(';')
-          .map((id) => id.trim())
-          .filter(Boolean)
-          .map((id) => catalog.objects.find((object) => object.id === id)?.name || id);
-        if (allowedVehicles.length > 0) {
-          messages.push(`An eligible owned vehicle is required for this championship race (allowed: ${allowedVehicles.join(', ')}). Car rental is not available for championship races.`);
-        }
-      }
+        .forEach((option) => messages.push(cleanReason(option.reason)));
       return Array.from(new Set(messages.filter(Boolean)));
     };
     const previousChampionshipCompetitors = (questId: string) => {
@@ -2187,7 +2329,11 @@ export const App: React.FC = () => {
                     if (isRace) {
                       try {
                         const html = await loadDatasetText(`html/${event.id}_gtr2.html`);
-                        setGtr2Instructions({ event, objectId: object.id, html });
+                        setGtr2Instructions({
+                          event,
+                          objectId: object.id,
+                          html: gtr2InstructionsHtml(html, event, object.name),
+                        });
                         return;
                       } catch {
                         setGtr2Instructions({
@@ -3230,6 +3376,12 @@ export const App: React.FC = () => {
         .data-table-row:hover > td {
           background: color-mix(in srgb, var(--surface-background) 88%, white) !important;
         }
+        .market-table .data-table-row button:hover .market-item-name {
+          color: #A85A00 !important;
+        }
+        .market-table .data-table-row button:hover .market-unavailable-name {
+          color: #A00018 !important;
+        }
       `}</style>
       <header style={styles.header}>
         <div style={styles.headerMain}>
@@ -3582,11 +3734,16 @@ export const App: React.FC = () => {
             onClose={() => setRentalEventId(null)}
             onRent={async (objectId) => {
               if (event.tags.split(';').some((tag) => tag.trim().toLowerCase() === 'race')) {
+                const carName = catalog.objects.find((entry) => entry.id === objectId)?.name || objectId;
                 let html = '';
                 try {
-                  html = await loadDatasetText(`html/${event.id}_gtr2.html`);
+                  html = gtr2InstructionsHtml(
+                    await loadDatasetText(`html/${event.id}_gtr2.html`),
+                    event,
+                    carName,
+                  );
                 } catch {
-                  html = gtr2DefaultInstructions(event, objectId);
+                  html = gtr2DefaultInstructions(event, carName);
                 }
                 setRentalEventId(null);
                 setGtr2Instructions({ event, objectId, html, rented: true });
@@ -4049,6 +4206,7 @@ const styles: Record<string, React.CSSProperties> = {
   statBar: { display: 'inline-block', verticalAlign: 'middle', width: 120, height: 8, marginLeft: 8, background: 'var(--progress-background)', borderRadius: 999, overflow: 'hidden' },
   statBarFill: { display: 'block', height: '100%', borderRadius: 999 },
   inventoryTitle: { fontSize: '1.5rem', fontWeight: 700 },
+  inventoryTitleCompact: { fontSize: '1rem', fontWeight: 700 },
   inventoryObjectImage: { display: 'block', width: 180, height: 120, objectFit: 'contain', borderRadius: 8, background: 'var(--app-background)', marginBottom: '0.75rem' },
   serviceBayImageButton: { display: 'block', width: '100%', maxWidth: 320, padding: 0, border: 0, borderRadius: 8, background: 'none', cursor: 'pointer', textAlign: 'left' },
   serviceBayImage: { display: 'block', width: '100%', height: 180, objectFit: 'contain', borderRadius: 8, background: 'var(--app-background)' },

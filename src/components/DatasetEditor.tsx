@@ -10,6 +10,10 @@ import {
   saveDatasetJob,
   saveDatasetVenture,
   saveDatasetRace,
+  listDatasetAddons,
+  importDatasetAddon,
+  selectDatasetAddonArchive,
+  type DatasetAddonInfo,
   type DatasetCarRequest,
   type DatasetChampionshipRequest,
   type DatasetEditorCar,
@@ -42,6 +46,12 @@ type RaceForm = {
   quest_id: string;
   position_rewards: RewardRow[];
   description: string;
+  venue_name: string;
+  race_class: string;
+  qualifying_sessions: string;
+  race_distance_laps: string;
+  start_grid: string;
+  opponent_count: string;
 };
 type ChampionshipForm = {
   name: string;
@@ -97,6 +107,8 @@ const emptyForm: FormState = {
 const emptyRaceForm: RaceForm = {
   event_type: 'race', name: '', day_of_year: '', entry_fee: '', reward_pool: '', tags: 'race',
   required_license_id: '', required_object_ids: '', quest_id: '', position_rewards: [], description: '',
+  venue_name: '', race_class: '', qualifying_sessions: '1', race_distance_laps: '10',
+  start_grid: 'Rolling', opponent_count: '19',
 };
 const emptyChampionshipForm: ChampionshipForm = {
   name: '', join_fee: '', required_license_id: '', championship_rewards: [],
@@ -218,6 +230,7 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
     cars: [], trailers: [], requirement_options: [], event_options: [], races: [], championships: [], jobs: [], ventures: [],
   });
   const [selectedId, setSelectedId] = useState('');
+  const [addons, setAddons] = useState<DatasetAddonInfo[]>([]);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [imageFile, setImageFile] = useState<File>();
   const [imagePreview, setImagePreview] = useState('');
@@ -316,6 +329,7 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
     try {
       const nextCatalog = await getDatasetEditorCatalog(datasetPath);
       setCatalog(nextCatalog);
+      setAddons(await listDatasetAddons(datasetPath));
       setError('');
       return nextCatalog;
     } catch (reason) {
@@ -484,6 +498,12 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
       quest_id: race.quest_id,
       position_rewards: parseRewards(race.position_rewards),
       description: race.description_html,
+      venue_name: race.venue_name,
+      race_class: race.race_class,
+      qualifying_sessions: String(race.qualifying_sessions || 1),
+      race_distance_laps: String(race.race_distance_laps || 10),
+      start_grid: race.start_grid || 'Rolling',
+      opponent_count: String(race.opponent_count || 19),
     });
     setRacingImageFile(undefined);
     setOrganizerImageFile(undefined);
@@ -598,11 +618,20 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
           organizer_image_base64: organizerImage,
           description: raceForm.description, image_base64: image,
           event_type: raceForm.event_type,
+          venue_name: raceForm.venue_name,
+          race_class: raceForm.race_class,
+          qualifying_sessions: Number(raceForm.qualifying_sessions),
+          race_distance_laps: Number(raceForm.race_distance_laps),
+          start_grid: raceForm.start_grid,
+          opponent_count: Number(raceForm.opponent_count),
         };
         if (!request.name.trim() || !Number.isInteger(request.day_of_year) || request.day_of_year < 0 ||
             !Number.isInteger(request.entry_fee) || request.entry_fee < 0 ||
-            !Number.isInteger(request.reward_pool) || request.reward_pool < 0) {
-          setError('Enter a race name, non-negative day, entry fee, and reward pool.');
+            !Number.isInteger(request.reward_pool) || request.reward_pool < 0 ||
+            !Number.isInteger(request.qualifying_sessions) || (request.qualifying_sessions ?? 0) < 1 ||
+            !Number.isInteger(request.race_distance_laps) || (request.race_distance_laps ?? 0) < 1 ||
+            !Number.isInteger(request.opponent_count) || (request.opponent_count ?? 0) < 1) {
+          setError('Enter a race name, non-negative day, entry fee, reward pool, and positive qualifying/lap/opponent values.');
           return;
         }
         await saveDatasetRace(request);
@@ -802,6 +831,22 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
     }
   };
 
+  const importAddon = async () => {
+    const archive = await selectDatasetAddonArchive();
+    if (!archive) return;
+    setSaving(true);
+    try {
+      const installed = await importDatasetAddon(datasetPath, archive);
+      await refresh();
+      setError('');
+      window.alert(`Add-on installed: ${installed.name}${installed.version ? ` (${installed.version})` : ''}`);
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveChanges = async () => {
     if (dialogOpen) {
       await save();
@@ -911,6 +956,29 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
             <button type="button" onClick={openEditVenture} disabled={!selectedVenture}>Edit venture</button>
             <button className="dataset-editor-delete-button" type="button" onClick={() => void deleteEntry('venture', selectedVentureId, selectedVenture?.name || 'venture')} disabled={!selectedVenture || saving}>Delete venture</button>
           </div>
+        </section>
+        <section className="dataset-editor-section dataset-editor-addons-section">
+          <h2>Add-on packs</h2>
+          <p>
+            Add-ons add new cars, races, championships, events, images, and HTML on top of this
+            dataset. Packs must be additive and cannot replace existing stable IDs or assets.
+          </p>
+          <div className="dataset-editor-section-actions">
+            <button type="button" onClick={() => void importAddon()} disabled={saving}>Import add-on (.zip)</button>
+          </div>
+          {addons.length > 0 ? (
+            <ul>
+              {addons.map((addon) => (
+                <li key={addon.id}>
+                  <strong>{addon.name}</strong>
+                  {addon.version ? ` (${addon.version})` : ''}
+                  {addon.description ? ` — ${addon.description}` : ''}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>No add-on packs are installed.</p>
+          )}
         </section>
       </div>
       {dialogOpen && (
@@ -1037,6 +1105,12 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
               <>
                 <label>Event type<input value={raceForm.event_type} onChange={(event) => setRaceForm({ ...raceForm, event_type: event.target.value })} /></label>
                 <label>Name<input value={raceForm.name} onChange={(event) => setRaceForm({ ...raceForm, name: event.target.value })} /></label>
+                <label>Circuit / venue<input value={raceForm.venue_name} onChange={(event) => setRaceForm({ ...raceForm, venue_name: event.target.value })} placeholder="Derived from the event name when empty" /></label>
+                <label>Class<input value={raceForm.race_class} onChange={(event) => setRaceForm({ ...raceForm, race_class: event.target.value })} placeholder="Derived from the championship when empty" /></label>
+                <label>Qualifying sessions<input type="number" min="1" step="1" value={raceForm.qualifying_sessions} onChange={(event) => setRaceForm({ ...raceForm, qualifying_sessions: event.target.value })} /></label>
+                <label>Distance (laps)<input type="number" min="1" step="1" value={raceForm.race_distance_laps} onChange={(event) => setRaceForm({ ...raceForm, race_distance_laps: event.target.value })} /></label>
+                <label>Start grid<input value={raceForm.start_grid} onChange={(event) => setRaceForm({ ...raceForm, start_grid: event.target.value })} /></label>
+                <label>Opponents<input type="number" min="1" step="1" value={raceForm.opponent_count} onChange={(event) => setRaceForm({ ...raceForm, opponent_count: event.target.value })} /></label>
                 <label>Day of year<input type="number" min="0" step="1" value={raceForm.day_of_year} onChange={(event) => setRaceForm({ ...raceForm, day_of_year: event.target.value })} /></label>
                 <label>Entry fee<input type="number" min="0" step="1" value={raceForm.entry_fee} onChange={(event) => setRaceForm({ ...raceForm, entry_fee: event.target.value })} /></label>
                 <label>Reward pool<input type="number" min="0" step="1" value={raceForm.reward_pool} onChange={(event) => setRaceForm({ ...raceForm, reward_pool: event.target.value })} /></label>

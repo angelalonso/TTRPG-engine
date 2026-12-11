@@ -22,15 +22,21 @@ The startup screen provides four choices:
    - Clicking a slot only selects it. A dedicated **Load** button sits to the
      left of the Export/Import controls, is greyed out while no slot is
      selected, and becomes the primary red action once a slot is selected.
-   - Validates the save's dataset identity before loading. Compatible older
-     revisions of the same dataset family are migrated one revision at a time
-     and load without an “own risk” prompt; the Migrate action remains
-     available from the save-slot chooser for an explicit migration.
+   - Validates the save's dataset identity before loading. The current
+     `gtr2career` dataset revision is **1**, the public baseline. Legacy saves
+     without a revision number are adopted by that baseline. Pre-baseline saves
+     must be converted once with
+     `tools/convert_save_to_dataset_baseline.py`; the tool preserves the
+     original database as a `.pre-baseline-reset.bak` file.
+   - Validates the save's required add-on set. A save whose required add-on
+     packs are not installed is rejected with the missing pack IDs listed
+     explicitly. Newly installed additive packs are allowed and become part of
+     the campaign's add-on set when it is saved again.
    - Preserves the save's owned-object and active-content snapshots while using
      the selected dataset for new purchases and newly joined content.
    - Does not require the save to retain the source machine's dataset path;
      the selected dataset folder supplies the runtime path while dataset
-     identity and revision validation remain enforced.
+     identity, add-on set, and revision validation remain enforced.
    - Rejects a different dataset family and newer unsupported save/schema
      versions without modifying the original save.
 2. **New Game**
@@ -121,7 +127,10 @@ The selected dataset supplies the GUI theme tokens. For the active
 icon buttons: graphite/grey surfaces and borders, cream/tan highlights, and
 muted red primary and danger actions. Red remains visually distinct for
 primary actions, errors, and danger states rather than being replaced by
-neutral grey.
+neutral grey. In the Market table, item names use the cream-yellow link color
+at rest. When the item button receives its cream reveal-on-hover background,
+available names switch to a darker orange and unavailable names switch to red
+so the text remains legible.
 
 Intro story GIFs are displayed at their source brightness. The generic intro
 container must not apply a full-screen darkening overlay to the story images;
@@ -303,9 +312,17 @@ The program supplies the rendering and action flow. Object names, object
 types, service slots, descriptions, images, costs, and dataset-specific
 inventory tabs are supplied by the dataset.
 
-The Driver's room shows the active insurance calculation when available:
-policy base premium, owned-vehicle contribution, annual premium, annual cap,
-and monthly charge.
+The Driver's room is grouped in this order: **Sponsors**, **Insurance**,
+**Licences**, **Trailers**, **Helmets**, **Gloves**, **Suits**, and **Boots**.
+
+Insurance is presented as a single item containing the active policy name,
+policy image, base premium, owned-vehicle contribution, annual premium, annual
+cap, monthly charge, and the terminate action. Owned trailers and each
+equipment group are shown as their own sections; equipment objects are grouped
+by their `requirement_group` (helmet, gloves, tracksuit, race boots). Empty
+groups are omitted. Licence, trailer, and equipment card titles use the
+compact 1rem title size so each group consumes less vertical space while
+keeping the same font family and title weight.
 
 ## 7. Market
 
@@ -399,6 +416,21 @@ The UI reports unmet requirements such as:
 - budget;
 - stamina/recovery;
 - other dataset-defined conditions.
+
+Requirement messages are concise and do not repeat the event title or the
+selected object name. Vehicle eligibility is shown once, using the dataset's
+configured object label and display names rather than stable IDs, for example:
+
+```text
+Requirements not met
+an eligible car is required (Alfa Romeo Giulietta, Fiat Punto Evo, Ford Focus Evo, Mazda 3 Mazdaspeed, Renault Megane RS or VW Golf GTI)
+```
+
+Equipment requirements that are already satisfied are omitted from the vehicle
+line. Unmet equipment remains a separate visible blocker. The underlying
+eligible set is still exactly the configured `required_object_ids`; the
+simplification only removes duplication and satisfied non-vehicle entries from
+the presentation.
 
 Events may support:
 
@@ -571,15 +603,19 @@ cancels the confirmation. While an editor form dialog is open, Escape does not
 open the exit confirmation.
 
 The **Races** section provides native Add/Edit actions for core race fields:
-name, day, entry fee, reward pool, tags, licence/equipment requirements, and
-championship linkage. The **Championships** section provides native Add/Edit
+name, day, entry fee, reward pool, tags, licence/equipment requirements,
+championship linkage, and optional race-guidance metadata (circuit/venue,
+class, qualifying sessions, distance in laps, start grid, and opponent count).
+The **Championships** section provides native Add/Edit
 actions for name, join fee, licence requirement, level, reward expression, and
 description. Both sections update stable references, generated HTML, optional
-images, and dataset revision data while preserving existing championship round
-rows. Generated pages use the editable templates in
+images, and dataset content metadata while preserving existing championship
+round rows. Generated pages use the editable templates in
 `gtr2career/html/templates/car.html`, `race.html`, and
-`championship.html`; saving an entity regenerates its corresponding
-`gtr2career/html/<id>.html` file from the applicable template. Vehicle pages,
+`championship.html`; saving a race also regenerates its `_gtr2.html` guidance
+page from `html/templates/race_gtr2.html`. Saving an entity regenerates its
+corresponding `gtr2career/html/<id>.html` file from the applicable template
+without incrementing the save-compatibility `dataset_revision`. Vehicle pages,
 including editor-generated and fallback-template pages, use the
 `catalog-page vehicle-page` body class so the vehicle image fills the available
 left panel and responds to window resizing.
@@ -607,6 +643,38 @@ event reference; deleting one removes
 its associated obligation only when that obligation belongs to the deleted
 stable event ID. New finance activities are not created without the required
 repayment-obligation authoring fields.
+
+### 12.1 Add-on packs
+
+The Dataset Editor provides an **Add-on packs** section with an
+**Import add-on (.zip)** action. Add-ons are additive content packs installed
+on top of the selected dataset. A pack contains an `addon.json` manifest at the
+archive root, optional dataset CSV rows, and optional `html/`, `img/`, or
+`fonts/` assets.
+
+The manifest declares the pack ID, name, version, optional description,
+compatible base dataset identity, and compatible base dataset revision. The
+importer:
+
+- rejects absolute paths, `..` traversal, symbolic links, duplicate entries,
+  unknown top-level files, and executable content;
+- rejects any pack row or asset that would replace an existing stable ID or
+  file;
+- requires referenced CSV assets to exist either in the pack or in the base
+  dataset;
+- validates the merged dataset before accepting the pack;
+- preserves the original CSV files and removes copied assets if validation
+  fails;
+- records installed packs in `addons/installed.json`;
+- never bumps the save-compatibility `dataset_revision` for content-only
+  additions.
+
+The importer does not change campaign save files. The installed add-on set is
+recorded when the campaign is saved and checked when it is loaded. A save whose
+required packs are missing is rejected rather than silently losing content.
+Newly installed additive packs are allowed and become part of the campaign's
+add-on set when it is saved again. The pack layout and manifest format are
+documented in `docs/ADDONS.md`.
 
 ## 13. Other dialogs and popups
 
@@ -697,17 +765,27 @@ opening. `gtr2career/requirements.txt` supplies the actual GTR2 dependency
 list.
 
 When an event has no dedicated `html/<event_id>_gtr2.html`, the GTR2 guidance
-screen uses the dataset label `gtr2_default_instructions`. The template
-contains placeholders for track, car, opponents, and race time, for example:
+screen uses the dataset label `gtr2_default_instructions`. The default
+`gtr2career` template uses the following placeholders:
 
 ```text
-Go to 'Race Weekend' and choose: Track: {track} / Car: {car} /
-Opponents: {opponents} / Race Time: {race_time} / Qualy session,
-then complete the whole race and click below on the 'Continue button'
+{track} {class} {car} {qualifying} {distance}
+{race_time} {start_grid} {opponents}
 ```
 
-The UI fills the placeholders from the event and owned vehicle. The same
-fallback applies to rental entries.
+The UI fills them from the event, its championship, the selected owned or
+rental vehicle, and the configured dataset defaults. Event metadata may provide
+`venue_name`, `race_class`, `qualifying_sessions`, `race_distance_laps`,
+`start_grid`, and `opponent_count`; when absent, the dataset configuration
+provides the fallback values `gtr2_default_qualifying_sessions`,
+`gtr2_default_race_laps`, `gtr2_default_race_time`, `gtr2_default_start_grid`,
+and `gtr2_default_opponents`.
+
+The same placeholder filling applies to per-event
+`html/<event_id>_gtr2.html` overrides, so those pages can leave `{car}` for the
+selected vehicle. Current race pages are generated from
+`html/templates/race_gtr2.html`. Saving a race from the Dataset Editor
+regenerates its `_gtr2.html` page. The same fallback applies to rental entries.
 
 ## 15. GUI quality and error rules
 
@@ -794,8 +872,10 @@ not derive `thumb_player.jpeg` from `player.jpeg`.
 All authored and generated HTML must stay human-readable: one element per line,
 attributes on the element's opening line, indentation reflecting nesting, and
 no minified pages. This applies to dataset catalog pages, the editable
-`html/templates/` files, the built-in fallback templates, and plugin HTML
-surfaces. Regenerating an entity must preserve this formatting.
+`html/templates/` files, the built-in fallback templates, plugin HTML surfaces,
+and add-on pack HTML. Add-on import rejects single-line minified pages and
+overly long lines before installing the pack. Regenerating an entity must
+preserve this formatting.
 
 ## 19. Player profile editing
 

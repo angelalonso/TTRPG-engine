@@ -2,7 +2,7 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 
 pub const CURRENT_SAVE_VERSION: u32 = 3;
-pub const CURRENT_SCHEMA_VERSION: u32 = 7;
+pub const CURRENT_SCHEMA_VERSION: u32 = 8;
 const LEGACY_SAVE_VERSION: u32 = 1;
 const FULL_STATE_SAVE_VERSION: u32 = 2;
 
@@ -216,6 +216,10 @@ pub fn migrate_payload(mut payload: Value) -> Result<Value, String> {
         root.entry("achievement_history")
             .or_insert_with(|| Value::Array(Vec::new()));
     }
+    if schema_version < 8 {
+        root.entry("dataset_addons")
+            .or_insert_with(|| Value::Array(Vec::new()));
+    }
 
     if save_version == SaveVersion::Legacy {
         move_alias(root, "quest_memberships", "championship_memberships");
@@ -307,6 +311,18 @@ mod tests {
             migrated["player"]["inventory"][1]["instance_id"]
         );
         assert!(migrated["next_object_instance_id"].as_u64().unwrap() > 7);
+    }
+
+    #[test]
+    fn adds_an_empty_addon_set_to_pre_eight_saves() {
+        let payload = json!({
+            "save_version": CURRENT_SAVE_VERSION,
+            "schema_version": 7,
+            "player": {"inventory": []}
+        });
+        let migrated = migrate_payload(payload).expect("schema 7 payload should migrate");
+        assert_eq!(migrated["schema_version"], CURRENT_SCHEMA_VERSION);
+        assert_eq!(migrated["dataset_addons"], json!([]));
     }
 
     #[test]
