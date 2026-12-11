@@ -22,8 +22,10 @@ The startup screen provides four choices:
    - Clicking a slot only selects it. A dedicated **Load** button sits to the
      left of the Export/Import controls, is greyed out while no slot is
      selected, and becomes the primary red action once a slot is selected.
-   - Validates the save's dataset identity before loading. Compatible revisions
-     of the same dataset family load without an “own risk” prompt.
+   - Validates the save's dataset identity before loading. Compatible older
+     revisions of the same dataset family are migrated one revision at a time
+     and load without an “own risk” prompt; the Migrate action remains
+     available from the save-slot chooser for an explicit migration.
    - Preserves the save's owned-object and active-content snapshots while using
      the selected dataset for new purchases and newly joined content.
    - Does not require the save to retain the source machine's dataset path;
@@ -265,6 +267,12 @@ Each owned object may display:
 - temporary unavailability;
 - service state;
 - sale availability and the reason a sale is blocked.
+
+An owned object image is resolved from the owned object's captured/frozen
+definition when the current catalog no longer has that definition ID, so a
+saved or sponsored object keeps a visible image across a dataset ID migration.
+Maintenance rows use the cost references captured on the owned object and are
+migrated to the current stable cost IDs when the dataset revision changes.
 
 Selling a trailer that is still a prerequisite for an owned vehicle is allowed,
 but the confirmation dialog warns which owned vehicle(s) will become unusable

@@ -125,6 +125,15 @@ fn has_migration(from: u32, to: u32) -> bool {
             | (114, 115)
             | (138, 139)
             | (147, 148)
+            | (148, 149)
+            | (149, 150)
+            | (150, 151)
+            | (151, 152)
+            | (152, 153)
+            | (153, 154)
+            | (154, 155)
+            | (155, 156)
+            | (156, 157)
     )
 }
 
@@ -217,11 +226,14 @@ fn migrate_step(payload: Value, from: u32, to: u32) -> Result<Value, String> {
         (114, 115) => migrate_gtr2career_btcc_1997_dataset_revision(payload),
         (138, 139) => migrate_gtr2career_championship_levels_dataset_revision(payload),
         (147, 148) => migrate_gtr2career_visual_theme_dataset_revision(payload),
+        (from, to) if (148..=155).contains(&from) && to == from + 1 => {
+            migrate_gtr2career_state_preserving_dataset_revision(payload)
+        }
+        (156, 157) => migrate_gtr2career_renault_megane_id_dataset_revision(payload),
         _ => Err(format!(
             "No dataset migration is defined from revision {from} to {to}"
         )),
     }
-
 }
 
 fn migrate_gtr2career_btcc_1997_dataset_revision(payload: Value) -> Result<Value, String> {
@@ -302,6 +314,174 @@ fn migrate_gtr2career_visual_theme_dataset_revision(payload: Value) -> Result<Va
     if !payload.is_object() {
         return Err("Save payload must be a JSON object".into());
     }
+    Ok(payload)
+}
+
+fn migrate_gtr2career_state_preserving_dataset_revision(payload: Value) -> Result<Value, String> {
+    if !payload.is_object() {
+        return Err("Save payload must be a JSON object".into());
+    }
+    Ok(payload)
+}
+
+fn migrate_gtr2career_renault_megane_id_dataset_revision(
+    mut payload: Value,
+) -> Result<Value, String> {
+    const OLD_ID: &str = "megane";
+    const NEW_ID: &str = "hot_hatch_300_renault_megane_rs";
+    const OLD_DESCRIPTION: &str = "./html/hhcup300_megane.html";
+    const NEW_DESCRIPTION: &str = "./html/hot_hatch_300_renault_megane_rs.html";
+    const OLD_IMAGE: &str = "./img/hhcup300_megane.jpeg";
+    const NEW_IMAGE: &str = "./img/hot_hatch_300_renault_megane_rs.jpeg";
+
+    fn rename_cost_reference(value: &mut Value) {
+        let Some(text) = value.as_str() else {
+            return;
+        };
+        if let Some(suffix) = text.strip_prefix(&format!("{OLD_ID}_")) {
+            *value = Value::String(format!("{NEW_ID}_{suffix}"));
+        }
+    }
+
+    fn rename_object(object: &mut Value) {
+        let Some(object) = object.as_object_mut() else {
+            return;
+        };
+        if object.get("id").and_then(Value::as_str) != Some(OLD_ID) {
+            return;
+        }
+        object.insert("id".into(), Value::String(NEW_ID.into()));
+        for index in 1..=15 {
+            if let Some(value) = object.get_mut(&format!("cost_{index}")) {
+                rename_cost_reference(value);
+            }
+        }
+        if object.get("description_html").and_then(Value::as_str) == Some(OLD_DESCRIPTION) {
+            object.insert(
+                "description_html".into(),
+                Value::String(NEW_DESCRIPTION.into()),
+            );
+        }
+        if object.get("image_path").and_then(Value::as_str) == Some(OLD_IMAGE) {
+            object.insert("image_path".into(), Value::String(NEW_IMAGE.into()));
+        }
+    }
+
+    fn rename_event(event: &mut Value) {
+        let Some(event) = event.as_object_mut() else {
+            return;
+        };
+        if let Some(required) = event.get_mut("required_object_ids") {
+            if let Some(text) = required.as_str() {
+                let renamed = text
+                    .split(';')
+                    .map(|id| {
+                        if id.trim() == OLD_ID {
+                            NEW_ID
+                        } else {
+                            id.trim()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(";");
+                *required = Value::String(renamed);
+            }
+        }
+        for key in ["sponsor_object_id", "car_object_id"] {
+            if event.get(key).and_then(Value::as_str) == Some(OLD_ID) {
+                event.insert(key.into(), Value::String(NEW_ID.into()));
+            }
+        }
+    }
+
+    let root = payload
+        .as_object_mut()
+        .ok_or_else(|| "Save payload must be a JSON object".to_string())?;
+
+    if let Some(inventory) = root
+        .get_mut("player")
+        .and_then(Value::as_object_mut)
+        .and_then(|player| player.get_mut("inventory"))
+        .and_then(Value::as_array_mut)
+    {
+        for object in inventory {
+            let Some(entry) = object.as_object_mut() else {
+                continue;
+            };
+            if entry.get("definition_id").and_then(Value::as_str) != Some(OLD_ID) {
+                continue;
+            }
+            entry.insert("definition_id".into(), Value::String(NEW_ID.into()));
+            for index in 1..=15 {
+                if let Some(value) = entry.get_mut(&format!("cost_{index}")) {
+                    rename_cost_reference(value);
+                }
+            }
+            if entry.get("description_html").and_then(Value::as_str) == Some(OLD_DESCRIPTION) {
+                entry.insert(
+                    "description_html".into(),
+                    Value::String(NEW_DESCRIPTION.into()),
+                );
+            }
+        }
+    }
+
+    if let Some(contracts) = root
+        .get_mut("sponsor_contracts")
+        .and_then(Value::as_array_mut)
+    {
+        for contract in contracts {
+            let Some(contract) = contract.as_object_mut() else {
+                continue;
+            };
+            if contract.get("car_object_id").and_then(Value::as_str) == Some(OLD_ID) {
+                contract.insert("car_object_id".into(), Value::String(NEW_ID.into()));
+            }
+        }
+    }
+
+    if let Some(ledger) = root.get_mut("cost_ledger").and_then(Value::as_array_mut) {
+        for entry in ledger {
+            let Some(entry) = entry.as_object_mut() else {
+                continue;
+            };
+            if let Some(value) = entry.get_mut("cost_id") {
+                rename_cost_reference(value);
+            }
+        }
+    }
+
+    if let Some(catalog) = root.get_mut("catalog").and_then(Value::as_object_mut) {
+        for key in ["objects", "events"] {
+            if let Some(entries) = catalog.get_mut(key).and_then(Value::as_array_mut) {
+                for entry in entries {
+                    if key == "objects" {
+                        rename_object(entry);
+                    } else {
+                        rename_event(entry);
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(definitions) = root
+        .get_mut("frozen_definitions")
+        .and_then(Value::as_object_mut)
+    {
+        for key in ["objects", "events"] {
+            if let Some(entries) = definitions.get_mut(key).and_then(Value::as_array_mut) {
+                for entry in entries {
+                    if key == "objects" {
+                        rename_object(entry);
+                    } else {
+                        rename_event(entry);
+                    }
+                }
+            }
+        }
+    }
+
     Ok(payload)
 }
 
@@ -1312,10 +1492,67 @@ mod tests {
                 .expect("dataset revision fixture should be valid JSON");
         let mut expected = fixture.clone();
         expected["dataset_revision_number"] = serde_json::json!(148);
-        assert_eq!(migrate_payload(fixture.clone(), 147, 148).unwrap(), expected);
+        assert_eq!(
+            migrate_payload(fixture.clone(), 147, 148).unwrap(),
+            expected
+        );
         assert_eq!(migration_steps(147, 148).unwrap(), vec![147]);
         assert!(migrate_payload(fixture.clone(), 149, 148).is_err());
         assert_eq!(fixture["dataset_revision_number"], 147);
+    }
+
+    #[test]
+    fn migrates_revision_one_hundred_fifty_six_fixture_to_renault_megane_id_revision() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/dataset_revision_156.json"))
+                .expect("dataset revision fixture should be valid JSON");
+
+        let migrated = migrate_payload(fixture, 156, 157).unwrap();
+        assert_eq!(migrated["dataset_revision_number"], 157);
+        assert_eq!(
+            migrated["player"]["inventory"][0]["definition_id"],
+            "hot_hatch_300_renault_megane_rs"
+        );
+        assert_eq!(
+            migrated["player"]["inventory"][0]["cost_1"],
+            "hot_hatch_300_renault_megane_rs_tires"
+        );
+        assert_eq!(
+            migrated["sponsor_contracts"][0]["car_object_id"],
+            "hot_hatch_300_renault_megane_rs"
+        );
+        assert_eq!(
+            migrated["frozen_definitions"]["objects"][0]["id"],
+            "hot_hatch_300_renault_megane_rs"
+        );
+        assert_eq!(
+            migrated["frozen_definitions"]["objects"][0]["description_html"],
+            "./html/hot_hatch_300_renault_megane_rs.html"
+        );
+        assert_eq!(
+            migrated["frozen_definitions"]["events"][0]["required_object_ids"],
+            "giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet"
+        );
+        assert_eq!(
+            migrated["cost_ledger"][0]["cost_id"],
+            "hot_hatch_300_renault_megane_rs_tires"
+        );
+        assert_eq!(
+            migrated["player"]["inventory"][0]["id"], "megane_16",
+            "instance identity must be preserved"
+        );
+        assert_eq!(
+            migrated["player"]["inventory"][0]["instance_id"], "megane_16",
+            "instance identity must be preserved"
+        );
+    }
+
+    #[test]
+    fn revisions_one_hundred_forty_eight_to_one_hundred_fifty_seven_are_one_step() {
+        assert_eq!(
+            migration_steps(148, 157).unwrap(),
+            vec![148, 149, 150, 151, 152, 153, 154, 155, 156]
+        );
     }
 
     #[test]

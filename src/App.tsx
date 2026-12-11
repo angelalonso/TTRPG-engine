@@ -291,9 +291,16 @@ export const App: React.FC = () => {
     () => new Map((gameState?.catalog.objects || []).map((object) => [object.id, object])),
     [gameState?.catalog.objects],
   );
+  const frozenObjectById = useMemo(
+    () => new Map((gameState?.frozen_definitions?.objects || []).map((object) => [object.id, object])),
+    [gameState?.frozen_definitions?.objects],
+  );
   const inventoryImagePath = (object: GameState['player']['inventory'][number]) => {
     const definitionId = object.definition_id || object.id;
-    return datasetImagePath(definitionId, object.image_path || catalogObjectById.get(definitionId)?.image_path);
+    const configuredPath = object.image_path
+      || catalogObjectById.get(definitionId)?.image_path
+      || frozenObjectById.get(definitionId)?.image_path;
+    return datasetImagePath(definitionId, configuredPath);
   };
   const eligibilityStateKey = useMemo(() => {
     if (!gameState) return '';

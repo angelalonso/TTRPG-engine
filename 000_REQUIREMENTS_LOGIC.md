@@ -113,6 +113,13 @@ catalogue version.
 All owned objects in a configured requirement group satisfy that requirement,
 including sponsored or branded variants of equipment.
 
+Owned objects also satisfy requirements by their captured stable definition ID.
+Eligibility checks resolve required objects against the current catalog first
+and against the save's frozen definitions second, so a saved or sponsored
+object remains usable by an already joined event while a dataset migration is
+pending. A renamed stable ID is still handled by a dataset migration rather
+than by display-name matching.
+
 The program defines evaluation semantics. The dataset defines which
 requirements exist and which objects satisfy them.
 
@@ -213,6 +220,12 @@ changes object state.
 Only a service flag paired with a non-empty cost slot configured on the
 object can block event entry. Stale flags in empty service slots are ignored
 and must not be reported as actionable maintenance.
+
+When a dataset renames a vehicle or its maintenance-cost IDs, the save
+migration updates the captured definition and owned-object cost references so
+the existing maintenance rows continue to resolve to the current catalog costs.
+Instance IDs, purchase prices, loan state, expiry, and service flags remain
+unchanged.
 
 The current `gtr2career` dataset uses vehicle-specific cost IDs and
 price-scaled values rather than shared generic vehicle maintenance IDs.
@@ -566,6 +579,8 @@ A level-1 manager therefore does not receive GT/NGT championship offers that
 require a higher manager level. Sponsor activation grants the trailer required
 by the sponsored vehicle (for example, an enclosed trailer for a car whose
 prerequisite is enclosed), rather than always granting the basic open trailer.
+A dataset migration also repairs a missing sponsored-vehicle trailer in saves
+created before that grant was implemented.
 
 ## 10. Forecasting and planning
 
@@ -689,9 +704,14 @@ a real image for the same stable ID, loading uses the current image path while
 keeping the captured rules and rewards. A later dataset revision changes prices and rules for future
 acquisitions and newly joined content without rewriting those snapshots.
 
-The current `gtr2career` dataset is revision **148**. Recent migrations cover:
+The current `gtr2career` dataset is revision **157**. Recent migrations cover:
 
 - trailer ID renames;
+- the Renault Megane stable-ID rename to
+  `hot_hatch_300_renault_megane_rs`, including saved inventory definitions,
+  frozen event requirements, maintenance-cost references, generated HTML/image
+  references, sponsor contract car IDs, and the sponsored-vehicle trailer
+  repair. Instance IDs and captured gameplay state are preserved;
 - vehicle-specific maintenance-cost normalization;
 - vehicle HTML regeneration and BMW M3 GTR page separation;
 - removal of redundant vehicle HTML boilerplate;

@@ -3087,18 +3087,55 @@ fn insurance_tier(definition_id: &str) -> u8 {
     }
 }
 
+fn required_object_definition<'a>(
+    game: &'a GameState,
+    id: &str,
+) -> Option<&'a engine::loader::ObjectData> {
+    game.catalog.object(id).or_else(|| {
+        game.frozen_definitions
+            .objects
+            .iter()
+            .find(|object| object.id == id)
+    })
+}
+
+fn owned_object_definition<'a>(
+    game: &'a GameState,
+    owned: &OwnedObject,
+) -> Option<&'a engine::loader::ObjectData> {
+    game.catalog
+        .objects
+        .iter()
+        .find(|definition| owned_matches_definition(owned, &definition.id))
+        .or_else(|| {
+            game.frozen_definitions
+                .objects
+                .iter()
+                .find(|definition| owned_matches_definition(owned, &definition.id))
+        })
+}
+
+fn owned_satisfies_requirement_id(
+    game: &GameState,
+    owned: &OwnedObject,
+    required_id: &str,
+) -> bool {
+    if owned_matches_definition(owned, required_id) {
+        return true;
+    }
+    required_object_definition(game, required_id)
+        .is_some_and(|required| owned_satisfies_object_requirement(game, owned, required))
+}
+
 fn missing_object_prerequisites(
     game: &GameState,
     object: &engine::loader::ObjectData,
 ) -> Vec<String> {
     let owns = |id: &str| {
-        let Some(required) = game.catalog.object(id) else {
-            return false;
-        };
         game.player
             .inventory
             .iter()
-            .any(|owned| owned_satisfies_object_requirement(game, owned, required))
+            .any(|owned| owned_satisfies_requirement_id(game, owned, id))
     };
     let mut requirements: Vec<String> = object
         .requires_object_ids
@@ -3225,8 +3262,7 @@ fn event_allows_any_vehicle(game: &GameState, event: &EventData) -> bool {
         .map(str::trim)
         .filter(|id| !id.is_empty())
         .any(|id| {
-            game.catalog
-                .object(id)
+            required_object_definition(game, id)
                 .is_some_and(|object| object.object_type.eq_ignore_ascii_case("vehicle"))
         });
     (is_track_day && !requires_specific_vehicle) || is_open_race
@@ -3261,12 +3297,7 @@ fn owned_satisfies_object_requirement(
     if required.requirement_group.trim().is_empty() {
         return false;
     }
-    let Some(owned_definition) = game
-        .catalog
-        .objects
-        .iter()
-        .find(|candidate| owned_matches_definition(owned, &candidate.id))
-    else {
+    let Some(owned_definition) = owned_object_definition(game, owned) else {
         return false;
     };
     if !same_requirement_group(
@@ -3294,7 +3325,7 @@ fn missing_event_object_prerequisite(game: &GameState, event: &EventData) -> Opt
         .map(str::trim)
         .filter(|id| !id.is_empty())
         .filter_map(|id| {
-            let definition = game.catalog.object(id)?;
+            let definition = required_object_definition(game, id)?;
             let satisfied = game
                 .player
                 .inventory
@@ -4611,18 +4642,9 @@ fn validate_event_entry(
         ));
     }
     if let Some(owned) = object {
-        if let Some(definition) = game
-            .catalog
-            .objects
-            .iter()
-            .find(|definition| owned_matches_definition(owned, &definition.id))
-        {
+        if let Some(definition) = owned_object_definition(game, owned) {
             if let Some(missing) = missing_object_prerequisites(game, definition).first() {
-                let missing_name = game
-                    .catalog
-                    .objects
-                    .iter()
-                    .find(|candidate| candidate.id == *missing)
+                let missing_name = required_object_definition(game, missing)
                     .map(|candidate| candidate.name.clone())
                     .unwrap_or_else(|| missing.clone());
                 return Err(format!(
@@ -4948,11 +4970,9 @@ fn player_object_does_not_match_requirement(
         .map(str::trim)
         .filter(|id| !id.is_empty());
     required.clone().next().is_some()
-        && !required.into_iter().any(|id| {
-            game.catalog
-                .object(id)
-                .is_some_and(|required| owned_satisfies_object_requirement(game, object, required))
-        })
+        && !required
+            .into_iter()
+            .any(|id| owned_satisfies_requirement_id(game, object, id))
 }
 
 pub fn apply_event(game: &mut GameState, event_id: &str) -> Result<EventStartResult, String> {
@@ -6054,6 +6074,64 @@ fn read_save_payload(path: &Path) -> Result<String, String> {
         .map_err(|error| format!("Cannot read save: {error}"))
 }
 
+fn saved_dataset_revision_number(payload: &str) -> Result<u32, String> {
+    let value: serde_json::Value = serde_json::from_str(payload)
+        .map_err(|error| format!("Cannot decode save JSON: {error}"))?;
+    Ok(value
+        .get("dataset_revision_number")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok())
+        .unwrap_or(0))
+}
+
+fn migrate_save_payload_to_state(payload: &str, dataset_path: &str) -> Result<GameState, String> {
+    let value: serde_json::Value = serde_json::from_str(payload)
+        .map_err(|error| format!("Cannot decode save JSON: {error}"))?;
+    let current_revision_number = dataset_revision_number(dataset_path)?;
+    let current_revision = dataset_revision(dataset_path)?;
+    let saved_revision_number = value
+        .get("dataset_revision_number")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok())
+        .unwrap_or(0);
+    let schema_migrated = engine::save::migrate_payload(value)?;
+    let mut migrated = engine::dataset_migrations::migrate_payload(
+        schema_migrated,
+        saved_revision_number,
+        current_revision_number,
+    )?;
+    let root = migrated
+        .as_object_mut()
+        .ok_or_else(|| "Save payload must be a JSON object".to_string())?;
+    root.insert(
+        "dataset_revision".to_string(),
+        serde_json::Value::String(current_revision.clone()),
+    );
+    root.insert(
+        "dataset_revision_number".to_string(),
+        serde_json::Value::Number(current_revision_number.into()),
+    );
+    // Decode through the normal overlay hydration path so compact inventory
+    // entries regain their captured object definitions and current catalog
+    // defaults instead of being interpreted as full catalog rows.
+    let decoded = decode_save_payload_for_dataset(
+        &serde_json::to_string(&migrated)
+            .map_err(|error| format!("Cannot serialize migrated save: {error}"))?,
+        Some(dataset_path),
+    )?;
+    let mut migrated_state = decoded.state;
+    migrated_state.dataset_path = Path::new(dataset_path)
+        .canonicalize()
+        .map_err(|error| format!("Dataset folder cannot be resolved: {error}"))?
+        .to_string_lossy()
+        .into_owned();
+    migrated_state.dataset_revision = current_revision;
+    migrated_state.dataset_revision_number = current_revision_number;
+    migrated_state.dataset_id = dataset_identity(dataset_path, &migrated_state.catalog);
+    repair_sponsored_vehicle_prerequisites(&mut migrated_state);
+    Ok(migrated_state)
+}
+
 fn save_slot_for_path(path: &Path, current_revision_number: u32) -> Result<SaveSlot, String> {
     let payload = read_save_payload(path)?;
     let value: serde_json::Value = serde_json::from_str(&payload)
@@ -6085,6 +6163,13 @@ fn save_slot_for_path(path: &Path, current_revision_number: u32) -> Result<SaveS
             .unwrap_or("dataset")
         });
     let revision_matches = saved_dataset_id == current_dataset_id;
+    let migration_steps = if revision_matches && saved_revision_number < current_revision_number {
+        engine::dataset_migrations::migration_steps(saved_revision_number, current_revision_number)
+            .map(|steps| steps.len() as u32)
+            .unwrap_or(0)
+    } else {
+        0
+    };
     Ok(SaveSlot {
         name: path
             .file_stem()
@@ -6094,9 +6179,9 @@ fn save_slot_for_path(path: &Path, current_revision_number: u32) -> Result<SaveS
         dataset_revision_number: saved_revision_number,
         current_dataset_revision_number: current_revision_number,
         dataset_revision_matches: revision_matches,
-        can_migrate: false,
+        can_migrate: migration_steps > 0,
         can_load_at_own_risk: !revision_matches,
-        migration_steps: 0,
+        migration_steps,
     })
 }
 
@@ -6215,17 +6300,22 @@ fn backup_before_migration(path: &Path) -> Result<(), String> {
     if !path.exists() {
         return Ok(());
     }
-    let backup = path.with_extension(format!(
-        "{}pre-migration.bak",
-        path.extension()
-            .and_then(|extension| extension.to_str())
-            .map(|extension| format!("{extension}."))
-            .unwrap_or_default()
-    ));
-    if !backup.exists() {
-        std::fs::copy(path, &backup)
-            .map_err(|error| format!("Cannot back up save before migration: {error}"))?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "Save path has no file name".to_string())?;
+    let mut backup = path.with_file_name(format!("{file_name}.pre-migration.bak"));
+    if backup.exists() {
+        for index in 2.. {
+            let candidate = path.with_file_name(format!("{file_name}.pre-migration.{index}.bak"));
+            if !candidate.exists() {
+                backup = candidate;
+                break;
+            }
+        }
     }
+    std::fs::copy(path, &backup)
+        .map_err(|error| format!("Cannot back up save before migration: {error}"))?;
     Ok(())
 }
 
@@ -6364,7 +6454,27 @@ fn load_game_from_with_options(
     allow_dataset_revision_mismatch: bool,
 ) -> Result<GameState, String> {
     let path = save_database_path_for_slot(&dataset_path, &slot)?;
-    let decoded = load_save_from_path(&path, &dataset_path)?;
+    let payload = read_save_payload(&path)?;
+    let current_revision_number = dataset_revision_number(&dataset_path)?;
+    let saved_revision_number = saved_dataset_revision_number(&payload)?;
+    if !allow_dataset_revision_mismatch && saved_revision_number > current_revision_number {
+        return Err(format!(
+            "This save uses a newer unsupported dataset revision {saved_revision_number}; supported revision is {current_revision_number}"
+        ));
+    }
+    let decoded =
+        if !allow_dataset_revision_mismatch && saved_revision_number < current_revision_number {
+            engine::dataset_migrations::migration_steps(
+                saved_revision_number,
+                current_revision_number,
+            )?;
+            DecodedSave {
+                state: migrate_save_payload_to_state(&payload, &dataset_path)?,
+                needs_upgrade: true,
+            }
+        } else {
+            decode_save_payload_for_dataset(&payload, Some(&dataset_path))?
+        };
     let mut loaded = decoded.state;
     loaded.popup_categories = read_app_config_file().popup_categories;
     let selected = Path::new(&dataset_path)
@@ -6401,54 +6511,17 @@ fn migrate_save_game_from(
 ) -> Result<GameState, String> {
     let path = save_database_path_for_slot(&dataset_path, &slot)?;
     let payload = read_save_payload(&path)?;
-    let value: serde_json::Value = serde_json::from_str(&payload)
-        .map_err(|error| format!("Cannot decode save JSON: {error}"))?;
-    let decoded = decode_save_payload_for_dataset(&payload, Some(&dataset_path))?;
-    let selected = Path::new(&dataset_path)
-        .canonicalize()
-        .map_err(|error| format!("Dataset folder cannot be resolved: {error}"))?;
-    let mut decoded = decoded;
-    decoded.state.dataset_path = selected.to_string_lossy().into_owned();
-
-    let current_revision = dataset_revision(&dataset_path)?;
-    if decoded.state.dataset_revision == current_revision {
+    let saved_revision_number = saved_dataset_revision_number(&payload)?;
+    let current_revision_number = dataset_revision_number(&dataset_path)?;
+    if saved_revision_number == current_revision_number {
         return load_game_from(dataset_path, slot, state);
     }
-    let current_revision_number = dataset_revision_number(&dataset_path)?;
-    let saved_revision_number = value
-        .get("dataset_revision_number")
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|value| u32::try_from(value).ok())
-        .unwrap_or(0);
-    let schema_migrated = engine::save::migrate_payload(value)?;
-    let mut migrated = engine::dataset_migrations::migrate_payload(
-        schema_migrated,
-        saved_revision_number,
-        current_revision_number,
-    )?;
-    let root = migrated
-        .as_object_mut()
-        .ok_or_else(|| "Save payload must be a JSON object".to_string())?;
-    root.insert(
-        "dataset_revision".to_string(),
-        serde_json::Value::String(current_revision),
-    );
-    root.insert(
-        "dataset_revision_number".to_string(),
-        serde_json::Value::Number(current_revision_number.into()),
-    );
-    let migrated_state: GameState = serde_json::from_value(migrated)
-        .map_err(|error| format!("Cannot decode migrated save state: {error}"))?;
-    GameCatalog::clear_cached_directory(&dataset_path);
-    let current_catalog = GameCatalog::load_from_directory_cached(&dataset_path);
-    let characteristic_definitions = current_catalog.player_characteristics.clone();
-    let mut migrated_state = migrated_state;
-    migrated_state.catalog = current_catalog;
-    merge_characteristics(
-        &mut migrated_state.player.characteristics,
-        &characteristic_definitions,
-    );
-    migrated_state.days_per_year = config_u32(&migrated_state.catalog, "days_per_year", 365).max(1);
+    if saved_revision_number > current_revision_number {
+        return Err(format!(
+            "This save uses a newer unsupported dataset revision {saved_revision_number}; supported revision is {current_revision_number}"
+        ));
+    }
+    let migrated_state = migrate_save_payload_to_state(&payload, &dataset_path)?;
     backup_before_migration(&path)?;
     write_save(&migrated_state, &path)?;
     load_game_from(dataset_path, slot, state)
@@ -8575,6 +8648,67 @@ fn sponsor_contract_expiry(game: &GameState, scope: &str, target_id: &str, start
     starts_day.saturating_add(1)
 }
 
+fn sponsor_vehicle_prerequisite_ids(game: &GameState, car_object_id: &str) -> Vec<String> {
+    let Some(car) = required_object_definition(game, car_object_id) else {
+        return Vec::new();
+    };
+    car.requires_object_ids
+        .split(';')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .filter(|id| {
+            required_object_definition(game, id)
+                .is_some_and(|object| object.object_type.eq_ignore_ascii_case("trailer"))
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+fn grant_sponsored_vehicle_prerequisites(
+    game: &mut GameState,
+    car_object_id: &str,
+    starts_day: u32,
+) {
+    for object_id in sponsor_vehicle_prerequisite_ids(game, car_object_id) {
+        if game
+            .player
+            .inventory
+            .iter()
+            .any(|owned| owned_matches_definition(owned, &object_id))
+        {
+            continue;
+        }
+        let Some(definition) = required_object_definition(game, &object_id).cloned() else {
+            continue;
+        };
+        let expires_day = if definition.lifetime_days > 0 {
+            game.current_day
+                .saturating_add(((definition.lifetime_days as f64) * 1.5).ceil() as u32)
+        } else {
+            0
+        };
+        let mut granted = build_owned_object(&definition, game, false, expires_day);
+        granted.unavailable_until_day = starts_day;
+        game.player.inventory.push(granted);
+    }
+}
+
+fn repair_sponsored_vehicle_prerequisites(game: &mut GameState) {
+    let contracts = game.sponsor_contracts.clone();
+    for contract in contracts {
+        if contract.car
+            && !contract.car_object_id.trim().is_empty()
+            && (contract.expires_day == 0 || contract.expires_day >= game.current_day)
+        {
+            grant_sponsored_vehicle_prerequisites(
+                game,
+                &contract.car_object_id,
+                contract.starts_day,
+            );
+        }
+    }
+}
+
 fn apply_sponsor_agreement(
     game: &mut GameState,
     agreement: &serde_json::Value,
@@ -8696,6 +8830,7 @@ fn apply_sponsor_agreement(
                 loaned.unavailable_until_day = starts_day;
                 game.player.inventory.push(loaned);
             }
+            grant_sponsored_vehicle_prerequisites(game, &car_object_id, starts_day);
         }
     }
     let expires_day = sponsor_contract_expiry(game, &scope, &target_id, starts_day);
@@ -12909,6 +13044,59 @@ mod tests {
             missing_object_prerequisites(&game, car),
             vec!["open_trailer".to_string()]
         );
+    }
+
+    #[test]
+    fn frozen_owned_definition_satisfies_legacy_requirement_id() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        let mut definition = game
+            .catalog
+            .object("hot_hatch_300_renault_megane_rs")
+            .cloned()
+            .expect("megane definition should exist");
+        definition.id = "legacy_megane".into();
+        let mut owned = build_owned_object(&definition, &mut game, true, 0);
+        owned.definition_id = "legacy_megane".into();
+        owned.id = "legacy_megane_1".into();
+        owned.instance_id = owned.id.clone();
+        game.player.inventory.push(owned);
+        game.frozen_definitions.objects.push(definition);
+
+        let owned = game
+            .player
+            .inventory
+            .iter()
+            .find(|object| object.definition_id == "legacy_megane")
+            .expect("legacy owned car should exist");
+        assert!(!super::player_object_does_not_match_requirement(
+            &game,
+            owned,
+            "legacy_megane;helmet"
+        ));
+    }
+
+    #[test]
+    fn sponsored_vehicle_grants_required_trailer() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        assert!(!game
+            .player
+            .inventory
+            .iter()
+            .any(|object| object.definition_id == "enclosed_trailer"));
+
+        super::grant_sponsored_vehicle_prerequisites(
+            &mut game,
+            "hot_hatch_300_renault_megane_rs",
+            10,
+        );
+
+        let trailer = game
+            .player
+            .inventory
+            .iter()
+            .find(|object| object.definition_id == "enclosed_trailer")
+            .expect("sponsored car should grant its required trailer");
+        assert_eq!(trailer.unavailable_until_day, 10);
     }
 
     #[test]
