@@ -14,7 +14,7 @@ class RequestedEventBehaviorTests(unittest.TestCase):
         self.assertTrue(social)
         for event in social:
             self.assertEqual(event["required_license_id"], "")
-            expected_objects = "honda_civic" if event["id"] == "honda_civic_enthusiasts_meet" else ""
+            expected_objects = "honda_civic_cup_eg9" if event["id"] == "honda_civic_enthusiasts_meet" else ""
             self.assertEqual(event["required_object_ids"], expected_objects)
 
         with (ROOT / "gtr2career/event_results.csv").open(newline="", encoding="utf-8") as handle:
@@ -25,7 +25,11 @@ class RequestedEventBehaviorTests(unittest.TestCase):
         with (ROOT / "gtr2career/events.csv").open(newline="", encoding="utf-8") as handle:
             race_events = [row for row in csv.DictReader(handle) if "race" in row["tags"].split(";")]
         for event in race_events:
-            self.assertTrue((ROOT / "gtr2career/html" / f"{event['id']}_gtr2.html").is_file())
+            page = ROOT / "gtr2career/html" / f"{event['id']}_gtr2.html"
+            self.assertTrue(page.is_file())
+            text = page.read_text(encoding="utf-8")
+            self.assertIn("GTR2 instructions for most fidelity", text)
+            self.assertIn("{car}", text)
         app = (ROOT / "src/App.tsx").read_text(encoding="utf-8")
         modal = (ROOT / "src/components/ResultPromptModal.tsx").read_text(encoding="utf-8")
         sponsor = (ROOT / "src/components/SponsorNegotiationModal.tsx").read_text(encoding="utf-8")
@@ -43,5 +47,5 @@ class RequestedEventBehaviorTests(unittest.TestCase):
         backend = (ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")
         save = (ROOT / "src-tauri/src/engine/save.rs").read_text(encoding="utf-8")
         self.assertIn("starts_day", backend)
-        self.assertIn("CURRENT_SCHEMA_VERSION: u32 = 6", save)
+        self.assertIn("CURRENT_SCHEMA_VERSION: u32 = 8", save)
         self.assertIn("save_schema_version_4_sponsor_contract.json", save)

@@ -56,6 +56,13 @@ class DatasetEditorTests(unittest.TestCase):
         self.assertIn("save_dataset_championship,", source)
         self.assertIn("fn delete_dataset_entry", source)
         self.assertIn("delete_dataset_entry,", source)
+        self.assertIn("fn import_dataset_addon", source)
+        self.assertIn("import_dataset_addon,", source)
+        self.assertIn("fn list_dataset_addons", source)
+        self.assertIn("list_dataset_addons,", source)
+        frontend = (ROOT / "src/components/DatasetEditor.tsx").read_text(encoding="utf-8")
+        self.assertIn("Add-on packs", frontend)
+        self.assertIn("Import add-on (.zip)", frontend)
 
     def test_race_and_championship_reward_and_organizer_fields_are_wired(self):
         frontend = (ROOT / "src/services/tauriApi.ts").read_text(encoding="utf-8")
@@ -69,7 +76,7 @@ class DatasetEditorTests(unittest.TestCase):
     def test_entity_html_templates_are_present_and_used(self):
         source = (ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")
 
-        for template in ("car.html", "race.html", "championship.html"):
+        for template in ("car.html", "race.html", "championship.html", "race_gtr2.html"):
             self.assertTrue((ROOT / "gtr2career/html/templates" / template).is_file())
             self.assertIn(template, source)
         self.assertIn("load_editor_html_template", source)
@@ -84,6 +91,14 @@ class DatasetEditorTests(unittest.TestCase):
         self.assertIn("Add event", frontend)
         self.assertIn("rounds", frontend)
         self.assertIn("requirement_options", backend)
+        for field in (
+            "Circuit / venue",
+            "Qualifying sessions",
+            "Distance (laps)",
+            "Start grid",
+            "Opponents",
+        ):
+            self.assertIn(field, frontend)
         self.assertIn("event_options", backend)
         self.assertIn("request.rounds", backend)
 

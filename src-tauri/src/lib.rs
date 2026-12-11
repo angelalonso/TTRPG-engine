@@ -8,7 +8,8 @@ pub mod rng;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use engine::encounter::{EncounterResult, EncounterState};
 use engine::loader::{
-    EffectData, EventData, GameCatalog, ObjectData, ObligationData, QuestData, TransferPolicy,
+    validate_dataset_directory, EffectData, EventData, GameCatalog, ObjectData, ObligationData,
+    QuestData, TransferPolicy,
 };
 use engine::plugin::{PluginExecutionLimits, PluginOperation};
 use engine::quest_runs::{
@@ -21,10 +22,11 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::{BufRead, BufReader, Write as IoWrite};
+use std::io::{BufRead, BufReader, Read, Write as IoWrite};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{Manager, State};
 
 pub(crate) fn default_true() -> bool {
@@ -694,6 +696,8 @@ pub struct GameState {
     pub dataset_revision_number: u32,
     #[serde(default)]
     pub dataset_id: String,
+    #[serde(default)]
+    pub dataset_addons: Vec<String>,
     #[serde(default)]
     pub frozen_definitions: FrozenDefinitions,
     pub player: Player,
@@ -4185,6 +4189,7 @@ fn create_initial_state() -> GameState {
         dataset_revision: String::new(),
         dataset_revision_number: config_u32(&catalog, "dataset_revision", 1),
         dataset_id: dataset_identity(&dataset_path, &catalog),
+        dataset_addons: installed_addon_ids(Path::new(&dataset_path)),
         frozen_definitions: FrozenDefinitions::default(),
         current_day: 1,
         days_per_year: config_u32(&catalog, "days_per_year", 365).max(1),
@@ -4252,6 +4257,7 @@ pub fn new_game_seeded(dataset_path: impl Into<String>, seed: u64) -> GameState 
         dataset_revision: String::new(),
         dataset_revision_number: config_u32(&catalog, "dataset_revision", 1),
         dataset_id: dataset_identity(&dataset_path, &catalog),
+        dataset_addons: installed_addon_ids(Path::new(&dataset_path)),
         frozen_definitions: FrozenDefinitions::default(),
         current_day: 1,
         days_per_year: config_u32(&catalog, "days_per_year", 365).max(1),
@@ -4492,6 +4498,30 @@ fn validate_player_started_event(game: &GameState, event: &EventData) -> Result<
     Ok(())
 }
 
+fn event_required_vehicle_names(game: &GameState, event: &EventData) -> Vec<String> {
+    event
+        .required_object_ids
+        .split(';')
+        .map(str::trim)
+        .filter(|required_id| !required_id.is_empty())
+        .filter_map(|required_id| required_object_definition(game, required_id))
+        .filter(|definition| definition.object_type.eq_ignore_ascii_case("vehicle"))
+        .map(|definition| definition.name.clone())
+        .collect()
+}
+
+fn join_requirement_choices(choices: &[String]) -> String {
+    match choices {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first, second] => format!("{first} or {second}"),
+        _ => {
+            let (last, rest) = choices.split_last().expect("choices are non-empty");
+            format!("{} or {}", rest.join(", "), last)
+        }
+    }
+}
+
 fn validate_event_entry(
     game: &GameState,
     event: &EventData,
@@ -4598,32 +4628,17 @@ fn validate_event_entry(
     }
     let object = if object_id.trim().is_empty() {
         if event_is_motorsport(event) || !event.required_object_ids.trim().is_empty() {
-            let required_objects = event
-                .required_object_ids
-                .split(';')
-                .map(str::trim)
-                .filter(|required_id| !required_id.is_empty())
-                .map(|required_id| {
-                    game.catalog
-                        .objects
-                        .iter()
-                        .find(|definition| definition.id == required_id)
-                        .map(|definition| definition.name.clone())
-                        .unwrap_or_else(|| required_id.to_string())
-                })
-                .collect::<Vec<_>>();
-            let requirement_detail = if required_objects.is_empty() {
-                "a vehicle owned by the player is required".to_string()
+            let vehicle_name = label(&game.catalog, "object_name", "vehicle").to_lowercase();
+            let required_vehicles = event_required_vehicle_names(game, event);
+            let requirement_detail = if required_vehicles.is_empty() {
+                format!("a {vehicle_name} owned by the player is required")
             } else {
                 format!(
-                    "an eligible vehicle is required (allowed: {})",
-                    required_objects.join(", ")
+                    "an eligible {vehicle_name} is required (allowed: {})",
+                    join_requirement_choices(&required_vehicles)
                 )
             };
-            return Err(format!(
-                "Cannot enter '{}': {}.",
-                event.name, requirement_detail
-            ));
+            return Err(requirement_detail);
         }
         None
     } else {
@@ -4659,12 +4674,17 @@ fn validate_event_entry(
             player_object_does_not_match_requirement(game, object, &event.required_object_ids)
         })
     {
-        return Err(format!(
-            "Cannot enter '{}': an eligible {} is required (allowed: {}).",
-            event.name,
-            label(&game.catalog, "object_name", "object").to_lowercase(),
-            event.required_object_ids
-        ));
+        let vehicle_name = label(&game.catalog, "object_name", "vehicle").to_lowercase();
+        let required_vehicles = event_required_vehicle_names(game, event);
+        let requirement_detail = if required_vehicles.is_empty() {
+            format!("a {vehicle_name} owned by the player is required")
+        } else {
+            format!(
+                "an eligible {vehicle_name} is required (allowed: {})",
+                join_requirement_choices(&required_vehicles)
+            )
+        };
+        return Err(requirement_detail);
     }
     if let Some(requirements) = object.and_then(|object| object_requirement_error(game, object)) {
         return Err(format!("Cannot enter '{}': {}.", event.name, requirements));
@@ -5656,6 +5676,7 @@ fn write_save(game: &GameState, path: &Path) -> Result<String, String> {
     persisted.dataset_revision = dataset_revision(&persisted.dataset_path)?;
     persisted.dataset_revision_number = dataset_revision_number(&persisted.dataset_path)?;
     persisted.dataset_id = dataset_identity(&persisted.dataset_path, &persisted.catalog);
+    persisted.dataset_addons = installed_addon_ids(Path::new(&persisted.dataset_path));
     strip_icon_labels(&mut persisted.catalog);
     capture_frozen_definitions(&mut persisted);
     persisted.save_version = engine::save::CURRENT_SAVE_VERSION;
@@ -6487,6 +6508,10 @@ fn load_game_from_with_options(
     let current_dataset_id = dataset_identity(&dataset_path, &current_catalog);
     if !loaded.dataset_id.is_empty() && loaded.dataset_id != current_dataset_id {
         return Err("This save belongs to a different dataset family".into());
+    }
+    let current_addons = installed_addon_ids(Path::new(&dataset_path));
+    if let Some(message) = addon_mismatch_message(&loaded.dataset_addons, &current_addons) {
+        return Err(message);
     }
     if (decoded.needs_upgrade || loaded.dataset_revision.is_empty() || loaded.dataset_id.is_empty())
         && !allow_dataset_revision_mismatch
@@ -10467,6 +10492,12 @@ struct DatasetEditorRace {
     organizer_image_path: String,
     description_html: String,
     image_path: String,
+    venue_name: String,
+    race_class: String,
+    qualifying_sessions: i64,
+    race_distance_laps: i64,
+    start_grid: String,
+    opponent_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -10515,6 +10546,18 @@ struct DatasetRaceRequest {
     description: String,
     image_base64: Option<String>,
     event_type: Option<String>,
+    #[serde(default)]
+    venue_name: Option<String>,
+    #[serde(default)]
+    race_class: Option<String>,
+    #[serde(default)]
+    qualifying_sessions: Option<i64>,
+    #[serde(default)]
+    race_distance_laps: Option<i64>,
+    #[serde(default)]
+    start_grid: Option<String>,
+    #[serde(default)]
+    opponent_count: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -10578,6 +10621,28 @@ struct DatasetDeleteRequest {
     id: String,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+struct DatasetAddonManifest {
+    id: String,
+    name: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    base_dataset_id: String,
+    #[serde(default)]
+    base_dataset_revision: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct DatasetAddonInfo {
+    id: String,
+    name: String,
+    version: String,
+    description: String,
+}
+
 type DatasetCsvRow = HashMap<String, String>;
 
 fn dataset_editor_root(dataset_path: &str) -> Result<PathBuf, String> {
@@ -10588,6 +10653,91 @@ fn dataset_editor_root(dataset_path: &str) -> Result<PathBuf, String> {
         return Err("Dataset path is not a folder".into());
     }
     Ok(root)
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+struct DatasetAddonRegistry {
+    #[serde(default)]
+    addons: Vec<DatasetAddonManifest>,
+}
+
+fn addon_registry_path(root: &Path) -> PathBuf {
+    root.join("addons").join("installed.json")
+}
+
+fn read_addon_registry(root: &Path) -> Result<DatasetAddonRegistry, String> {
+    let path = addon_registry_path(root);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|error| format!("Cannot read add-on registry {}: {error}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok(DatasetAddonRegistry::default())
+        }
+        Err(error) => Err(format!(
+            "Cannot read add-on registry {}: {error}",
+            path.display()
+        )),
+    }
+}
+
+fn write_addon_registry(root: &Path, registry: &DatasetAddonRegistry) -> Result<(), String> {
+    let path = addon_registry_path(root);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("Cannot create add-on folder: {error}"))?;
+    }
+    let text = serde_json::to_string_pretty(registry)
+        .map_err(|error| format!("Cannot encode add-on registry: {error}"))?;
+    std::fs::write(&path, text + "\n")
+        .map_err(|error| format!("Cannot write add-on registry: {error}"))
+}
+
+fn installed_addon_ids(root: &Path) -> Vec<String> {
+    let mut ids = read_addon_registry(root)
+        .map(|registry| {
+            registry
+                .addons
+                .into_iter()
+                .map(|addon| addon.id)
+                .filter(|id| !id.trim().is_empty())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+fn addon_mismatch_message(saved: &[String], current: &[String]) -> Option<String> {
+    let mut saved_ids = saved
+        .iter()
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty())
+        .collect::<Vec<_>>();
+    let mut current_ids = current
+        .iter()
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty())
+        .collect::<Vec<_>>();
+    saved_ids.sort();
+    saved_ids.dedup();
+    current_ids.sort();
+    current_ids.dedup();
+    if saved_ids == current_ids {
+        return None;
+    }
+    let missing = saved_ids
+        .iter()
+        .filter(|id| !current_ids.contains(id))
+        .cloned()
+        .collect::<Vec<_>>();
+    if missing.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "This save requires add-on packs that are not installed: {}. Install the missing packs before loading this save.",
+        missing.join(", ")
+    ))
 }
 
 fn read_dataset_table(path: &Path) -> Result<(Vec<String>, Vec<DatasetCsvRow>), String> {
@@ -10624,6 +10774,7 @@ fn write_dataset_table(
     let result = (|| {
         let mut writer = csv::WriterBuilder::new()
             .has_headers(true)
+            .terminator(csv::Terminator::Any(b'\n'))
             .from_path(&temporary)
             .map_err(|error| format!("Cannot write {}: {error}", path.display()))?;
         writer
@@ -10775,20 +10926,6 @@ fn remove_dataset_file_if_unreferenced(root: &Path, value: &str) {
     let _ = std::fs::remove_file(target);
 }
 
-fn increment_dataset_revision(root: &Path) -> Result<(), String> {
-    let config_path = root.join("config.csv");
-    let (config_headers, mut config_rows) = read_dataset_table(&config_path)?;
-    if let Some(row) = config_rows
-        .iter_mut()
-        .find(|row| row_value(row, "variable") == "dataset_revision")
-    {
-        let revision = row_value(row, "value").parse::<u32>().unwrap_or(0) + 1;
-        set_row_value(row, "value", revision.to_string());
-        write_dataset_table(&config_path, &config_headers, &config_rows)?;
-    }
-    Ok(())
-}
-
 fn escape_dataset_html(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -10811,6 +10948,154 @@ fn load_editor_html_template(
             path.display()
         )),
     }
+}
+
+fn editor_config_value(root: &Path, key: &str) -> String {
+    let config_path = root.join("config.csv");
+    read_dataset_table(&config_path)
+        .ok()
+        .and_then(|(_, rows)| {
+            rows.into_iter()
+                .find(|row| row_value(row, "variable") == key)
+                .map(|row| row_value(&row, "value").to_string())
+        })
+        .unwrap_or_default()
+}
+
+fn infer_race_venue(name: &str) -> String {
+    let trimmed = name.trim();
+    let candidate = if let Some((_, suffix)) = trimmed.rsplit_once(" - ") {
+        suffix.trim()
+    } else if trimmed.to_lowercase().ends_with(" track day") {
+        trimmed[..trimmed.len() - " Track Day".len()].trim()
+    } else if trimmed.to_lowercase().ends_with(" open race") {
+        trimmed[..trimmed.len() - " Open Race".len()].trim()
+    } else {
+        trimmed
+    };
+    let without_round = candidate
+        .strip_prefix("Round ")
+        .and_then(|value| value.split_once(':').map(|(_, rest)| rest.trim()))
+        .unwrap_or(candidate);
+    if without_round.is_empty() {
+        trimmed.to_string()
+    } else {
+        without_round.to_string()
+    }
+}
+
+fn editor_race_class(root: &Path, quest_id: &str) -> String {
+    if quest_id.trim().is_empty() {
+        return String::new();
+    }
+    let quests_path = root.join("quests.csv");
+    read_dataset_table(&quests_path)
+        .ok()
+        .and_then(|(_, rows)| {
+            rows.into_iter()
+                .find(|row| row_value(row, "id") == quest_id.trim())
+                .map(|row| row_value(&row, "name").to_string())
+        })
+        .map(|name| name.trim_end_matches(" Championship").trim().to_string())
+        .unwrap_or_default()
+}
+
+fn render_race_gtr2_instructions(root: &Path, race: &DatasetCsvRow) -> Result<String, String> {
+    let template = load_editor_html_template(root, "race_gtr2.html", DEFAULT_RACE_GTR2_TEMPLATE)?;
+    let name = row_value(race, "name").trim();
+    let venue = {
+        let configured = row_value(race, "venue_name").trim();
+        if configured.is_empty() {
+            infer_race_venue(name)
+        } else {
+            configured.to_string()
+        }
+    };
+    let race_class = {
+        let configured = row_value(race, "race_class").trim();
+        if configured.is_empty() {
+            let from_quest = editor_race_class(root, row_value(race, "quest_id"));
+            if from_quest.is_empty() {
+                "Open".to_string()
+            } else {
+                from_quest
+            }
+        } else {
+            configured.to_string()
+        }
+    };
+    let qualifying_sessions = row_value(race, "qualifying_sessions")
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|value| *value > 0)
+        .unwrap_or_else(|| {
+            editor_config_value(root, "gtr2_default_qualifying_sessions")
+                .parse::<u32>()
+                .ok()
+                .filter(|value| *value > 0)
+                .unwrap_or(1)
+        });
+    let qualifying = if qualifying_sessions <= 1 {
+        "Choose just one qualifying session".to_string()
+    } else {
+        format!("Choose {qualifying_sessions} qualifying sessions")
+    };
+    let laps = row_value(race, "race_distance_laps")
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|value| *value > 0)
+        .unwrap_or_else(|| {
+            editor_config_value(root, "gtr2_default_race_laps")
+                .parse::<u32>()
+                .ok()
+                .filter(|value| *value > 0)
+                .unwrap_or(10)
+        });
+    let distance = if laps > 0 {
+        format!("{laps} Laps")
+    } else {
+        "the event distance".to_string()
+    };
+    let race_time = {
+        let configured = row_value(race, "start_time").trim();
+        if configured.is_empty() {
+            editor_config_value(root, "gtr2_default_race_time")
+        } else {
+            configured.to_string()
+        }
+    };
+    let start_grid = {
+        let configured = row_value(race, "start_grid").trim();
+        if configured.is_empty() {
+            editor_config_value(root, "gtr2_default_start_grid")
+        } else {
+            configured.to_string()
+        }
+    };
+    let opponents = row_value(race, "opponent_count")
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|value| *value > 0)
+        .or_else(|| {
+            editor_config_value(root, "gtr2_default_opponents")
+                .parse::<u32>()
+                .ok()
+                .filter(|value| *value > 0)
+        })
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "full grid".to_string());
+    Ok(template
+        .replace("{track}", &venue)
+        .replace("{class}", &race_class)
+        .replace("{car}", "{car}")
+        .replace("{qualifying}", &qualifying)
+        .replace("{distance}", &distance)
+        .replace("{race_time}", &race_time)
+        .replace("{start_grid}", &start_grid)
+        .replace("{opponents}", &opponents))
 }
 
 fn render_editor_html_template(template: &str, values: &[(&str, &str)]) -> String {
@@ -10979,6 +11264,16 @@ fn get_dataset_editor_catalog(dataset_path: String) -> Result<DatasetEditorCatal
             organizer_image_path: row_value(row, "organizer_image_path").into(),
             description_html: row_value(row, "description_html").into(),
             image_path: row_value(row, "image_path").into(),
+            venue_name: row_value(row, "venue_name").into(),
+            race_class: row_value(row, "race_class").into(),
+            qualifying_sessions: row_value(row, "qualifying_sessions")
+                .parse()
+                .unwrap_or_default(),
+            race_distance_laps: row_value(row, "race_distance_laps")
+                .parse()
+                .unwrap_or_default(),
+            start_grid: row_value(row, "start_grid").into(),
+            opponent_count: row_value(row, "opponent_count").parse().unwrap_or_default(),
         })
         .collect();
     let championships = quest_rows
@@ -11192,6 +11487,7 @@ fn delete_dataset_entry(request: DatasetDeleteRequest) -> Result<(), String> {
             remove_dataset_file_if_unreferenced(&root, row_value(&event, "description_html"));
             remove_dataset_file_if_unreferenced(&root, row_value(&event, "image_path"));
             remove_dataset_file_if_unreferenced(&root, row_value(&event, "organizer_image_path"));
+            remove_dataset_file_if_unreferenced(&root, &format!("./html/{id}_gtr2.html"));
         }
         "championship" => {
             let quests_path = root.join("quests.csv");
@@ -11267,7 +11563,460 @@ fn delete_dataset_entry(request: DatasetDeleteRequest) -> Result<(), String> {
         }
         _ => return Err(format!("Unsupported dataset entry type: {}", request.kind)),
     }
-    increment_dataset_revision(&root)
+    Ok(())
+}
+
+const ADDON_CSV_FILES: &[&str] = &[
+    "objects.csv",
+    "costs.csv",
+    "cost_rules.csv",
+    "cost_rule_conditions.csv",
+    "events.csv",
+    "event_outcomes.csv",
+    "event_results.csv",
+    "quests.csv",
+    "championships.csv",
+    "obligations.csv",
+    "conditions.csv",
+    "condition_groups.csv",
+    "requirement_bindings.csv",
+    "effects.csv",
+    "effect_bindings.csv",
+    "numeric_modifiers.csv",
+    "sponsors.csv",
+    "encounter_config.csv",
+    "encounter_actions.csv",
+    "encounter_attributes.csv",
+    "encounter_objects.csv",
+    "encounter_opponents.csv",
+    "encounter_outcomes.csv",
+    "texts.csv",
+];
+
+fn addon_key_columns(file: &str) -> &'static [usize] {
+    match file {
+        "championships.csv" => &[0, 1],
+        "event_outcomes.csv" => &[0, 1],
+        "cost_rule_conditions.csv" => &[0, 1, 2, 3, 4],
+        _ => &[0],
+    }
+}
+
+fn normalize_addon_id(value: &str) -> Result<String, String> {
+    let id = dataset_car_id(value)?;
+    if id.is_empty() {
+        return Err("Add-on manifest must provide a non-empty id".into());
+    }
+    Ok(id)
+}
+
+fn safe_addon_path(name: &str) -> Result<PathBuf, String> {
+    let path = Path::new(name);
+    if path.is_absolute() {
+        return Err(format!("Add-on entry '{name}' uses an absolute path"));
+    }
+    let mut relative = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::Normal(part) => relative.push(part),
+            std::path::Component::CurDir => {}
+            _ => return Err(format!("Add-on entry '{name}' contains path traversal")),
+        }
+    }
+    if relative.as_os_str().is_empty() {
+        return Err(format!("Add-on entry '{name}' has an empty path"));
+    }
+    Ok(relative)
+}
+
+fn addon_entry_is_allowed(relative: &Path) -> bool {
+    let Some(first) = relative.components().next() else {
+        return false;
+    };
+    let std::path::Component::Normal(first) = first else {
+        return false;
+    };
+    let first = first.to_string_lossy();
+    if relative
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|extension| {
+            matches!(
+                extension.to_lowercase().as_str(),
+                "py" | "sh" | "exe" | "dll" | "so" | "dylib" | "js"
+            )
+        })
+    {
+        return false;
+    }
+    if first == "html" || first == "img" || first == "fonts" {
+        return true;
+    }
+    relative.components().count() == 1 && ADDON_CSV_FILES.iter().any(|file| *file == first.as_ref())
+}
+
+fn addon_row_key(headers: &[String], row: &DatasetCsvRow, indices: &[usize]) -> String {
+    indices
+        .iter()
+        .map(|index| {
+            headers
+                .get(*index)
+                .map(|header| row_value(row, header).trim().to_string())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+fn merge_addon_tables(staging: &Path, root: &Path) -> Result<(), String> {
+    for filename in ADDON_CSV_FILES {
+        let pack_path = staging.join(filename);
+        if !pack_path.is_file() {
+            continue;
+        }
+        let (pack_headers, pack_rows) = read_dataset_table(&pack_path)?;
+        if pack_headers.is_empty() || pack_rows.is_empty() {
+            continue;
+        }
+        let base_path = root.join(filename);
+        if !base_path.is_file() {
+            return Err(format!(
+                "Add-on table {filename} cannot be merged because the dataset has no such table"
+            ));
+        }
+        let (mut base_headers, mut base_rows) = read_dataset_table(&base_path)?;
+        let indices = addon_key_columns(filename);
+        let key_headers = indices
+            .iter()
+            .map(|index| {
+                pack_headers
+                    .get(*index)
+                    .cloned()
+                    .ok_or_else(|| format!("Add-on table {filename} has no key column"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if key_headers
+            .iter()
+            .any(|header| !base_headers.iter().any(|base| base == header))
+        {
+            return Err(format!(
+                "Add-on table {filename} uses a key column that the dataset does not have"
+            ));
+        }
+        let mut existing_keys = base_rows
+            .iter()
+            .map(|row| {
+                key_headers
+                    .iter()
+                    .map(|header| row_value(row, header).trim().to_string())
+                    .collect::<Vec<_>>()
+                    .join("|")
+            })
+            .collect::<HashSet<_>>();
+        let mut pack_keys = HashSet::new();
+        for row in &pack_rows {
+            let key = addon_row_key(&pack_headers, row, indices);
+            if key.trim_matches('|').trim().is_empty() {
+                return Err(format!(
+                    "Add-on table {filename} contains a row without a key"
+                ));
+            }
+            if !pack_keys.insert(key.clone()) {
+                return Err(format!(
+                    "Add-on table {filename} contains duplicate key '{key}'"
+                ));
+            }
+            if !existing_keys.insert(key.clone()) {
+                return Err(format!(
+                    "Add-on table {filename} would replace existing key '{key}'"
+                ));
+            }
+        }
+        for header in &pack_headers {
+            if !base_headers.iter().any(|base| base == header) {
+                base_headers.push(header.clone());
+            }
+        }
+        base_rows.extend(pack_rows);
+        write_dataset_table(&base_path, &base_headers, &base_rows)?;
+    }
+    Ok(())
+}
+
+fn addon_html_is_readable(path: &Path, text: &str) -> Result<(), String> {
+    if text.lines().count() <= 1 && text.len() > 200 {
+        return Err(format!(
+            "Add-on HTML {} must be human-readable, one element per line",
+            path.display()
+        ));
+    }
+    if text.lines().any(|line| line.len() > 1000) {
+        return Err(format!(
+            "Add-on HTML {} contains an overly long line; keep the HTML human-readable",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+fn copy_addon_assets(staging: &Path, root: &Path, added: &mut Vec<PathBuf>) -> Result<(), String> {
+    for folder in ["html", "img", "fonts"] {
+        let source_root = staging.join(folder);
+        if !source_root.is_dir() {
+            continue;
+        }
+        let mut stack = vec![source_root.clone()];
+        while let Some(directory) = stack.pop() {
+            for entry in std::fs::read_dir(&directory)
+                .map_err(|error| format!("Cannot read add-on assets: {error}"))?
+            {
+                let entry = entry.map_err(|error| format!("Cannot read add-on asset: {error}"))?;
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                let relative = path
+                    .strip_prefix(staging)
+                    .map_err(|error| format!("Cannot resolve add-on asset path: {error}"))?;
+                let destination = root.join(relative);
+                if destination.exists() {
+                    return Err(format!(
+                        "Add-on would replace existing asset {}",
+                        destination.display()
+                    ));
+                }
+                if path.extension().and_then(|value| value.to_str()) == Some("html") {
+                    let text = std::fs::read_to_string(&path)
+                        .map_err(|error| format!("Cannot read add-on HTML: {error}"))?;
+                    addon_html_is_readable(&path, &text)?;
+                }
+                if let Some(parent) = destination.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|error| format!("Cannot create asset folder: {error}"))?;
+                }
+                std::fs::copy(&path, &destination)
+                    .map_err(|error| format!("Cannot install add-on asset: {error}"))?;
+                added.push(destination);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_addon_asset_references(staging: &Path, root: &Path) -> Result<(), String> {
+    for filename in ADDON_CSV_FILES {
+        let pack_path = staging.join(filename);
+        if !pack_path.is_file() {
+            continue;
+        }
+        let (headers, rows) = read_dataset_table(&pack_path)?;
+        for row in rows {
+            for header in &headers {
+                let value = row_value(&row, header).trim();
+                let relative = value
+                    .strip_prefix("./")
+                    .or_else(|| value.strip_prefix(".\\"))
+                    .or_else(|| (!value.starts_with('/')).then_some(value));
+                let Some(relative) = relative else {
+                    continue;
+                };
+                if !(relative.starts_with("img/")
+                    || relative.starts_with("html/")
+                    || relative.starts_with("fonts/"))
+                {
+                    continue;
+                }
+                let package_asset = staging.join(relative);
+                let dataset_asset = root.join(relative);
+                if !package_asset.exists() && !dataset_asset.exists() {
+                    return Err(format!(
+                        "Add-on references missing asset '{value}' in {filename}"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn import_addon_from_archive(root: &Path, archive_path: &Path) -> Result<DatasetAddonInfo, String> {
+    let file = std::fs::File::open(archive_path)
+        .map_err(|error| format!("Cannot open add-on archive: {error}"))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|error| format!("Cannot read add-on archive: {error}"))?;
+    let mut manifest_text = String::new();
+    let mut manifest_file = archive
+        .by_name("addon.json")
+        .map_err(|_| "Add-on archive must contain addon.json at its root".to_string())?;
+    manifest_file
+        .read_to_string(&mut manifest_text)
+        .map_err(|error| format!("Cannot read add-on manifest: {error}"))?;
+    drop(manifest_file);
+    let mut manifest: DatasetAddonManifest = serde_json::from_str(&manifest_text)
+        .map_err(|error| format!("Cannot parse add-on manifest: {error}"))?;
+    manifest.id = normalize_addon_id(&manifest.id)?;
+    if manifest.name.trim().is_empty() {
+        return Err("Add-on manifest must provide a name".into());
+    }
+    let catalog = GameCatalog::load_from_directory(root);
+    let dataset_id = dataset_identity(&root.to_string_lossy(), &catalog);
+    if !manifest.base_dataset_id.trim().is_empty() && manifest.base_dataset_id.trim() != dataset_id
+    {
+        return Err(format!(
+            "Add-on targets dataset '{}', but the selected dataset is '{}'",
+            manifest.base_dataset_id, dataset_id
+        ));
+    }
+    let current_revision = config_u32(&catalog, "dataset_revision", 1);
+    if manifest.base_dataset_revision != 0 && manifest.base_dataset_revision != current_revision {
+        return Err(format!(
+            "Add-on targets dataset revision {}, but the current revision is {}",
+            manifest.base_dataset_revision, current_revision
+        ));
+    }
+    let mut registry = read_addon_registry(root)?;
+    if registry.addons.iter().any(|addon| addon.id == manifest.id) {
+        return Err(format!("Add-on '{}' is already installed", manifest.id));
+    }
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    let staging = std::env::temp_dir().join(format!("ttrpg-addon-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&staging)
+        .map_err(|error| format!("Cannot create add-on staging folder: {error}"))?;
+
+    let mut extracted = HashSet::new();
+    for index in 0..archive.len() {
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|error| format!("Cannot read add-on entry: {error}"))?;
+        if entry.is_dir() {
+            continue;
+        }
+        if entry
+            .unix_mode()
+            .is_some_and(|mode| mode & 0o170000 == 0o120000)
+        {
+            return Err("Add-on archives must not contain symbolic links".into());
+        }
+        let Some(enclosed) = entry.enclosed_name() else {
+            return Err(format!(
+                "Add-on entry '{}' contains path traversal",
+                entry.name()
+            ));
+        };
+        let enclosed_text = enclosed.to_string_lossy();
+        let relative = safe_addon_path(enclosed_text.as_ref())?;
+        if relative == Path::new("addon.json") {
+            continue;
+        }
+        if !addon_entry_is_allowed(&relative) {
+            return Err(format!(
+                "Add-on entry '{}' is not allowed. Content packs may add CSV tables and html, img, or fonts assets.",
+                relative.display()
+            ));
+        }
+        if !extracted.insert(relative.clone()) {
+            return Err(format!(
+                "Add-on archive contains duplicate entry '{}'",
+                relative.display()
+            ));
+        }
+        let destination = staging.join(&relative);
+        if let Some(parent) = destination.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| format!("Cannot create add-on folder: {error}"))?;
+        }
+        let mut output = std::fs::File::create(&destination)
+            .map_err(|error| format!("Cannot extract add-on entry: {error}"))?;
+        std::io::copy(&mut entry, &mut output)
+            .map_err(|error| format!("Cannot extract add-on entry: {error}"))?;
+    }
+
+    let mut backups: HashMap<PathBuf, Vec<u8>> = HashMap::new();
+    for filename in ADDON_CSV_FILES {
+        let base_path = root.join(filename);
+        if staging.join(filename).is_file() && base_path.is_file() {
+            let bytes = std::fs::read(&base_path)
+                .map_err(|error| format!("Cannot back up {filename}: {error}"))?;
+            backups.insert(base_path, bytes);
+        }
+    }
+    let mut added_assets: Vec<PathBuf> = Vec::new();
+    let result = (|| -> Result<(), String> {
+        merge_addon_tables(&staging, root)?;
+        copy_addon_assets(&staging, root, &mut added_assets)?;
+        validate_addon_asset_references(&staging, root)?;
+        let report = validate_dataset_directory(root);
+        if !report.is_valid() {
+            return Err(format!(
+                "Add-on validation failed: {}",
+                report.errors.join("; ")
+            ));
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        for (path, bytes) in backups {
+            let _ = std::fs::write(&path, bytes);
+        }
+        for path in added_assets.iter().rev() {
+            let _ = std::fs::remove_file(path);
+        }
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(error);
+    }
+
+    registry.addons.push(manifest.clone());
+    registry
+        .addons
+        .sort_by(|left, right| left.id.cmp(&right.id));
+    if let Err(error) = write_addon_registry(root, &registry) {
+        for (path, bytes) in backups {
+            let _ = std::fs::write(&path, bytes);
+        }
+        for path in added_assets.iter().rev() {
+            let _ = std::fs::remove_file(path);
+        }
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(error);
+    }
+    GameCatalog::clear_cached_directory(root);
+    let _ = std::fs::remove_dir_all(&staging);
+    Ok(DatasetAddonInfo {
+        id: manifest.id,
+        name: manifest.name,
+        version: manifest.version,
+        description: manifest.description,
+    })
+}
+
+#[tauri::command]
+fn import_dataset_addon(
+    dataset_path: String,
+    archive_path: String,
+) -> Result<DatasetAddonInfo, String> {
+    let root = dataset_editor_root(&dataset_path)?;
+    import_addon_from_archive(&root, Path::new(&archive_path))
+}
+
+#[tauri::command]
+fn list_dataset_addons(dataset_path: String) -> Result<Vec<DatasetAddonInfo>, String> {
+    let root = dataset_editor_root(&dataset_path)?;
+    let registry = read_addon_registry(&root)?;
+    Ok(registry
+        .addons
+        .into_iter()
+        .map(|addon| DatasetAddonInfo {
+            id: addon.id,
+            name: addon.name,
+            version: addon.version,
+            description: addon.description,
+        })
+        .collect())
 }
 
 #[tauri::command]
@@ -11607,6 +12356,21 @@ const DEFAULT_RACE_HTML_TEMPLATE: &str = r#"<!doctype html>
     </div>
   </body>
 </html>"#;
+
+const DEFAULT_RACE_GTR2_TEMPLATE: &str = r#"<p>GTR2 instructions for most fidelity:</p>
+<p>Enter 'Race Weekend'</p>
+<ul>
+  <li>Circuit: {track}</li>
+  <li>Class: {class}</li>
+  <li>Car: {car}</li>
+  <li>Qualifying: {qualifying}</li>
+  <li>Distance: {distance}</li>
+  <li>Race Start Time: {race_time}</li>
+  <li>Start Grid: {start_grid}</li>
+  <li>Opponents: {opponents}</li>
+</ul>
+<p>... and adapt the rest to your skills.</p>
+"#;
 
 const DEFAULT_JOB_HTML_TEMPLATE: &str = r#"<!doctype html>
 <html lang="en">
@@ -12032,7 +12796,6 @@ fn save_dataset_job(request: DatasetJobRequest) -> Result<DatasetEditorJob, Stri
         ),
     )
     .map_err(|error| format!("Cannot save job HTML: {error}"))?;
-    increment_dataset_revision(&root)?;
     Ok(DatasetEditorJob {
         id,
         name: request.name.trim().into(),
@@ -12222,7 +12985,6 @@ fn save_dataset_venture(request: DatasetVentureRequest) -> Result<DatasetEditorV
         venture_html(&template, &venture, &request.description),
     )
     .map_err(|error| format!("Cannot save venture HTML: {error}"))?;
-    increment_dataset_revision(&root)?;
     Ok(DatasetEditorVenture {
         id,
         activity_type: request.activity_type,
@@ -12359,6 +13121,14 @@ fn save_dataset_race(request: DatasetRaceRequest) -> Result<DatasetEditorRace, S
     {
         return Err("Race name, non-negative day, entry fee, and reward pool are required".into());
     }
+    if request.qualifying_sessions.is_some_and(|value| value < 1)
+        || request.race_distance_laps.is_some_and(|value| value < 1)
+        || request.opponent_count.is_some_and(|value| value < 1)
+    {
+        return Err(
+            "Qualifying sessions, race distance, and opponent count must be positive".into(),
+        );
+    }
     let root = dataset_editor_root(&request.dataset_path)?;
     let path = root.join("events.csv");
     let (headers, mut rows) = read_dataset_table(&path)?;
@@ -12434,6 +13204,84 @@ fn save_dataset_race(request: DatasetRaceRequest) -> Result<DatasetEditorRace, S
     set_row_value(&mut race, "organizer_image_path", &organizer_image_path);
     set_row_value(&mut race, "resolution_method", "manual");
     set_row_value(&mut race, "success_rate", "1");
+    let is_race = request
+        .tags
+        .split(';')
+        .any(|tag| tag.trim().eq_ignore_ascii_case("race"));
+    if is_race {
+        let venue_name = request
+            .venue_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                let existing = row_value(&race, "venue_name").trim();
+                if existing.is_empty() {
+                    infer_race_venue(&request.name)
+                } else {
+                    existing.to_string()
+                }
+            });
+        set_row_value(&mut race, "venue_name", venue_name);
+        let race_class = request
+            .race_class
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                let existing = row_value(&race, "race_class").trim();
+                if existing.is_empty() {
+                    editor_race_class(&root, request.quest_id.trim())
+                } else {
+                    existing.to_string()
+                }
+            });
+        set_row_value(&mut race, "race_class", race_class);
+        let qualifying_sessions = request
+            .qualifying_sessions
+            .filter(|value| *value > 0)
+            .map(|value| value.to_string())
+            .or_else(|| {
+                let existing = row_value(&race, "qualifying_sessions").trim();
+                (!existing.is_empty()).then(|| existing.to_string())
+            })
+            .unwrap_or_else(|| "1".to_string());
+        set_row_value(&mut race, "qualifying_sessions", qualifying_sessions);
+        let race_distance_laps = request
+            .race_distance_laps
+            .filter(|value| *value > 0)
+            .map(|value| value.to_string())
+            .or_else(|| {
+                let existing = row_value(&race, "race_distance_laps").trim();
+                (!existing.is_empty()).then(|| existing.to_string())
+            })
+            .unwrap_or_else(|| "10".to_string());
+        set_row_value(&mut race, "race_distance_laps", race_distance_laps);
+        let start_grid = request
+            .start_grid
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                let existing = row_value(&race, "start_grid").trim();
+                (!existing.is_empty()).then(|| existing.to_string())
+            })
+            .unwrap_or_else(|| "Rolling".to_string());
+        set_row_value(&mut race, "start_grid", start_grid);
+        let opponent_count = request
+            .opponent_count
+            .filter(|value| *value > 0)
+            .map(|value| value.to_string())
+            .or_else(|| {
+                let existing = row_value(&race, "opponent_count").trim();
+                (!existing.is_empty()).then(|| existing.to_string())
+            })
+            .unwrap_or_else(|| "19".to_string());
+        set_row_value(&mut race, "opponent_count", opponent_count);
+    }
     rows.push(race.clone());
     write_dataset_table(&path, &headers, &rows)?;
     update_dataset_references(&root, &old_id, &id)?;
@@ -12465,8 +13313,16 @@ fn save_dataset_race(request: DatasetRaceRequest) -> Result<DatasetEditorRace, S
         event_html(&race_template, &race, &request.description),
     )
     .map_err(|error| error.to_string())?;
+    if is_race {
+        std::fs::write(
+            html_dir.join(format!("{id}_gtr2.html")),
+            render_race_gtr2_instructions(&root, &race)?,
+        )
+        .map_err(|error| error.to_string())?;
+    }
     if old_id != id {
         remove_dataset_file_if_unreferenced(&root, &format!("./html/{old_id}.html"));
+        remove_dataset_file_if_unreferenced(&root, &format!("./html/{old_id}_gtr2.html"));
         if old_image_path.as_deref() != Some(image_path.as_str()) {
             if let Some(old_image_path) = old_image_path {
                 remove_dataset_file_if_unreferenced(&root, &old_image_path);
@@ -12478,7 +13334,6 @@ fn save_dataset_race(request: DatasetRaceRequest) -> Result<DatasetEditorRace, S
             }
         }
     }
-    increment_dataset_revision(&root)?;
     Ok(DatasetEditorRace {
         id: id.clone(),
         event_type: request.event_type.unwrap_or_else(|| "race".into()),
@@ -12494,6 +13349,18 @@ fn save_dataset_race(request: DatasetRaceRequest) -> Result<DatasetEditorRace, S
         organizer_image_path,
         description_html: format!("./html/{id}.html"),
         image_path,
+        venue_name: row_value(&race, "venue_name").into(),
+        race_class: row_value(&race, "race_class").into(),
+        qualifying_sessions: row_value(&race, "qualifying_sessions")
+            .parse()
+            .unwrap_or_default(),
+        race_distance_laps: row_value(&race, "race_distance_laps")
+            .parse()
+            .unwrap_or_default(),
+        start_grid: row_value(&race, "start_grid").into(),
+        opponent_count: row_value(&race, "opponent_count")
+            .parse()
+            .unwrap_or_default(),
     })
 }
 
@@ -12649,7 +13516,6 @@ fn save_dataset_championship(
             }
         }
     }
-    increment_dataset_revision(&root)?;
     Ok(DatasetEditorChampionship {
         id: id.clone(),
         name: request.name.trim().into(),
@@ -12930,6 +13796,8 @@ pub fn run() {
             load_dataset_text,
             get_dataset_editor_catalog,
             delete_dataset_entry,
+            import_dataset_addon,
+            list_dataset_addons,
             save_dataset_car,
             save_dataset_race,
             save_dataset_championship,
@@ -13029,10 +13897,11 @@ mod tests {
             .characteristics
             .insert("budget".into(), 100_000.0);
         buy_object_for_sim(&mut game, "open_trailer").expect("trailer should be affordable");
-        buy_object_for_sim(&mut game, "alfa_mito").expect("car should be affordable");
+        buy_object_for_sim(&mut game, "hot_hatch_200_alfa_romeo_mito")
+            .expect("car should be affordable");
         let car = game
             .catalog
-            .object("alfa_mito")
+            .object("hot_hatch_200_alfa_romeo_mito")
             .expect("car definition should exist");
         assert!(missing_object_prerequisites(&game, car).is_empty());
 
@@ -13205,7 +14074,7 @@ mod tests {
 
         assert_eq!(
             error,
-            "Cannot acquire 'Manager': you don't have enough money"
+            "Cannot acquire 'Manager - Level 1': you don't have enough money"
         );
     }
 
@@ -13615,7 +14484,7 @@ mod tests {
             .catalog
             .objects
             .iter()
-            .find(|object| object.id == "viper_gtsr")
+            .find(|object| object.id == "chrysler_viper_gts_r")
             .cloned()
             .expect("dataset should contain the Viper");
         let mut owned_vehicle = build_owned_object(&vehicle, &mut game, false, 0);
@@ -13700,7 +14569,7 @@ mod tests {
         let error = validate_event_entry(&game, &event, "")
             .expect_err("a vehicle is still required for entry");
         assert!(
-            error.contains("vehicle"),
+            error.contains("vehicle") || error.contains("car"),
             "the premium helmet should satisfy the helmet requirement before vehicle validation: {error}"
         );
     }
@@ -14723,7 +15592,7 @@ mod tests {
             .catalog
             .objects
             .iter()
-            .find(|object| object.id == "ford_fiesta")
+            .find(|object| object.id == "hot_hatch_200_ford_fiesta")
             .cloned()
             .expect("dataset should contain the Ford Fiesta");
         let fiesta = build_owned_object(&fiesta_definition, &mut game, true, 0);
@@ -14978,5 +15847,83 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn addon_paths_are_confined_to_the_dataset_pack_layout() {
+        assert!(super::safe_addon_path("../objects.csv").is_err());
+        assert!(super::safe_addon_path("/tmp/objects.csv").is_err());
+        assert!(super::safe_addon_path("objects.csv").is_ok());
+        assert!(super::addon_entry_is_allowed(Path::new("objects.csv")));
+        assert!(super::addon_entry_is_allowed(Path::new("html/track.html")));
+        assert!(super::addon_entry_is_allowed(Path::new("img/track.jpeg")));
+        assert!(!super::addon_entry_is_allowed(Path::new(
+            "plugins/track.py"
+        )));
+        assert!(!super::addon_entry_is_allowed(Path::new("html/track.js")));
+        assert!(!super::addon_entry_is_allowed(Path::new("saves/Angel.db")));
+    }
+
+    #[test]
+    fn addon_mismatch_reports_missing_and_new_packs() {
+        let message = super::addon_mismatch_message(&["japanese".into()], &["openwheel".into()])
+            .expect("missing add-on packs should mismatch");
+        assert!(message.contains("japanese"));
+        assert!(!message.contains("openwheel"));
+        assert!(super::addon_mismatch_message(
+            &["b".into(), "a".into()],
+            &["a".into(), "b".into()]
+        )
+        .is_none());
+        assert!(
+            super::addon_mismatch_message(&[], &["new_pack".into()]).is_none(),
+            "newly installed additive packs should remain loadable"
+        );
+    }
+
+    #[test]
+    fn addon_import_merges_additive_rows_and_registers_the_pack() {
+        use std::io::Write as _;
+
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/cooking");
+        let root =
+            std::env::temp_dir().join(format!("ttrpg-addon-import-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        for entry in std::fs::read_dir(&source).unwrap() {
+            let entry = entry.unwrap();
+            if entry.path().is_file() {
+                std::fs::copy(entry.path(), root.join(entry.file_name())).unwrap();
+            }
+        }
+        let archive_path = root.with_extension("zip");
+        let file = std::fs::File::create(&archive_path).unwrap();
+        let mut archive = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        archive.start_file("addon.json", options).unwrap();
+        archive
+            .write_all(
+                br#"{"id":"cooking_extra","name":"Cooking extra","version":"1.0","base_dataset_revision":1}"#,
+            )
+            .unwrap();
+        archive.start_file("objects.csv", options).unwrap();
+        archive
+            .write_all(
+                b"id,type,name,price,requirement_group,transfer_policy,rental_duration_days,rental_cost,return_required,consume_policy\nnew_pan,equipment,New pan,5,,rental,2,5,false,never\n",
+            )
+            .unwrap();
+        archive.finish().unwrap();
+
+        let info = super::import_addon_from_archive(&root, &archive_path).unwrap();
+        assert_eq!(info.id, "cooking_extra");
+        let catalog = crate::engine::loader::GameCatalog::load_from_directory(&root);
+        assert!(catalog.objects.iter().any(|object| object.id == "new_pan"));
+        let registry = super::read_addon_registry(&root).unwrap();
+        assert_eq!(registry.addons.len(), 1);
+        assert_eq!(registry.addons[0].id, "cooking_extra");
+
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_file(&archive_path);
     }
 }

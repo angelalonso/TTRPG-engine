@@ -395,8 +395,15 @@ Tauri backend.
 It provides **Add car** and **Edit car** buttons, updates related catalog
 tables and stable-ID references, confirms calculated maintenance costs,
 normalizes images to 800x600, creates 400x300 thumbnails, and regenerates the
-standard vehicle HTML page. Each saved change increments `dataset_revision`
-and must retain its matching migration fixture and regression test.
+standard vehicle HTML page. Content-only authoring does **not** increment the
+save-compatibility `dataset_revision`; only changes to persisted state, stable
+identities, or serialized semantics require a new revision with its matching
+migration fixture and regression test.
+
+The editor also provides an **Add-on packs** section with **Import add-on
+(.zip)**. Add-ons are additive content packs containing an `addon.json`
+manifest plus optional CSV rows and `html/`, `img/`, or `fonts/` assets. See
+[`docs/ADDONS.md`](docs/ADDONS.md) for the pack format and validation rules.
 
 `dataset_editor.py` remains as a legacy guided authoring library for helper
 compatibility tests; it is not connected to the game UI.

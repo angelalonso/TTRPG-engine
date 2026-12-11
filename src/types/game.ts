@@ -156,6 +156,11 @@ export interface EventData {
   resolution_method: ResolutionMethod;
   success_rate: number;
   race_class?: string;
+  venue_name?: string;
+  qualifying_sessions?: number;
+  race_distance_laps?: number;
+  start_grid?: string;
+  opponent_count?: number;
   reliability?: number;
   home_track_bonus?: number;
   preparation_bonus?: number;
@@ -453,6 +458,7 @@ export interface GameState {
   catalog: GameCatalog;
   frozen_definitions?: FrozenDefinitions;
   dataset_path: string;
+  dataset_addons?: string[];
   time_speed: TimeSpeed;
   current_day: number;
   days_per_year: number;

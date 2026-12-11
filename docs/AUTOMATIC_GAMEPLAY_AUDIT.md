@@ -343,9 +343,12 @@ tests before being adopted.
   driving performance.
 - Add replay tests for action masks, illegal-action rejection, deterministic
   seeds, checkpoint restore, interrupted runs, and resumed output.
-- Any price, sponsor, calendar, or progression change must increment
-  `dataset_revision`, add a one-step migration from the current revision, add a
-  serialized fixture and regression test, and update `docs/SAVE_FORMAT.md`.
+- Price, sponsor, calendar, progression, presentation, and content-only changes
+  do not increment the save-compatibility `dataset_revision`; they are audited
+  through the dataset fingerprint. Changes to persisted state, stable
+  identities, or serialized semantics must increment the appropriate version,
+  add a one-step migration, add a serialized fixture and regression test, and
+  update `docs/SAVE_FORMAT.md`.
 - Reject newer save versions without modifying the original save file.
 
 ### 9. Improve content and generated assets

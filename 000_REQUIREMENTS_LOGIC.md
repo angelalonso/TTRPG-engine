@@ -102,7 +102,11 @@ check combinations of:
 
 Requirement failures are returned as meaningful explanations so the GUI can
 show missing licences, cars, equipment, services, insurance, funds, stamina,
-or other blockers.
+or other blockers. Eligibility failures identify the requirement category and
+the allowed set using dataset display names. Satisfied non-vehicle alternatives
+are omitted from the vehicle-eligibility line, and the GUI presents one
+deduplicated line per failure rather than repeating the event name or selected
+object name.
 
 Requirement groups support reusable alternatives. For example, a dataset can
 define a generic helmet requirement that accepts any object in the helmet
@@ -343,6 +347,9 @@ An event can define:
 - XP and reputation effects;
 - descriptions and images;
 - optional per-event GTR2 instruction HTML at `html/<event_id>_gtr2.html`;
+- optional race-guidance metadata: `venue_name`, `race_class`,
+  `qualifying_sessions`, `race_distance_laps`, `start_grid`, and
+  `opponent_count`, all with dataset-configuration fallbacks;
 - HTML descriptions may contain multiple local images. The generic engine keeps
   their document order and asset paths in the dataset boundary so the GUI can
   derive presentation thumbnails without adding racing-specific fields. Table
@@ -704,39 +711,25 @@ a real image for the same stable ID, loading uses the current image path while
 keeping the captured rules and rewards. A later dataset revision changes prices and rules for future
 acquisitions and newly joined content without rewriting those snapshots.
 
-The current `gtr2career` dataset is revision **157**. Recent migrations cover:
+The current `gtr2career` dataset is revision **1**. It is the public baseline;
+the historical revision chain is no longer maintained. Saves from legacy
+revision 0 are adopted by revision 1 without changing campaign state.
+Pre-baseline saves created before the reset must be converted once with
+`tools/convert_save_to_dataset_baseline.py`, which rewrites only the stored
+dataset revision number and preserves the original database as a
+`.pre-baseline-reset.bak` file.
 
-- trailer ID renames;
-- the Renault Megane stable-ID rename to
-  `hot_hatch_300_renault_megane_rs`, including saved inventory definitions,
-  frozen event requirements, maintenance-cost references, generated HTML/image
-  references, sponsor contract car IDs, and the sponsored-vehicle trailer
-  repair. Instance IDs and captured gameplay state are preserved;
-- vehicle-specific maintenance-cost normalization;
-- vehicle HTML regeneration and BMW M3 GTR page separation;
-- removal of redundant vehicle HTML boilerplate;
-- vehicle image centering;
-- red vehicle catalog borders and CSS override behavior;
-- relative dataset icon paths;
-- the structured dependency manifest;
-- conservative, source-documented vehicle purchase-price updates.
-- sponsor charisma scaling and regenerated gear/insurance descriptions.
-- licence asset-path normalization and complete licence catalogue visibility.
-- vehicle catalog layout and concise, vehicle-name-free maintenance labels.
-- monthly insurance billing with no upfront insurance purchase fee.
-- event HTML image assets used by the race-table thumbnail presentation.
-- concise commitment review popup labels and removal of its conditional forecast.
-- event and championship HTML reward presentation with charisma combined into
-  the first-position reward.
-- sponsor licence references use stable current licence IDs rather than
-  obsolete catalogue aliases.
-- work activity ID renames, generated job HTML, and synchronized job image
-  and thumbnail assets.
-- the dataset-driven graphite, cream, and muted-red visual theme used by the
-  application controls.
+`dataset_revision` is the **save-compatibility** revision. Content-only dataset
+edits do not increment it. It changes only when persisted state, stable
+identities, or serialized semantics change, and each such change still requires
+a one-step migration, fixture, regression test, and `docs/SAVE_FORMAT.md`
+update. Ordinary catalog authoring, generated HTML, images, prices, event
+eligibility, and add-on pack content are audited through the dataset SHA-256
+fingerprint stored on the save instead.
 
-Schema version 7 adds the persisted `achievement_history` collection.
-Pre-v7 saves migrate with an empty collection. When the save is decoded, the
+Schema version 8 adds the persisted `dataset_addons` set. Pre-v8 saves migrate
+with an empty add-on set. Schema version 7 added `achievement_history`;
+pre-v7 saves migrate with an empty collection. When the save is decoded, the
 engine backfills entries from owned championship trophies and from completed
 championship seasons stored in `championship_results`; a completed-season
 repair computes final standings, creates missing top-three trophies, and marks
@@ -749,7 +742,17 @@ compatibility. They do not move racing rules into the engine.
 
 The loader reads CSV and optional content files from the selected dataset
 folder. It reports warnings for unsupported optional columns and errors for
-invalid or unresolved required data.
+invalid or unresolved required data. Installed add-on packs are merged
+additively into the selected dataset before validation; the installed pack IDs
+are recorded in `addons/installed.json`. The loader remains dataset-agnostic.
+
+Add-on packs are content-only. They may add approved CSV rows and `html/`,
+`img/`, or `fonts/` assets, but may not replace existing stable IDs or files,
+contain executable code, use absolute or parent-traversal paths, or include
+minified HTML. The effective add-on set is part of save compatibility:
+every pack listed in `GameState.dataset_addons` must be installed when loading
+a campaign. Newly installed additive packs are allowed; they are added to the
+campaign's active set when it is saved again.
 
 Validation checks include:
 
@@ -811,17 +814,21 @@ dataset. It must:
   full-height vehicle image;
 - pre-fill current values when editing and update all stable-ID references,
   images, HTML paths, and generated cost IDs when the ID changes;
-- increment `dataset_revision` and keep a one-step migration, serialized
-  fixture, and regression test for the new revision.
+- leave the save-compatibility `dataset_revision` unchanged for ordinary
+  catalog authoring; increment it only when persisted state, stable
+  identities, or serialized semantics change, with the corresponding one-step
+  migration, serialized fixture, and regression test.
 
-Dataset authoring does not modify campaign save files directly. The resulting
-dataset revision is still used for save compatibility and frozen-definition
-validation.
+Dataset authoring does not modify campaign save files directly. The dataset
+SHA-256 fingerprint and the installed add-on set continue to provide save
+audit and frozen-definition validation.
 
 The native Dataset Editor also provides core race and championship authoring.
 Race editing covers event identity, schedule, fees, reward pool, tags,
-requirements, and championship linkage. Licence and vehicle/equipment
-requirements are stable-ID selections sourced from `objects.csv`.
+requirements, championship linkage, and optional race-guidance metadata
+(`venue_name`, `race_class`, `qualifying_sessions`, `race_distance_laps`,
+`start_grid`, `opponent_count`). Licence and vehicle/equipment requirements are
+stable-ID selections sourced from `objects.csv`.
 Championship editing covers quest identity, join fee, licence, level, rewards,
 description, and the ordered `championships.csv` event composition. It can
 include races, test days, and other event types, and allows replacement and
@@ -861,6 +868,8 @@ The active dataset contains:
   download URLs;
 - `img/`: dataset images and icons;
 - `html/`: dataset descriptions and catalog pages;
+- `html/templates/race_gtr2.html`: the shared generated GTR2 guidance page;
+- `addons/installed.json`: installed additive add-on pack registry;
 - `html/templates/job_template.html`: the shared generated work-activity page;
 - `gtr2career_vehicles_*.csv`, `gtr2career_events.csv`, and
   `gtr2career_quests.csv` exports outside the dataset folder are
@@ -877,6 +886,8 @@ National A licence, and every BTCC car requires a motorhome.
 
 The dataset can be replaced by another dataset without changing the generic
 engine, provided it supplies the required schema and valid references.
+Add-on packs extend the selected dataset additively without replacing the
+dataset family identity or the save-compatibility revision.
 
 Catalog export tooling offers an interactive choice among cars, race gear,
 races and championships, and money-making items. The selected export is

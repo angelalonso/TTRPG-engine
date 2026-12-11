@@ -1,5 +1,5 @@
 variable,value
-dataset_revision,157
+dataset_revision,1
 xp_name,XP
 forecast_title,Resource forecast
 forecast_days,30
@@ -145,7 +145,33 @@ activity_cost_name,Cost
 activity_success_name,Success
 activity_return_name,Return
 inventory_tab_drivers_room_name,Driver's room
-inventory_tab_drivers_room_types,equipment;license;insurance
+inventory_tab_drivers_room_types,equipment;license;insurance;trailer
 inventory_tab_achievements_name,achievements
 inventory_tab_achievements_types,achievements
-gtr2_default_instructions,"Go to 'Race Weekend' and choose: Track: {track} / Car: {car} / Opponents: {opponents} / Race Time: {race_time} / Qualy session, then complete the whole race and click below on the 'Continue button'"
+gtr2_default_instructions,"<p>GTR2 instructions for most fidelity:</p>
+<p>Enter 'Race Weekend'</p>
+<ul>
+  <li>Circuit: {track}</li>
+  <li>Class: {class}</li>
+  <li>Car: {car}</li>
+  <li>Qualifying: {qualifying}</li>
+  <li>Distance: {distance}</li>
+  <li>Race Start Time: {race_time}</li>
+  <li>Start Grid: {start_grid}</li>
+  <li>Opponents: {opponents}</li>
+</ul>
+<p>... and adapt the rest to your skills.</p>"
+gtr2_default_class,Open
+gtr2_default_qualifying_sessions,1
+gtr2_default_race_laps,10
+gtr2_default_race_time,15:00
+gtr2_default_start_grid,Rolling
+gtr2_default_opponents,19
+driver_room_sponsors_name,Sponsors
+driver_room_insurance_name,Insurance
+driver_room_licences_name,Licences
+driver_room_trailers_name,Trailers
+driver_room_helmets_name,Helmets
+driver_room_gloves_name,Gloves
+driver_room_suits_name,Suits
+driver_room_boots_name,Boots

@@ -21,6 +21,7 @@ export const useGameEffects = ({
   setPlayerImage,
 }: UseGameEffectsOptions) => {
   useEffect(() => {
+    if (!gameState) return;
     getThemeColors()
       .then((colors) => {
         for (const [elementId, color] of Object.entries(colors)) {
@@ -28,7 +29,7 @@ export const useGameEffects = ({
         }
       })
       .catch((error) => setMessage(String(error)));
-  }, [setMessage]);
+  }, [gameState?.dataset_path, setMessage]);
 
   useEffect(() => {
     if (!gameState || gameState.time_speed === 'Paused' || gameState.pending_alerts.length > 0) return;
