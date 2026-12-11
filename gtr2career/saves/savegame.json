@@ -1895,10 +1895,13 @@
         "inventory_name": "Garage",
         "budget_name": "Budget",
         "starting_age_days": "6570",
+        "speed_icon_paused": "/img/pause.svg",
         "inventory_tab_office_types": "equipment;license",
         "age_name": "Age",
+        "speed_icon_normal": "/img/normal.svg",
         "market_category_license": "Licences",
         "currency_symbol": "£",
+        "save_icon": "/img/save.svg",
         "days_per_year": "365",
         "event_plural": "Races",
         "year_name": "Year",
@@ -1906,13 +1909,17 @@
         "daily_stamina_recovery": "1",
         "market_category_vehicle": "Cars",
         "day_name": "Day",
+        "speed_icon_fastest": "/img/fastest.svg",
         "object_plural": "Cars",
         "weekend_stamina_recovery": "1",
         "market_category_equipment": "Race Gear",
         "dealer_name": "Racing Market",
         "inventory_tab_office_name": "Office",
+        "speed_icon_fast": "/img/fast.svg",
+        "load_icon": "/img/load.svg",
         "object_name": "Car",
-        "real_time_mode_name": "Real-time mode"
+        "real_time_mode_name": "Real-time mode",
+        "settings_icon": "/img/settings.svg"
       }
     }
   },

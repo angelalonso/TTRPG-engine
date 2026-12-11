@@ -442,9 +442,16 @@ export interface Player {
   dead?: boolean;
 }
 
+export interface FrozenDefinitions {
+  objects?: Array<Partial<ObjectData> & { id: string }>;
+  events?: Array<Partial<EventData> & { id: string }>;
+  quests?: Array<Partial<QuestData> & { id: string }>;
+}
+
 export interface GameState {
   player: Player;
   catalog: GameCatalog;
+  frozen_definitions?: FrozenDefinitions;
   dataset_path: string;
   time_speed: TimeSpeed;
   current_day: number;

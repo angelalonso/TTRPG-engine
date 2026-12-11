@@ -1,8 +1,15 @@
 # Save format and compatibility
 
-Dataset revision 139 is the current `gtr2career` dataset revision. It preserves
-serialized campaign state while updating targeted event and championship HTML
-reward presentation. Revision 41 renamed the stable trailer
+Dataset revision 157 is the current `gtr2career` dataset revision. It preserves
+serialized campaign state while renaming the Renault Megane stable ID to
+`hot_hatch_300_renault_megane_rs` and migrating saved car, maintenance, event,
+sponsor, image, and generated-page references. Revisions 148 through 157 are
+available as one-step migrations; the 148→149 through 155→156 steps are
+state-preserving, and the 156→157 step performs the ID migration. That migration
+also grants a missing trailer required by an active sponsored vehicle; the
+owned car's instance ID, purchase price, loan state, expiry, and service flags
+are preserved.
+Revision 41 renamed the stable trailer
 definitions to `enclosed_trailer` and `motorhome`; revision 42 assigns
 vehicle-specific maintenance-cost IDs and amounts to formerly generic costs. Revision 43 refreshes all vehicle HTML pages from the vehicle export and gives the BMW M3 GTR its own page. Revision 44 removes redundant vehicle boilerplate and centers expanded vehicle images. Revision 45 applies the red border accent consistently to all vehicle catalog pages. Revision 46 adds the specific CSS override needed to keep the right-hand red border from being replaced by the shared grey aside rule. Revision 47 makes dataset icon paths explicitly relative and formalizes the GTR2 dependency manifest format.
 Revision 48 applies the refreshed vehicle prices and maintenance costs, removes
