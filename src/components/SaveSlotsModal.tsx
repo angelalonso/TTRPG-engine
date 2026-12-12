@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { SaveSlot } from '../services/tauriApi';
 
 interface SaveSlotsModalProps {
@@ -37,10 +37,28 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
     }
   };
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || busy) return;
+      event.preventDefault();
+      if (deleteSlot) {
+        setDeleteSlot(null);
+      } else if (overwriteSlot) {
+        setOverwriteSlot(null);
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [busy, deleteSlot, onClose, overwriteSlot]);
+
   return (
     <div className={mode === 'load' ? 'load-screen' : undefined} style={styles.overlay} onClick={onClose}>
       <div style={styles.modal} role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-        <h2>{mode === 'save' ? 'Save game' : 'Load saved game'}</h2>
+        <h2 style={mode === 'load' ? { textAlign: 'center' } : undefined}>
+          {mode === 'save' ? 'Save game' : 'Load saved game'}
+        </h2>
         {mode === 'save' && (
           <div style={styles.saveRow}>
             <input
@@ -73,9 +91,8 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
               Load
             </button>
           )}
-          <button type="button" disabled={busy || !slots.length} onClick={() => {
-            const selected = selectedSlot || slots[0]?.name;
-            if (selected) void run(() => onExport(selected));
+          <button type="button" disabled={busy || !selectedSlot} onClick={() => {
+            if (selectedSlot) void run(() => onExport(selectedSlot));
           }}>Export selected save</button>
           <button type="button" disabled={busy} onClick={() => void run(onImport)}>Import save file</button>
         </div>
@@ -116,6 +133,7 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
                     Confirm
                   </button>
                   <button
+                    className="danger-ghost"
                     style={styles.cellButton}
                     disabled={busy}
                     onClick={() => setOverwriteSlot(null)}
@@ -143,6 +161,7 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
                       Yes
                     </button>
                     <button
+                      className="danger-ghost"
                       style={styles.cellButton}
                       disabled={busy}
                       onClick={() => setDeleteSlot(null)}
@@ -195,7 +214,7 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
         </div>
         {error && <p role="alert" style={styles.error}>{error}</p>}
         <div style={styles.footer}>
-          <button onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="danger-ghost" onClick={onClose} disabled={busy}>Cancel</button>
         </div>
       </div>
     </div>

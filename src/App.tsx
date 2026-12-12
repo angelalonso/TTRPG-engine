@@ -2747,7 +2747,7 @@ export const App: React.FC = () => {
                 {' '}Payments: {action.sponsor_payouts || 'configured by sponsor'}.
               </p>
             )}
-            <button onClick={() => setConfirmation({
+            <button className="danger-ghost" onClick={() => setConfirmation({
               title: isLoan ? 'Pay off loan?' : action.type.toLowerCase() === 'work' ? 'Quit job?' : 'Stop action?',
               message: isLoan
                 ? `Pay the full remaining balance of ${currency}${loanPayoff.toLocaleString()} to stop ${action.name}.`
@@ -3377,10 +3377,10 @@ export const App: React.FC = () => {
           background: color-mix(in srgb, var(--surface-background) 88%, white) !important;
         }
         .market-table .data-table-row button:hover .market-item-name {
-          color: #A85A00 !important;
+          color: var(--market-item-name-hover) !important;
         }
         .market-table .data-table-row button:hover .market-unavailable-name {
-          color: #A00018 !important;
+          color: var(--market-item-name-unavailable-hover) !important;
         }
       `}</style>
       <header style={styles.header}>
@@ -3586,7 +3586,7 @@ export const App: React.FC = () => {
               >
                 Save profile
               </button>
-              <button type="button" onClick={() => setProfileOpen(false)}>Cancel</button>
+              <button className="danger-ghost" type="button" onClick={() => setProfileOpen(false)}>Cancel</button>
             </div>
           </section>
         </div>
@@ -3717,10 +3717,13 @@ export const App: React.FC = () => {
         >
           {selectedDetail.footer}
           {selectedDetail.questId && renderQuestJoinButton(selectedDetail.questId)}
-          <button onClick={() => {
-            setSelectedDetail(null);
-            setDetailMessage('');
-          }}>{selectedDetail.closeLabel || 'Close'}</button>
+          <button
+            className={selectedDetail.closeLabel === 'Cancel' ? 'danger-ghost' : undefined}
+            onClick={() => {
+              setSelectedDetail(null);
+              setDetailMessage('');
+            }}
+          >{selectedDetail.closeLabel || 'Close'}</button>
         </DetailModal>
       )}
       {rentalEventId && (() => {

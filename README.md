@@ -416,7 +416,9 @@ with defaults when it is missing, groups entries by category, previews changes
 live, supports the native color picker and per-entry/global reset, and writes
 atomically. The Tauri app reads this file from the active dataset at startup
 through `get_theme_colors`; missing or malformed rows fall back to the built-in
-defaults so the app can still launch.
+defaults so the app can still launch. The named interaction palette and the
+mapping from theme tokens to their uses are documented in
+[`docs/COLORS.md`](docs/COLORS.md).
 
 ## Python plugins
 
