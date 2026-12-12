@@ -263,15 +263,18 @@ The dashboard also provides an engagement-oriented action layer:
   than one championship is joined). If the player is not enrolled, it proposes
   track days or one-off events within the next 30 days that are better than the
   last one-off event the player completed, using any of level, first-place
-  prize, or paddock-cred reward. Candidates are then ranked by reward pool,
-  level, and paddock cred. The pulse opportunity title uses the same compact
+  prize, or paddock-cred reward. Candidates are then ranked by earliest date,
+  then reward pool, level, and paddock cred. The pulse opportunity title uses the same compact
   heading size as the Career Goals section title. The pulse card has a black
   background and the opportunity title is red-ish. **Ready to go** means the
   event is enterable now or would be enterable at its scheduled date; a future
   date alone is not treated as **Preparation needed**. **Preparation needed**
-  is shown as cream-red text without the dark-yellow badge background. The
-  whole pulse card is keyboard- and pointer-activatable and opens the selected
-  event detail when an opportunity exists;
+  is shown as cream-red text without the dark-yellow badge background.
+  **Ready to go** is green text with no badge background. The event thumbnail
+  uses a contain fit so the full track image remains visible.
+  The whole pulse card is keyboard- and pointer-activatable and opens the
+  selected event in the Events tab with its full entry/rental detail when an
+  opportunity exists;
 - **Momentum** surfaces the latest result, reward change, and compact resource
   forecast;
 - **Career goals** lists up to three championships that are better than the

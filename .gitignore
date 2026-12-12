@@ -15,3 +15,10 @@ src-tauri/target/**
 release/
 ttrpg-engine-windows/
 ttrpg-engine.exe
+ttrpg-engine
+gtr2career_win.z*
+gtr2career_win.zip
+First_Overview.webm
+playtest-required.out
+gtr2career/saves/*.bak
+playthrough/heuristic-route-*.json

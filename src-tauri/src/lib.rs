@@ -3607,7 +3607,7 @@ fn object_requirement_error(game: &GameState, object: &OwnedObject) -> Option<St
     let mut requirements = Vec::new();
     if object.unavailable_until_day > game.current_day {
         requirements.push(format!(
-            "unavailable for {} more day(s)",
+            "temporarily unavailable for {} more day(s)",
             object.unavailable_until_day - game.current_day
         ));
     }
@@ -11196,20 +11196,34 @@ const DEFAULT_CAR_HTML_TEMPLATE: &str = r#"<!doctype html>
   </body>
 </html>"#;
 
+fn concise_maintenance_label(vehicle_name: &str, cost_name: &str) -> String {
+    let vehicle = vehicle_name.trim().to_uppercase();
+    let cost = cost_name.trim().to_uppercase();
+    let label = cost.strip_prefix(&vehicle).unwrap_or(&cost);
+    label
+        .trim_start_matches(|character: char| {
+            character.is_whitespace() || character == '-' || character == '–'
+        })
+        .trim()
+        .to_string()
+}
+
 fn vehicle_html(
     template: &str,
     row: &DatasetCsvRow,
     costs: &HashMap<String, DatasetCsvRow>,
     maintenance_ids: &[&str],
 ) -> String {
+    let vehicle_name = row_value(row, "name");
     let maintenance = indent_html_lines(
         maintenance_ids
             .iter()
             .filter_map(|id| costs.get(*id))
             .map(|cost| {
+                let label = concise_maintenance_label(vehicle_name, row_value(cost, "name"));
                 format!(
                     "<li><span class=\"catalog-label\">{}</span> <span class=\"catalog-value\">£{}</span></li>",
-                    escape_dataset_html(&row_value(cost, "name").to_uppercase()),
+                    escape_dataset_html(&label),
                     row_value(cost, "amount")
                 )
             })
@@ -13865,6 +13879,17 @@ mod tests {
     use crate::engine::quest_runs::{QuestDefinition, RewardReceipt};
     use std::collections::{BTreeMap, HashMap};
     use std::path::Path;
+
+    #[test]
+    fn maintenance_labels_strip_the_vehicle_name() {
+        assert_eq!(
+            super::concise_maintenance_label(
+                "Hot Hatch 300 – Mazda 3 Mazdaspeed",
+                "Hot Hatch 300 – Mazda 3 Mazdaspeed Engine rebuild",
+            ),
+            "ENGINE REBUILD"
+        );
+    }
 
     #[test]
     fn dataset_car_ids_are_stable_and_normalized() {

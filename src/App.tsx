@@ -196,6 +196,7 @@ export const App: React.FC = () => {
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [editorDatasetPath, setEditorDatasetPath] = useState<string | null>(null);
   const [tab, setTab] = useState('dashboard');
+  const [pendingOpenEventId, setPendingOpenEventId] = useState<string | null>(null);
   const [configOpen, setConfigOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [windowWidth, setWindowWidth] = useState(1440);
@@ -323,6 +324,7 @@ export const App: React.FC = () => {
     gameState?.pending_events,
   ]);
   const previousSpeed = useRef<Exclude<TimeSpeed, 'Paused'>>('OneDayEveryFiveSec');
+  const openEventDetailsRef = useRef<((event: EventData, daysLeft: number) => void) | null>(null);
 
   const seenHintKey = (datasetPath: string, hintKey: string) =>
     `${HINTS_SEEN_STORAGE_PREFIX}${datasetPath}:${hintKey}`;
@@ -413,6 +415,25 @@ export const App: React.FC = () => {
       cancelled = true;
     };
   }, [eligibilityStateKey, gameState?.catalog.events.length, gameState?.dataset_path, showMessage]);
+
+  useEffect(() => {
+    if (!gameState || tab !== 'events' || !pendingOpenEventId) return;
+    const event = gameState.catalog.events.find((entry) => entry.id === pendingOpenEventId);
+    if (!event) {
+      setPendingOpenEventId(null);
+      return;
+    }
+    const currentDay = ((gameState.current_day - 1) % gameState.days_per_year) + 1;
+    const daysLeft = (event.day_of_year - currentDay + gameState.days_per_year) % gameState.days_per_year;
+    openEventDetailsRef.current?.(event, daysLeft);
+    setPendingOpenEventId(null);
+  }, [
+    gameState?.current_day,
+    gameState?.days_per_year,
+    gameState?.catalog.events,
+    pendingOpenEventId,
+    tab,
+  ]);
 
   useEffect(() => {
     if (!gameState || activityTab !== 'sponsor') return;
@@ -1048,10 +1069,10 @@ export const App: React.FC = () => {
     : [];
   const bestNearbyEvent = fallbackEvents
     .sort((left, right) =>
-      right.event.reward_pool - left.event.reward_pool
+      left.daysUntil - right.daysUntil
+      || right.event.reward_pool - left.event.reward_pool
       || questLevel(right.event.quest_id) - questLevel(left.event.quest_id)
-      || (right.event.charisma_reward || 0) - (left.event.charisma_reward || 0)
-      || left.daysUntil - right.daysUntil)[0];
+      || (right.event.charisma_reward || 0) - (left.event.charisma_reward || 0))[0];
   const nextUpcomingEvent = enrolledQuestIds.size > 0 ? nextEnrolledRace : bestNearbyEvent;
   const latestResult = gameState.event_history.length > 0
     ? [...gameState.event_history].sort((left, right) => right.entered_day - left.entered_day)[0]
@@ -1180,25 +1201,8 @@ export const App: React.FC = () => {
       });
     const openPulseEvent = () => {
       if (!nextUpcomingEvent) return;
-      const event = nextUpcomingEvent.event;
-      const mode = calendarMode(catalog.labels.values);
-      setDetailMessage('');
-      setSelectedDetail({
-        title: event.name,
-        descriptionPath: event.description_html,
-        imagePath: datasetImagePath(event.id, event.image_path),
-        preferDescriptionImages: true,
-        footer: (
-          <span>
-            {mode === 'monthdays_weekdays'
-              ? formatEventDate(event.day_of_year, gameState.days_per_year, catalog.labels.values)
-              : `${dayLabel}: ${event.day_of_year}`}
-            {event.start_time ? ` ${event.start_time}` : ''}
-            {' '}| {getLabel(catalog, 'entry_fee_name', 'Entry')}: {currency}{event.entry_fee}
-            {' '}| {getLabel(catalog, 'reward_name', 'Reward')}: {currency}{event.reward_pool}
-          </span>
-        ),
-      });
+      setPendingOpenEventId(nextUpcomingEvent.event.id);
+      setTab('events');
     };
 
     return (
@@ -1539,7 +1543,10 @@ export const App: React.FC = () => {
           )}
           {object.unavailable_until_day > gameState.current_day && (
             <p style={styles.unavailableNotice}>
-              Not yet available: {object.unavailable_until_day - gameState.current_day} more day(s)
+              Temporarily unavailable for {object.unavailable_until_day - gameState.current_day} more day(s)
+              {definedCosts(object).some(({ index }) => needsService(object, index))
+                ? ' while repairs are completed.'
+                : '.'}
             </p>
           )}
           {object.lifetime_days > 0 && object.expires_day > gameState.current_day && (
@@ -2453,6 +2460,7 @@ export const App: React.FC = () => {
         ),
       });
     };
+    openEventDetailsRef.current = openEventDetails;
     return (
       <div style={styles.grid}>
         <section style={{ ...styles.card, ...styles.stickyControls, ...styles.raceFilterArea, gridColumn: '1 / -1' }}>
@@ -2926,7 +2934,7 @@ export const App: React.FC = () => {
                 alt={action.name}
                 style={styles.marketThumbnail}
               />
-              <span style={styles.linkButton}>{action.name}</span>
+              <span className="market-item-name" style={styles.linkButton}>{action.name}</span>
             </button>
           </td>
           <td style={styles.dataTableCell}>{activityType}</td>
@@ -3420,10 +3428,10 @@ export const App: React.FC = () => {
           outline: 2px solid var(--link-text);
           outline-offset: 2px;
         }
-        .market-table .data-table-row button:hover .market-item-name {
+        .data-table-row button:hover .market-item-name {
           color: var(--market-item-name-hover) !important;
         }
-        .market-table .data-table-row button:hover .market-unavailable-name {
+        .data-table-row button:hover .market-unavailable-name {
           color: var(--market-item-name-unavailable-hover) !important;
         }
       `}</style>
@@ -4225,12 +4233,12 @@ const styles: Record<string, React.CSSProperties> = {
   eyebrow: { display: 'block', marginBottom: '0.35rem', color: 'color-mix(in srgb, var(--white-text) 72%, transparent)', fontSize: '0.75rem', fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase' },
   pulseTitle: { margin: 0, fontSize: '1.15rem' },
   pulseEventTitle: { margin: 0, fontSize: '1.15rem', color: 'var(--danger-text)' },
-  readyBadge: { padding: '0.35rem 0.65rem', borderRadius: '999px', background: 'var(--success-background)', color: 'var(--success-text)', fontWeight: 800, whiteSpace: 'nowrap' },
+  readyBadge: { padding: '0.35rem 0.65rem', color: 'var(--success-text)', fontWeight: 800, whiteSpace: 'nowrap' },
   pulsePreparation: { padding: '0.35rem 0.65rem', color: 'color-mix(in srgb, var(--danger-text) 75%, white)', fontWeight: 800, whiteSpace: 'nowrap' },
   focusBadge: { padding: '0.35rem 0.65rem', borderRadius: '999px', background: 'color-mix(in srgb, var(--warning-background) 85%, transparent)', color: 'var(--white-text)', fontWeight: 800, whiteSpace: 'nowrap' },
   pulseGrid: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '1rem', alignItems: 'center', marginTop: '0.65rem' },
   pulseFeature: { display: 'flex', alignItems: 'center', gap: '0.85rem', minWidth: 0 },
-  pulseImage: { width: 96, height: 62, flex: '0 0 96px', objectFit: 'cover', borderRadius: 8, background: 'var(--app-background)' },
+  pulseImage: { width: 120, height: 90, flex: '0 0 120px', objectFit: 'contain', borderRadius: 8, background: 'var(--app-background)' },
   pulseCopy: { margin: 0, color: 'color-mix(in srgb, var(--white-text) 88%, transparent)', lineHeight: 1.35 },
   pulseReward: { margin: '0.3rem 0 0', color: 'color-mix(in srgb, var(--white-text) 72%, transparent)', fontSize: '0.85rem' },
   pulseStatus: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end' },

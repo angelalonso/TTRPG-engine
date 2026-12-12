@@ -83,6 +83,13 @@ def image_src(image_path: str, fallback: str = "./img/event_placeholder.svg") ->
     return "../" + path[2:] if path.startswith("./") else "../" + path.lstrip("/")
 
 
+def concise_maintenance_label(vehicle_name: str, cost_name: str) -> str:
+    vehicle = (vehicle_name or "").strip().upper()
+    cost = (cost_name or "").strip().upper()
+    label = cost[len(vehicle):] if vehicle and cost.startswith(vehicle) else cost
+    return label.lstrip(" \t-–").strip()
+
+
 def list_items(items: Iterable[tuple[str, str]]) -> str:
     return "".join(
         f'<li><span class="catalog-label">{esc(label)}</span> '
@@ -152,7 +159,7 @@ def car_html(row: dict[str, str], costs: dict[str, dict[str, str]]) -> str:
         cost_id = row.get(f"cost_{index}", "")
         if cost_id and cost_id in costs:
             cost = costs[cost_id]
-            details.append((cost["name"].upper(), money(cost["amount"])))
+            details.append((concise_maintenance_label(row.get("name", ""), cost["name"]), money(cost["amount"])))
     stats = (
         f'<section class="catalog-stats">'
         f'<div class="catalog-stat"><span class="catalog-label">PRICE</span>'
