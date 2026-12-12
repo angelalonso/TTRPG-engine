@@ -1062,6 +1062,8 @@ pub struct EventEligibility {
     pub definition_id: String,
     pub available: bool,
     pub rented: bool,
+    #[serde(default)]
+    pub ready_apart_from_schedule: bool,
     pub reason: String,
     #[serde(default)]
     pub reason_code: String,
@@ -4875,6 +4877,7 @@ pub fn event_entry_eligibility(game: &GameState, event_id: &str) -> Vec<EventEli
             definition_id: String::new(),
             available: false,
             rented: false,
+            ready_apart_from_schedule: false,
             reason: "Event not found in catalog".into(),
             reason_code: "event_not_found".into(),
             failed_facts: vec!["event not found".into()],
@@ -4891,6 +4894,19 @@ pub fn event_entry_eligibility(game: &GameState, event_id: &str) -> Vec<EventEli
     } else {
         event.stamina_cost.max(0.0)
     };
+    let event_day_state = if event.day_of_year > 0 {
+        let today = ((game.current_day - 1) % game.days_per_year) + 1;
+        let days_until = if event.day_of_year >= today {
+            event.day_of_year - today
+        } else {
+            game.days_per_year - today + event.day_of_year
+        };
+        let mut state = game.clone();
+        state.current_day = game.current_day.saturating_add(days_until);
+        Some(state)
+    } else {
+        None
+    };
     let mut options = Vec::new();
     let mut add_option = |selection_id: String,
                           definition_id: String,
@@ -4905,12 +4921,22 @@ pub fn event_entry_eligibility(game: &GameState, event_id: &str) -> Vec<EventEli
                 (false, error, reason_code, failed_facts)
             }
         };
+        let available_without_schedule = available
+            || (reason_code == "scheduled"
+                && event_day_state.as_ref().is_some_and(|state| {
+                    if rented {
+                        rental_event_error(state, event, &selection_id).is_ok()
+                    } else {
+                        validate_event_entry(state, event, &selection_id).is_ok()
+                    }
+                }));
         options.push(EventEligibility {
             event_id: event.id.clone(),
             selection_id,
             definition_id,
             available,
             rented,
+            ready_apart_from_schedule: available_without_schedule,
             reason,
             reason_code,
             failed_facts,
@@ -13982,7 +14008,7 @@ mod tests {
             .expect("caterham definition should exist");
         let giulietta = game
             .catalog
-            .object("giulietta")
+            .object("hot_hatch_300_alfa_romeo_giulietta")
             .expect("giulietta definition should exist");
         assert!(missing_object_prerequisites(&game, caterham).is_empty());
         assert!(missing_object_prerequisites(&game, giulietta).is_empty());
@@ -13998,7 +14024,7 @@ mod tests {
 
         let giulietta = game
             .catalog
-            .object("giulietta")
+            .object("hot_hatch_300_alfa_romeo_giulietta")
             .expect("giulietta definition should exist");
         assert_eq!(
             missing_object_prerequisites(&game, giulietta),
@@ -15846,6 +15872,30 @@ mod tests {
                 .filter(|object| object.definition_id == "trophy_hh200_championship_1_level_1")
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn future_event_eligibility_reports_schedule_only_blockers() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        game.player
+            .characteristics
+            .insert("budget".into(), 100_000.0);
+        game.player.characteristics.insert("stamina".into(), 100.0);
+        buy_object_for_sim(&mut game, "helmet").expect("helmet should be affordable");
+        buy_object_for_sim(&mut game, "insurance_basic").expect("insurance should be available");
+        buy_object_for_sim(&mut game, "vw_scirocco_1981").expect("car should be affordable");
+
+        let options = super::event_entry_eligibility(&game, "trackday_brands_hatch");
+        assert!(
+            options
+                .iter()
+                .any(|option| option.ready_apart_from_schedule),
+            "a future track day should be ready apart from its schedule: {options:?}"
+        );
+        assert!(
+            !options.iter().any(|option| option.available),
+            "the date should still block immediate entry"
         );
     }
 

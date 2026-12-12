@@ -56,6 +56,7 @@ export interface EventEligibility {
   definition_id: string;
   available: boolean;
   rented: boolean;
+  ready_apart_from_schedule?: boolean;
   reason: string;
   reason_code: string;
   failed_facts: string[];

@@ -412,7 +412,7 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [eligibilityStateKey, gameState?.catalog.events.length, gameState?.dataset_path, showMessage, tab]);
+  }, [eligibilityStateKey, gameState?.catalog.events.length, gameState?.dataset_path, showMessage]);
 
   useEffect(() => {
     if (!gameState || activityTab !== 'sponsor') return;
@@ -1016,7 +1016,7 @@ export const App: React.FC = () => {
       return {
         event,
         daysUntil,
-        ready: eligibility.some((option) => option.available),
+        ready: eligibility.some((option) => option.available || option.ready_apart_from_schedule),
         scored: !event.quest_id || roundAwardsPoints(event.id, event.quest_id),
       };
     })
@@ -1178,14 +1178,50 @@ export const App: React.FC = () => {
           detail: metrics,
         };
       });
+    const openPulseEvent = () => {
+      if (!nextUpcomingEvent) return;
+      const event = nextUpcomingEvent.event;
+      const mode = calendarMode(catalog.labels.values);
+      setDetailMessage('');
+      setSelectedDetail({
+        title: event.name,
+        descriptionPath: event.description_html,
+        imagePath: datasetImagePath(event.id, event.image_path),
+        preferDescriptionImages: true,
+        footer: (
+          <span>
+            {mode === 'monthdays_weekdays'
+              ? formatEventDate(event.day_of_year, gameState.days_per_year, catalog.labels.values)
+              : `${dayLabel}: ${event.day_of_year}`}
+            {event.start_time ? ` ${event.start_time}` : ''}
+            {' '}| {getLabel(catalog, 'entry_fee_name', 'Entry')}: {currency}{event.entry_fee}
+            {' '}| {getLabel(catalog, 'reward_name', 'Reward')}: {currency}{event.reward_pool}
+          </span>
+        ),
+      });
+    };
 
     return (
     <div className="dashboard-grid" style={styles.dashboardGrid}>
-      <section className="dashboard-career-pulse" style={styles.careerPulse}>
+      <section
+        className="dashboard-career-pulse"
+        style={{ ...styles.careerPulse, ...(nextUpcomingEvent ? styles.careerPulseClickable : {}) }}
+        role={nextUpcomingEvent ? 'button' : undefined}
+        tabIndex={nextUpcomingEvent ? 0 : undefined}
+        aria-label={nextUpcomingEvent ? `Open ${nextUpcomingEvent.event.name}` : undefined}
+        onClick={() => openPulseEvent()}
+        onKeyDown={(event) => {
+          if (!nextUpcomingEvent) return;
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            openPulseEvent();
+          }
+        }}
+      >
         <div style={styles.pulseHeader}>
           <div>
             <span style={styles.eyebrow}>Career pulse</span>
-            <h2 style={styles.pulseTitle}>
+            <h2 style={nextUpcomingEvent ? styles.pulseEventTitle : styles.pulseTitle}>
               {nextUpcomingEvent
                 ? `${nextUpcomingEvent.event.name} is ${nextUpcomingEvent.daysUntil === 0 ? 'today' : `in ${nextUpcomingEvent.daysUntil} day${nextUpcomingEvent.daysUntil === 1 ? '' : 's'}`}`
                 : 'Your next move is yours to choose'}
@@ -1217,7 +1253,11 @@ export const App: React.FC = () => {
             </div>
           </div>
           <div style={styles.pulseStatus}>
-            <span style={nextUpcomingEvent?.ready ? styles.readyBadge : styles.focusBadge}>
+            <span
+              style={nextUpcomingEvent
+                ? (nextUpcomingEvent.ready ? styles.readyBadge : styles.pulsePreparation)
+                : styles.focusBadge}
+            >
               {nextUpcomingEvent ? (nextUpcomingEvent.ready ? 'Ready to go' : 'Preparation needed') : 'Open career'}
             </span>
           </div>
@@ -3376,6 +3416,10 @@ export const App: React.FC = () => {
         .data-table-row:hover > td {
           background: color-mix(in srgb, var(--surface-background) 88%, white) !important;
         }
+        .dashboard-career-pulse[role='button']:focus-visible {
+          outline: 2px solid var(--link-text);
+          outline-offset: 2px;
+        }
         .market-table .data-table-row button:hover .market-item-name {
           color: var(--market-item-name-hover) !important;
         }
@@ -4102,7 +4146,7 @@ const styles: Record<string, React.CSSProperties> = {
   stickyControls: { position: 'sticky', top: 0, zIndex: 10, background: 'var(--surface-background)', paddingTop: '0.5rem', paddingBottom: '0.5rem' },
   raceFilterArea: { paddingTop: '0.85rem', paddingBottom: '0.85rem' },
   filtersRow: { display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' },
-  selectedTab: { background: 'var(--primary-accent)', color: 'var(--white-text)' },
+  selectedTab: { background: 'var(--primary-accent)', color: 'var(--link-text)' },
   selectedPill: {
     border: '1px solid var(--primary-accent-border)',
     borderRadius: '999px',
@@ -4175,11 +4219,14 @@ const styles: Record<string, React.CSSProperties> = {
   pillButton: { border: '1px solid var(--control-border)', borderRadius: '999px', background: 'var(--surface-background)', color: 'var(--secondary-text)', padding: '0.4rem 0.85rem', cursor: 'pointer' },
   main: { flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', paddingRight: '0.25rem' },
   dashboardGrid: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '1rem' },
-  careerPulse: { padding: '0.9rem 1rem', color: 'var(--white-text)', border: '1px solid var(--primary-accent-border)', borderRadius: '14px', background: 'var(--primary-accent)', boxShadow: '0 12px 30px var(--modal-overlay)' },
+  careerPulse: { padding: '0.9rem 1rem', color: 'var(--white-text)', border: '1px solid var(--primary-accent-border)', borderRadius: '14px', background: '#000', boxShadow: '0 12px 30px var(--modal-overlay)' },
+  careerPulseClickable: { cursor: 'pointer' },
   pulseHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' },
   eyebrow: { display: 'block', marginBottom: '0.35rem', color: 'color-mix(in srgb, var(--white-text) 72%, transparent)', fontSize: '0.75rem', fontWeight: 800, letterSpacing: '0.12em', textTransform: 'uppercase' },
   pulseTitle: { margin: 0, fontSize: '1.15rem' },
+  pulseEventTitle: { margin: 0, fontSize: '1.15rem', color: 'var(--danger-text)' },
   readyBadge: { padding: '0.35rem 0.65rem', borderRadius: '999px', background: 'var(--success-background)', color: 'var(--success-text)', fontWeight: 800, whiteSpace: 'nowrap' },
+  pulsePreparation: { padding: '0.35rem 0.65rem', color: 'color-mix(in srgb, var(--danger-text) 75%, white)', fontWeight: 800, whiteSpace: 'nowrap' },
   focusBadge: { padding: '0.35rem 0.65rem', borderRadius: '999px', background: 'color-mix(in srgb, var(--warning-background) 85%, transparent)', color: 'var(--white-text)', fontWeight: 800, whiteSpace: 'nowrap' },
   pulseGrid: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '1rem', alignItems: 'center', marginTop: '0.65rem' },
   pulseFeature: { display: 'flex', alignItems: 'center', gap: '0.85rem', minWidth: 0 },

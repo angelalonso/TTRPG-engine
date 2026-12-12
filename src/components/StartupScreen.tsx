@@ -188,6 +188,7 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
             <label style={styles.nameField}>
               <span style={styles.nameLabel}>Player Name</span>
               <input
+                className="new-game-name"
                 style={styles.nameInput}
                 autoFocus
                 value={playerName}

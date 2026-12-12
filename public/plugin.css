@@ -13,6 +13,7 @@
   --secondary-text: #d4d7da;
   --subtle-text: #aeb4b9;
   --muted-text: #8b9298;
+  --link-text: #eaca6f;
   --surface-border: #3b4045;
   --control-border: #737b82;
   --control-background: #313439;
@@ -260,12 +261,20 @@ button:hover,
   outline-offset: 2px;
 }
 
-.dataset-choice {
+.startup-choice.dataset-choice {
   background: transparent !important;
+  border-color: var(--link-text) !important;
 }
 
-.dataset-choice-selected {
-  border-color: var(--primary-accent) !important;
+.startup-choice.dataset-choice-selected {
+  background: transparent !important;
+  border-color: var(--link-text) !important;
+}
+
+input.new-game-name:focus,
+input.new-game-name:focus-visible {
+  border-color: var(--link-text) !important;
+  outline: none;
 }
 
 .load-screen {
@@ -307,6 +316,7 @@ button:hover,
 
 .game-screen > nav button[style*='primary-accent'] {
   border-bottom: 2px solid var(--primary-accent) !important;
+  color: var(--link-text) !important;
 }
 
 button:active,
@@ -380,6 +390,10 @@ h2 { font-size: 1.35rem; }
 .app > nav button[style*='primary-accent'] {
   border-bottom-color: var(--primary-accent) !important;
   background: color-mix(in srgb, var(--primary-accent) 13%, transparent) !important;
+}
+
+.app > nav button[style*='primary-accent'] {
+  color: var(--link-text) !important;
 }
 
 .dashboard-grid {
@@ -651,6 +665,10 @@ td {
   background: var(--primary-accent) !important;
   border-color: var(--primary-accent-border) !important;
   color: var(--white-text) !important;
+}
+
+.dashboard-career-pulse {
+  background: #000 !important;
 }
 
 [style*='modal-overlay'],

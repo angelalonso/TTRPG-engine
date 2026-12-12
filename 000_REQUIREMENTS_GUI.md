@@ -90,7 +90,8 @@ campaign:
 The screen heading is **New Game**. Its dataset, picture, Add dataset, and
 Create Game buttons use the shared `startup-choice` common button scheme
 (transparent at rest, cream-yellow hover). Dataset buttons keep a transparent
-background, with the selected dataset marked by its accent border. The
+background with a cream-yellow border in both selected and unselected states.
+The player-name input also gets a cream-yellow border while focused. The
 **Remove** buttons and **Back** buttons use the `danger-ghost` scheme instead.
 Escape on the New Game or Dataset Editor screen returns to the previous Start
 Game menu, and Escape cancels an open quit confirmation first.
@@ -215,7 +216,9 @@ The standard navigation tabs are:
 - Activities.
 
 The tab row remains visible while the main content scrolls. Dashboard is the
-default tab. Names and labels can be replaced by dataset values.
+default tab. Names and labels can be replaced by dataset values. Unselected tab
+titles use white text; the selected tab uses the same cream-yellow as available
+Market car names (`--link-text`).
 
 ## 5. Dashboard
 
@@ -262,7 +265,13 @@ The dashboard also provides an engagement-oriented action layer:
   last one-off event the player completed, using any of level, first-place
   prize, or paddock-cred reward. Candidates are then ranked by reward pool,
   level, and paddock cred. The pulse opportunity title uses the same compact
-  heading size as the Career Goals section title;
+  heading size as the Career Goals section title. The pulse card has a black
+  background and the opportunity title is red-ish. **Ready to go** means the
+  event is enterable now or would be enterable at its scheduled date; a future
+  date alone is not treated as **Preparation needed**. **Preparation needed**
+  is shown as cream-red text without the dark-yellow badge background. The
+  whole pulse card is keyboard- and pointer-activatable and opens the selected
+  event detail when an opportunity exists;
 - **Momentum** surfaces the latest result, reward change, and compact resource
   forecast;
 - **Career goals** lists up to three championships that are better than the

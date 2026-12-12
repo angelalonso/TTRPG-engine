@@ -381,6 +381,9 @@ Event participation has three distinct dataset semantics:
 
 The engine handles eligibility, entering, pending results, result submission,
 reward calculation, event history, alarms, and post-event state changes.
+Eligibility also reports whether an option would be ready at the event's
+scheduled date, so a future date by itself is not treated as a preparation
+blocker.
 
 Calculated monetary and characteristic rewards are rounded upward to the
 nearest multiple of five before they are applied. The same rule is used for
