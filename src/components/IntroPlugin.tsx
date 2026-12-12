@@ -200,7 +200,7 @@ const styles: Record<string, React.CSSProperties> = {
     maxHeight: '100%',
     margin: 'auto',
   },
-  card: { width: 'min(1080px, 94vw)', padding: '2rem', background: 'rgba(15, 23, 42, .94)', border: '1px solid #64748b', borderRadius: 12 },
+  card: { width: 'min(1080px, 94vw)', padding: '2rem', background: 'var(--app-background-gradient)', border: '1px solid #64748b', borderRadius: 12 },
   welcomeText: { maxWidth: '72ch', margin: '1rem 0', lineHeight: 1.5 },
   welcomeActions: { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '2rem' },
   secondaryButton: {

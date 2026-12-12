@@ -270,7 +270,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
           {error && <p role="alert" style={styles.error}>{error}</p>}
         </div>
         <div style={styles.footer}>
-          <button style={styles.cancelBtn} onClick={onClose} disabled={loading}>
+          <button className="danger-ghost" style={styles.cancelBtn} onClick={onClose} disabled={loading}>
             Cancel
           </button>
           <button style={styles.cancelBtn} onClick={() => void handleSaveSettings()} disabled={loading}>

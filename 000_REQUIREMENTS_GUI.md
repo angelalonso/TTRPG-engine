@@ -22,6 +22,13 @@ The startup screen provides four choices:
    - Clicking a slot only selects it. A dedicated **Load** button sits to the
      left of the Export/Import controls, is greyed out while no slot is
      selected, and becomes the primary red action once a slot is selected.
+     **Export selected save** is also greyed out until a slot is selected and
+     exports only that selected slot. Escape closes the load screen and returns
+     to the main screen; when a delete or overwrite confirmation is open,
+     Escape cancels that confirmation first.
+   - The **Load saved game** title is centered horizontally, and the screen's
+     ordinary buttons use the same interaction hover tokens as the Start Game
+     screen.
    - Validates the save's dataset identity before loading. The current
      `gtr2career` dataset revision is **1**, the public baseline. Legacy saves
      without a revision number are adopted by that baseline. Pre-baseline saves
@@ -51,10 +58,16 @@ The startup screen provides four choices:
    - Requests confirmation with **Back to main**, **Exit**, and **Cancel**.
    - **Back to main** returns to the Start Game screen without closing.
 
-The four Start Game choice buttons are transparent and borderless in their idle
-state. On mouse hover or keyboard focus, they use a transparent border, a
-`#FEFDC2` background, and `#C67532` text. Keyboard focus retains a visible
-focus outline for accessibility.
+The **Start Game** heading is centered horizontally. The four Start Game choice
+buttons are transparent and borderless in their idle state. On mouse hover or
+keyboard focus, they use a transparent border, the `--interaction-hover-background`
+token (`#FFDAA2`), and the `--interaction-hover-text` token (`#A85A00`, the same
+dark orange used by Market car names on hover). Keyboard focus retains a
+visible focus outline for accessibility. The same interaction hover tokens are
+used by in-game buttons. The palette is defined in `public/plugin.css` and
+documented in `docs/COLORS.md`. An additional reusable **blue** interaction
+scheme is available through the `--blue-*` tokens and the `blue-ghost` class
+(light cyan hover background `#CDFAFF`, dark teal text `#2A9D90`).
 
 The outer application background uses a vertical gradient from `#1D3A50` at
 the top to `#3A2D52` at the bottom. Inner cards, dialogs, tables, and other
@@ -74,6 +87,14 @@ campaign:
 - optional profile picture, defaulting to the bundled grey driver portrait when
   no picture is selected.
 
+The screen heading is **New Game**. Its dataset, picture, Add dataset, and
+Create Game buttons use the shared `startup-choice` common button scheme
+(transparent at rest, cream-yellow hover). Dataset buttons keep a transparent
+background, with the selected dataset marked by its accent border. The
+**Remove** buttons and **Back** buttons use the `danger-ghost` scheme instead.
+Escape on the New Game or Dataset Editor screen returns to the previous Start
+Game menu, and Escape cancels an open quit confirmation first.
+
 Creating a game loads the catalog and starts the intro plugin/content flow.
 Loading an existing save or opening an already joined championship does not
 repeat the intro flow.
@@ -81,6 +102,9 @@ repeat the intro flow.
 The intro flow is a dataset/plugin concern. The program supplies the scene
 container, navigation, error handling, and close behavior; the dataset or
 plugin supplies the story text, images, choices, and starting-state content.
+The welcome/requirements/disclaimer text card uses the application background
+gradient (`--app-background-gradient`) rather than a separate flat overlay
+colour.
 
 ## 3. Main layout
 
@@ -692,6 +716,12 @@ The program supplies reusable dialogs for:
 - confirmations;
 - alerts;
 - tutorial hints.
+
+Buttons labelled **Cancel** and **Quit**, and the cancel branches of
+delete/overwrite confirmations, use the shared `danger-ghost` style: transparent
+background and border with the dataset danger-action red text at rest, then the
+creamy-pink danger hover/focus background and red text. The same class can be
+reused on other danger-adjacent buttons.
 
 The race-results plugin uses one editable table, empty before import. It
 allows DNF as an explicit result. Before saving, it requires the user's

@@ -91,7 +91,7 @@ export const RentalModal: React.FC<RentalModalProps> = ({
           {error && <p role="alert" style={styles.error}>{error}</p>}
         </div>
         <footer style={styles.footer}>
-          <button type="button" style={styles.pillButton} onClick={onClose} disabled={submitting}>Cancel</button>
+          <button className="danger-ghost" type="button" style={styles.pillButton} onClick={onClose} disabled={submitting}>Cancel</button>
           <button
             type="button"
             style={styles.primaryButton}

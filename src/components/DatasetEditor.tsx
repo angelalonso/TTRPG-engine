@@ -1016,7 +1016,7 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
               ))}
             </ul>
             <div className="dataset-editor-dialog-actions">
-              <button type="button" onClick={() => setDialogOpen(false)} disabled={saving}>Cancel</button>
+              <button type="button" onClick={() => setDialogOpen(false)} disabled={saving} className="danger-ghost">Cancel</button>
               <button type="button" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save car'}</button>
             </div>
           </section>
@@ -1042,7 +1042,7 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
             {selectedJob?.logo_image_path && <p>Current logo path: <code>{selectedJob.logo_image_path}</code></p>}
             <p>The 400×300 thumbnail is regenerated from the saved job picture on every save.</p>
             <div className="dataset-editor-dialog-actions">
-              <button type="button" onClick={() => setJobDialogOpen(false)} disabled={saving}>Cancel</button>
+              <button type="button" onClick={() => setJobDialogOpen(false)} disabled={saving} className="danger-ghost">Cancel</button>
               <button type="button" onClick={() => void saveJob()} disabled={saving}>{saving ? 'Saving…' : 'Save job'}</button>
             </div>
           </section>
@@ -1087,7 +1087,7 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
             {selectedVenture?.image_path && <p>Current image path: <code>{selectedVenture.image_path}</code></p>}
             <p>The source image path is retained when no replacement is selected; the 400×300 thumbnail is regenerated when a raster image is available. Finance / loan activities update their repayment obligation here.</p>
             <div className="dataset-editor-dialog-actions">
-              <button type="button" onClick={() => setVentureDialogOpen(false)} disabled={saving}>Cancel</button>
+              <button type="button" onClick={() => setVentureDialogOpen(false)} disabled={saving} className="danger-ghost">Cancel</button>
               <button type="button" onClick={() => void saveVenture()} disabled={saving}>{saving ? 'Saving…' : 'Save venture'}</button>
             </div>
           </section>
@@ -1294,7 +1294,7 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
               />
             )}
             <div className="dataset-editor-dialog-actions">
-              <button type="button" onClick={() => setRacingDialog(null)} disabled={saving}>Cancel</button>
+              <button type="button" onClick={() => setRacingDialog(null)} disabled={saving} className="danger-ghost">Cancel</button>
               <button type="button" onClick={() => void saveRaceOrChampionship()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
             </div>
           </section>

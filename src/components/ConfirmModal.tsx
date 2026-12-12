@@ -28,11 +28,11 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           <>
             <button onClick={onSecondary}>{secondaryLabel}</button>
             <button onClick={onConfirm}>{confirmLabel}</button>
-            <button onClick={onCancel}>Cancel</button>
+            <button className="danger-ghost" onClick={onCancel}>Cancel</button>
           </>
         ) : (
           <>
-            <button onClick={onCancel}>Cancel</button>
+            <button className="danger-ghost" onClick={onCancel}>Cancel</button>
             <button onClick={onConfirm}>{confirmLabel}</button>
           </>
         )}

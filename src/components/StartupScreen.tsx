@@ -45,6 +45,24 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
   const [quitConfirmOpen, setQuitConfirmOpen] = useState(false);
 
   useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (quitConfirmOpen) {
+        event.preventDefault();
+        setQuitConfirmOpen(false);
+        return;
+      }
+      if (mode === 'new' || mode === 'editor') {
+        event.preventDefault();
+        setMode('menu');
+        setError('');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mode, quitConfirmOpen]);
+
+  useEffect(() => {
     let cancelled = false;
     const loadDatasets = async () => {
       const config = await getAppConfig();
@@ -149,7 +167,7 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
   return (
     <div style={styles.startup}>
       <div style={styles.card}>
-        <h1>Start Game</h1>
+        <h1 style={{ textAlign: 'center' }}>{mode === 'new' ? 'New Game' : 'Start Game'}</h1>
         {mode === 'menu' ? (
           <div style={styles.choices}>
             <button className="startup-choice" style={styles.choice} onClick={() => void openLoadGame()} disabled={loading}>
@@ -161,7 +179,7 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
             <button className="startup-choice" style={styles.choice} onClick={() => { setMode('editor'); setError(''); }} disabled={loading}>
               Dataset Editor
             </button>
-            <button className="startup-choice startup-choice-exit" style={styles.choice} onClick={() => setQuitConfirmOpen(true)} disabled={loading}>
+            <button className="startup-choice startup-choice-exit danger-ghost" style={styles.choice} onClick={() => setQuitConfirmOpen(true)} disabled={loading}>
               Quit Game
             </button>
           </div>
@@ -212,7 +230,7 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
                 style={styles.profilePreview}
               />
               {playerPortrait && (
-                <button type="button" style={styles.secondaryButton} onClick={() => setPlayerPortrait(null)} disabled={loading}>
+                <button className="startup-choice" type="button" style={styles.secondaryButton} onClick={() => setPlayerPortrait(null)} disabled={loading}>
                   Use default picture
                 </button>
               )}
@@ -222,6 +240,7 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
               {datasets.map((path) => (
                 <div key={path} style={styles.datasetRow}>
                   <button
+                    className={`startup-choice dataset-choice${path === selectedDataset ? ' dataset-choice-selected' : ''}`}
                     style={path === selectedDataset ? styles.datasetSelected : styles.dataset}
                     onClick={() => chooseNewDataset(path)}
                     disabled={loading}
@@ -229,6 +248,7 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
                     {path}
                   </button>
                   <button
+                    className="startup-choice danger-ghost"
                     type="button"
                     style={styles.removeDataset}
                     onClick={() => {
@@ -247,14 +267,14 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
                 </div>
               ))}
             </div>
-            <button style={styles.secondaryButton} onClick={() => void addDataset()} disabled={loading}>
+            <button className="startup-choice" style={styles.secondaryButton} onClick={() => void addDataset()} disabled={loading}>
               Add dataset from file browser
             </button>
             <div style={styles.newGameActions}>
-              <button style={styles.secondaryButton} onClick={() => setMode('menu')} disabled={loading}>
+              <button className="startup-choice danger-ghost" style={styles.secondaryButton} onClick={() => setMode('menu')} disabled={loading}>
                 Back
               </button>
-              <button style={styles.primaryButton} onClick={() => void createGame()} disabled={loading}>
+              <button className="startup-choice" style={styles.primaryButton} onClick={() => void createGame()} disabled={loading}>
                 Create Game
               </button>
             </div>
@@ -266,6 +286,7 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
               {datasets.map((path) => (
                 <button
                   key={path}
+                  className={`startup-choice dataset-choice${path === selectedDataset ? ' dataset-choice-selected' : ''}`}
                   style={path === selectedDataset ? styles.datasetSelected : styles.dataset}
                   onClick={() => chooseNewDataset(path)}
                   disabled={loading}
@@ -274,11 +295,11 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
                 </button>
               ))}
             </div>
-            <button style={styles.secondaryButton} onClick={() => void addDataset()} disabled={loading}>
+            <button className="startup-choice" style={styles.secondaryButton} onClick={() => void addDataset()} disabled={loading}>
               Add dataset from file browser
             </button>
             <div style={styles.newGameActions}>
-              <button style={styles.secondaryButton} onClick={() => setMode('menu')} disabled={loading}>
+              <button className="startup-choice danger-ghost" style={styles.secondaryButton} onClick={() => setMode('menu')} disabled={loading}>
                 Back
               </button>
               <button

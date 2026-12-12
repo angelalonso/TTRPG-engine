@@ -25,6 +25,22 @@
   --error-light-text: #fee2e2;
   --modal-overlay: rgb(2 6 23 / 72%);
   --modal-overlay-dark: rgb(2 6 23 / 45%);
+
+  /* Central interaction palette. Change a token here to update every use. */
+  --interaction-hover-background: #ffdaa2;
+  --interaction-hover-text: #a85a00;
+  --interaction-hover-danger-background: #ffaebb;
+  --interaction-hover-danger-text: #a00018;
+  --market-item-name-hover: var(--interaction-hover-text);
+  --market-item-name-unavailable-hover: var(--interaction-hover-danger-text);
+  --danger-ghost-text: var(--danger-action, var(--primary-accent));
+
+  /* Blue interaction palette. */
+  --blue-light: #cdfaff;
+  --blue-dark: #2a9d90;
+  --blue-hover-background: var(--blue-light);
+  --blue-hover-text: var(--blue-dark);
+  --blue-ghost-text: var(--blue-dark);
 }
 
 * {
@@ -194,19 +210,62 @@ button:hover,
 .startup-choice:hover,
 .load-screen button:hover {
   border-color: transparent !important;
-  background: #FFE1AE !important;
-  color: #C67532 !important;
+  background: var(--interaction-hover-background) !important;
+  color: var(--interaction-hover-text) !important;
 }
 
 .startup-choice-exit:hover,
-.load-screen button.load-accent:hover {
-  background: #FFAEBB !important;
-  color: #A00018 !important;
+.load-screen button.load-accent:hover,
+.danger-ghost:hover:not(:disabled),
+.danger-ghost:focus-visible {
+  background: var(--interaction-hover-danger-background) !important;
+  border-color: transparent !important;
+  color: var(--interaction-hover-danger-text) !important;
+}
+
+.danger-ghost {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: var(--danger-ghost-text) !important;
+}
+
+.blue-ghost {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: var(--blue-ghost-text) !important;
+}
+
+.blue-ghost:hover:not(:disabled),
+.blue-ghost:focus-visible {
+  background: var(--blue-hover-background) !important;
+  border-color: transparent !important;
+  color: var(--blue-hover-text) !important;
+}
+
+.load-screen button.danger-ghost {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: var(--danger-ghost-text) !important;
+}
+
+.load-screen button.danger-ghost:hover:not(:disabled),
+.load-screen button.danger-ghost:focus-visible {
+  background: var(--interaction-hover-danger-background) !important;
+  border-color: transparent !important;
+  color: var(--interaction-hover-danger-text) !important;
 }
 
 .startup-choice:focus-visible {
   outline: 2px solid #F5D6A4;
   outline-offset: 2px;
+}
+
+.dataset-choice {
+  background: transparent !important;
+}
+
+.dataset-choice-selected {
+  border-color: var(--primary-accent) !important;
 }
 
 .load-screen {
@@ -229,8 +288,8 @@ button:hover,
 
 .game-screen button:hover:not(:disabled) {
   border-color: transparent !important;
-  background: #FFE1AE !important;
-  color: #C67532 !important;
+  background: var(--interaction-hover-background) !important;
+  color: var(--interaction-hover-text) !important;
 }
 
 .game-screen button[style*='primary-accent'] {
@@ -242,8 +301,8 @@ button:hover,
 .game-screen button[style*='error-text']:hover:not(:disabled),
 .game-screen button[style*='warning-text']:hover:not(:disabled),
 .game-screen button[aria-label='Exit']:hover:not(:disabled) {
-  background: #FFAEBB !important;
-  color: #A00018 !important;
+  background: var(--interaction-hover-danger-background) !important;
+  color: var(--interaction-hover-danger-text) !important;
 }
 
 .game-screen > nav button[style*='primary-accent'] {
