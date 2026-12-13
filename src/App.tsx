@@ -3,7 +3,7 @@ import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
 import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ObjectTransactionEligibility, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
 import { getCharacteristic, getLabel } from './types/game';
 import { calendarMode, formatCalendarDay, formatEventDate, formatShortCalendarDay } from './utils/calendar';
-import { datasetImagePath, datasetThumbnailPath } from './utils/assets';
+import { datasetAssetPath, datasetImagePath, datasetThumbnailPath } from './utils/assets';
 import {
   buyObject,
   switchInsurance,
@@ -57,7 +57,8 @@ const DatasetImage: React.FC<{
   path: string;
   alt?: string;
   style?: React.CSSProperties;
-}> = ({ path, alt = '', style }) => {
+  thumbnail?: boolean;
+}> = ({ path, alt = '', style, thumbnail = true }) => {
   const [src, setSrc] = useState('');
 
   useEffect(() => {
@@ -65,7 +66,7 @@ const DatasetImage: React.FC<{
     setSrc('');
     const configured = path.trim();
     if (!configured) return () => { cancelled = true; };
-    loadCachedDatasetAsset(datasetThumbnailPath(configured))
+    loadCachedDatasetAsset(thumbnail ? datasetThumbnailPath(configured) : datasetAssetPath(configured))
       .then((loaded) => {
         if (!cancelled) setSrc(loaded);
       })
@@ -73,7 +74,7 @@ const DatasetImage: React.FC<{
         if (!cancelled) setSrc('');
       });
     return () => { cancelled = true; };
-  }, [path]);
+  }, [path, thumbnail]);
 
   return src ? <img src={src} alt={alt} style={style} /> : null;
 };
@@ -191,6 +192,19 @@ const tabHints: Record<string, TutorialHintData> = {
   },
 };
 type SortDirection = 'asc' | 'desc';
+
+const shortLicenceName = (name: string) => {
+  let short = name.trim();
+  let previous = '';
+  while (short && short !== previous) {
+    previous = short;
+    short = short
+      .replace(/\s*\([^)]*\)\s*$/g, '')
+      .replace(/\s+licen[cs]e$/i, '')
+      .trim();
+  }
+  return short || name.trim();
+};
 
 export const App: React.FC = () => {
   const [gameState, setGameState] = useState<GameState | null>(null);
@@ -325,6 +339,7 @@ export const App: React.FC = () => {
   ]);
   const previousSpeed = useRef<Exclude<TimeSpeed, 'Paused'>>('OneDayEveryFiveSec');
   const openEventDetailsRef = useRef<((event: EventData, daysLeft: number) => void) | null>(null);
+  const championshipColumnsRef = useRef<HTMLDivElement | null>(null);
 
   const seenHintKey = (datasetPath: string, hintKey: string) =>
     `${HINTS_SEEN_STORAGE_PREFIX}${datasetPath}:${hintKey}`;
@@ -465,6 +480,33 @@ export const App: React.FC = () => {
     });
     return () => { cancelled = true; };
   }, [eligibilityStateKey, showMessage, tab]);
+
+  const championshipMembershipKey = (gameState?.quest_memberships || [])
+    .map((membership) => `${membership.quest_id}:${membership.joined_day}`)
+    .join('|');
+
+  // Scroll the championships strip to the player's latest enrolment on entry.
+  React.useLayoutEffect(() => {
+    if (tab !== 'championships') return;
+    const container = championshipColumnsRef.current;
+    if (!container) return;
+    const target = container.querySelector<HTMLElement>('[data-championship-focus]');
+    if (!target) {
+      container.scrollLeft = 0;
+      return;
+    }
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    container.scrollLeft += targetRect.left - containerRect.left;
+  }, [
+    tab,
+    championshipMembershipKey,
+    championshipFilter,
+    championshipVehicleFilter,
+    showAllChampionships,
+    championshipSort,
+    championshipSortDirection,
+  ]);
 
   useEffect(() => {
     if (!gameState || (tab !== 'dealer' && tab !== 'inventory')) return;
@@ -846,7 +888,7 @@ export const App: React.FC = () => {
   const championshipVisibilityLabel = showAllChampionships
     ? 'All configured championships'
     : highestVisibleLicence
-      ? `Licence ${highestVisibleLicence.name} and lower`
+      ? `Licence ${shortLicenceName(highestVisibleLicence.name)} and lower`
       : 'All configured championships';
   const budget = getCharacteristic(player, currencyCharacteristicId);
   const livingCostBase = catalog.costs.find((cost) => cost.id === 'living_cost')?.amount || 0;
@@ -3061,6 +3103,15 @@ export const App: React.FC = () => {
       }).filter((entry) => Number.isInteger(entry.position) && entry.position > 0 && Number.isFinite(entry.amount));
       return entries.sort((a, b) => a.position - b.position);
     };
+    const focusQuestId = (() => {
+      let focus: { quest_id: string; joined_day: number } | undefined;
+      for (const membership of gameState.quest_memberships) {
+        if (!championships.some((quest) => quest.id === membership.quest_id)) continue;
+        // Prefer the most recent enrolment; ties fall back to the last membership added.
+        if (!focus || membership.joined_day >= focus.joined_day) focus = membership;
+      }
+      return focus?.quest_id;
+    })();
     return (
       <div style={styles.grid}>
         <section style={{ ...styles.card, ...styles.stickyControls, ...styles.raceFilterArea, gridColumn: '1 / -1' }}>
@@ -3097,29 +3148,26 @@ export const App: React.FC = () => {
             {' '}Show All
           </label>
           </div>
+          <div style={styles.championshipSortRow}>
+            <span style={styles.muted}>Sort by</span>
+            {(['level', 'name', 'races', 'status', 'points'] as const).map((column) => (
+              <React.Fragment key={column}>
+                {sortHeader(
+                  column === 'level' ? 'Level' : column === 'name' ? questName : column === 'races' ? `Number of ${eventPlural.toLowerCase()}` : column === 'points' ? getLabel(catalog, 'progress_name', 'Progress') : 'Status',
+                  column,
+                  championshipSort,
+                  championshipSortDirection,
+                  (nextColumn) => {
+                    const next = nextColumn as 'level' | 'name' | 'races' | 'status' | 'points';
+                    setChampionshipSortDirection(championshipSort === next ? championshipSortDirection === 'asc' ? 'desc' : 'asc' : 'asc');
+                    setChampionshipSort(next);
+                  },
+                )}
+              </React.Fragment>
+            ))}
+          </div>
         </section>
-        <table style={{ ...styles.dataTable, gridColumn: '1 / -1' }}>
-          <thead>
-            <tr>
-              {(['level', 'name', 'races', 'status', 'points'] as const).map((column) => (
-                <th key={column} style={styles.dataTableHeader}>
-                  {sortHeader(
-                    column === 'level' ? 'Level' : column === 'name' ? questName : column === 'races' ? `Number of ${eventPlural.toLowerCase()}` : column === 'points' ? getLabel(catalog, 'progress_name', 'Progress') : 'Status',
-                    column,
-                    championshipSort,
-                    championshipSortDirection,
-                    (nextColumn) => {
-                      const next = nextColumn as 'level' | 'name' | 'races' | 'status' | 'points';
-                      setChampionshipSortDirection(championshipSort === next ? championshipSortDirection === 'asc' ? 'desc' : 'asc' : 'asc');
-                      setChampionshipSort(next);
-                    },
-                  )}
-                </th>
-              ))}
-              <th style={styles.dataTableHeader}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
+        <div style={styles.championshipColumns} ref={championshipColumnsRef}>
           {championships.map((quest) => {
           const races = catalog.events.filter((event) => event.quest_id === quest.id);
           const questRun = gameState.quest_runs
@@ -3198,6 +3246,9 @@ export const App: React.FC = () => {
             questJoinReason(quest.id),
           ];
           const joined = gameState.quest_memberships.some((membership) => membership.quest_id === quest.id);
+          const requiredLicenseName = quest.required_license_id
+            ? shortLicenceName(catalogObjectById.get(quest.required_license_id)?.name || quest.required_license_id)
+            : 'None';
           const sponsorRequirementsPending = !joined && races.some((race) => eventRequirementsPending(race));
           const pendingRequirements = !joined && sponsorRequirementsPending;
           const missingText = missingRequirements.join(' | ');
@@ -3320,13 +3371,14 @@ export const App: React.FC = () => {
             });
           };
           return (
-            <tr
+            <article
               key={quest.id}
-              className="data-table-row"
+              className="championship-column"
+              data-championship-focus={quest.id === focusQuestId ? 'true' : undefined}
               style={{
-                background: pendingRequirements
-                  ? 'var(--pending-background)'
-                  : joined ? 'var(--warning-background)' : undefined,
+                ...styles.championshipColumn,
+                ...(pendingRequirements ? { background: 'var(--pending-background)' } : {}),
+                ...(joined ? { borderColor: 'var(--warning-text)' } : {}),
               }}
               onClick={() => setSelectedDetail({
                 title: quest.name,
@@ -3363,22 +3415,62 @@ export const App: React.FC = () => {
                 ),
               })}
             >
-              <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{quest.level ?? '—'}</td>
-              <td style={styles.dataTableCell}><button style={styles.linkButton} onClick={() => setSelectedDetail({
-                title: quest.name,
-                questId: quest.id,
-                descriptionPath: quest.description_html,
-                imagePath: quest.image_path,
-                footer: <span>{progressText}</span>,
-              })}>{quest.name}</button></td>
-              <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{races.length}</td>
-              <td style={styles.dataTableCell}>
+              <div style={styles.championshipLogoFrame}>
+                <DatasetImage
+                  path={datasetImagePath(quest.id, quest.image_path)}
+                  alt={quest.name}
+                  style={styles.championshipLogo}
+                  thumbnail={false}
+                />
+              </div>
+              <div style={styles.championshipOrganizerFrame}>
+                {quest.organizer_image_path ? (
+                  <DatasetImage
+                    path={quest.organizer_image_path}
+                    alt={`${quest.name} organiser`}
+                    style={styles.championshipOrganizerLogo}
+                    thumbnail={false}
+                  />
+                ) : (
+                  <span style={styles.muted}>—</span>
+                )}
+              </div>
+              <button
+                type="button"
+                style={styles.championshipColumnName}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setSelectedDetail({
+                    title: quest.name,
+                    questId: quest.id,
+                    descriptionPath: quest.description_html,
+                    imagePath: quest.image_path,
+                    footer: <span>{progressText}</span>,
+                  });
+                }}
+              >
+                {quest.name}
+              </button>
+              <div style={styles.championshipMetaRow}>
+                <span style={styles.muted}>Level</span>
+                <span>{quest.level ?? '—'}</span>
+              </div>
+              <div style={styles.championshipMetaRow}>
+                <span style={styles.muted}>Required licence</span>
+                <span style={styles.championshipMetaValue}>{requiredLicenseName}</span>
+              </div>
+              <div style={styles.championshipMetaRow}>
+                <span style={styles.muted}>Status</span>
                 <button
                   type="button"
                   disabled={!joined}
-                  style={sponsorRequirementsPending
-                    ? { ...styles.championshipMissing, color: 'var(--warning-text)' }
-                    : joined ? styles.championshipStatus : styles.championshipMissing}
+                  style={{
+                    ...styles.championshipColumnStatus,
+                    color: sponsorRequirementsPending
+                      ? 'var(--warning-text)'
+                      : joined ? 'var(--success-text)' : 'var(--danger-text)',
+                    cursor: joined ? 'pointer' : 'default',
+                  }}
                   onClick={(event) => {
                     event.stopPropagation();
                     showProgress();
@@ -3386,27 +3478,45 @@ export const App: React.FC = () => {
                 >
                   {sponsorRequirementsPending ? 'Pending requirements' : joined ? 'Joined' : 'Not enrolled'}
                 </button>
-              </td>
-              <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{progressText}</td>
-              <td style={styles.dataTableCell}>
+              </div>
+              <div style={styles.championshipMetaRow}>
+                <span style={styles.muted}>{getLabel(catalog, 'progress_name', 'Progress')}</span>
+                <span style={styles.championshipMetaValue}>{progressText}</span>
+              </div>
+              <div style={styles.championshipColumnActions}>
                 {!joined && (
                   <button
+                    type="button"
                     disabled={missingRequirements.length > 0}
+                    title={missingText}
+                    style={{
+                      ...styles.championshipJoinButton,
+                      ...(missingRequirements.length > 0
+                        ? { color: 'var(--muted-text)', cursor: 'not-allowed' }
+                        : {}),
+                    }}
                     onClick={(event) => {
                       event.stopPropagation();
                       void joinQuest(quest.id).then(setGameState).catch((error) => showMessage(String(error)));
                     }}
                   >
-                    Join
+                    {getLabel(catalog, 'join_action_name', 'Join')}
                   </button>
                 )}
-                {joined && <button onClick={(event) => { event.stopPropagation(); showProgress(); }}>{getLabel(catalog, 'progress_name', 'Progress')}</button>}
-              </td>
-            </tr>
+                {joined && (
+                  <button
+                    type="button"
+                    style={styles.championshipJoinButton}
+                    onClick={(event) => { event.stopPropagation(); showProgress(); }}
+                  >
+                    {getLabel(catalog, 'progress_name', 'Progress')}
+                  </button>
+                )}
+              </div>
+            </article>
           );
         })}
-          </tbody>
-        </table>
+        </div>
         {championships.length === 0 && (
           <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
             {championshipFilter
@@ -3423,6 +3533,9 @@ export const App: React.FC = () => {
       <style>{`
         .data-table-row:hover > td {
           background: color-mix(in srgb, var(--surface-background) 88%, white) !important;
+        }
+        .championship-column:hover {
+          border-color: var(--control-border) !important;
         }
         .dashboard-career-pulse[role='button']:focus-visible {
           outline: 2px solid var(--link-text);
@@ -4215,6 +4328,19 @@ const styles: Record<string, React.CSSProperties> = {
   requirementWarning: { display: 'flex', flexDirection: 'column', gap: '0.2rem', margin: '0.5rem 0', padding: '0.6rem', border: '1px solid var(--warning-text)', borderRadius: '6px', color: 'var(--warning-text)' },
   championshipMissing: { marginTop: '0.4rem', marginLeft: '2rem', marginRight: '3rem', color: 'var(--danger-text)', fontSize: '0.85rem', fontWeight: 600, background: 'transparent', border: 0, padding: 0 },
   championshipStatus: { marginTop: '0.4rem', marginLeft: '2rem', marginRight: '3rem', color: 'var(--success-text)', fontSize: '0.85rem', fontWeight: 600, background: 'transparent', border: 0, padding: 0, cursor: 'pointer' },
+  championshipColumns: { display: 'flex', gap: '1rem', gridColumn: '1 / -1', overflowX: 'auto', overscrollBehaviorX: 'contain', paddingBottom: '0.5rem' },
+  championshipColumn: { flex: '0 0 calc((100% - 4rem) / 4.7)', minWidth: 230, display: 'flex', flexDirection: 'column', gap: '0.5rem', padding: '1rem', border: '1px solid var(--surface-border)', borderRadius: '8px', background: 'var(--surface-background)', color: 'var(--primary-text)', cursor: 'pointer' },
+  championshipLogoFrame: { position: 'relative', width: '100%', aspectRatio: '4 / 3', borderRadius: '6px', background: 'var(--app-background)', overflow: 'hidden' },
+  championshipLogo: { display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' },
+  championshipOrganizerFrame: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: 40, padding: '0.25rem 0', borderBottom: '1px solid var(--surface-border)' },
+  championshipOrganizerLogo: { maxWidth: '100%', maxHeight: 36, objectFit: 'contain' },
+  championshipColumnName: { padding: 0, border: 0, background: 'transparent', color: 'var(--primary-text)', fontSize: '1rem', fontWeight: 700, lineHeight: 1.25, textAlign: 'left', cursor: 'pointer', minHeight: '2.5rem' },
+  championshipMetaRow: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.5rem', fontSize: '0.85rem' },
+  championshipColumnStatus: { padding: 0, border: 0, background: 'transparent', font: 'inherit', fontSize: '0.85rem', fontWeight: 700, textAlign: 'right' },
+  championshipMetaValue: { textAlign: 'right', overflowWrap: 'anywhere', minWidth: 0 },
+  championshipColumnActions: { marginTop: 'auto', paddingTop: '0.5rem' },
+  championshipJoinButton: { width: '100%', padding: '0.65rem 0.9rem', border: '1px solid var(--primary-accent-border)', borderRadius: '999px', background: 'var(--primary-accent)', color: 'var(--white-text)', fontWeight: 700, cursor: 'pointer' },
+  championshipSortRow: { display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.65rem', paddingTop: '0.65rem', borderTop: '1px solid var(--surface-border)' },
   championshipSummary: { display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: '1rem' },
   disabledJoinButton: {
     color: 'color-mix(in srgb, var(--danger-text) 65%, white)',

@@ -298,6 +298,7 @@ export interface QuestData {
   required_license_id: string;
   description_html: string;
   image_path?: string;
+  organizer_image_path?: string;
   championship_rewards?: string;
   driver_names?: string;
   level?: number;

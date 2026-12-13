@@ -1,44 +1,4 @@
 championship_id,championship_name,round,event_id,event_name,day_of_year,entry_fee,reward_pool,cars,points_awarded
-amateur_championship,Amateur Championship,1,amateur_championship_test_day,Amateur Championship Rd. 1 - Amateur Championship Test Day,90,96,0,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,no
-amateur_championship,Amateur Championship,2,amateur_championship_prelude,Amateur Championship Rd. 2 - Donington Park,97,175,0,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,no
-amateur_championship,Amateur Championship,3,amateur_championship_round_1,Amateur Championship Rd. 3 - Round 1: Brands Hatch Indy,111,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
-amateur_championship,Amateur Championship,4,amateur_championship_round_2,Amateur Championship Rd. 4 - Round 2: Pembrey,139,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
-amateur_championship,Amateur Championship,5,amateur_championship_round_3,Amateur Championship Rd. 5 - Round 3: Snetterton,167,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
-amateur_championship,Amateur Championship,6,amateur_championship_round_4,Amateur Championship Rd. 6 - Round 4: Anglesey,174,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
-amateur_championship,Amateur Championship,7,amateur_championship_round_5,Amateur Championship Rd. 7 - Round 5: Oulton Park International,209,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
-amateur_championship,Amateur Championship,8,amateur_championship_round_6,Amateur Championship Rd. 8 - Round 6: Silverstone International,230,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
-amateur_championship,Amateur Championship,9,amateur_championship_round_7,Amateur Championship Rd. 9 - Round 7: Croft,265,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
-amateur_championship,Amateur Championship,10,amateur_championship_round_8,Amateur Championship Rd. 10 - Round 8: Castle Combe Modern,279,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
-amateur_championship,Amateur Championship,11,amateur_championship_round_9,Amateur Championship Rd. 11 - Round 9: Donington National,293,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
-fiesta_st_cup,Fiesta ST Cup,1,fiesta_st_cup_test_day,Fiesta ST Cup Rd. 1 - Fiesta ST Cup Test Day,90,124,0,ford_fiesta_st150;helmet,no
-fiesta_st_cup,Fiesta ST Cup,2,fiesta_st_cup_prelude,Fiesta ST Cup Rd. 2 - Donington Park,97,225,0,ford_fiesta_st150;helmet,no
-fiesta_st_cup,Fiesta ST Cup,3,fiesta_st_cup_round_1,Fiesta ST Cup Rd. 3 - Round 1: Brands Hatch Indy,111,225,900,ford_fiesta_st150;helmet,yes
-fiesta_st_cup,Fiesta ST Cup,4,fiesta_st_cup_round_2,Fiesta ST Cup Rd. 4 - Round 2: Pembrey,139,225,900,ford_fiesta_st150;helmet,yes
-fiesta_st_cup,Fiesta ST Cup,5,fiesta_st_cup_round_3,Fiesta ST Cup Rd. 5 - Round 3: Snetterton,167,225,900,ford_fiesta_st150;helmet,yes
-fiesta_st_cup,Fiesta ST Cup,6,fiesta_st_cup_round_4,Fiesta ST Cup Rd. 6 - Round 4: Oulton Park International,209,225,900,ford_fiesta_st150;helmet,yes
-fiesta_st_cup,Fiesta ST Cup,7,fiesta_st_cup_round_5,Fiesta ST Cup Rd. 7 - Round 5: Silverstone International,230,225,900,ford_fiesta_st150;helmet,yes
-fiesta_st_cup,Fiesta ST Cup,8,fiesta_st_cup_round_6,Fiesta ST Cup Rd. 8 - Round 6: Croft,265,225,900,ford_fiesta_st150;helmet,yes
-fiesta_st_cup,Fiesta ST Cup,9,fiesta_st_cup_round_7,Fiesta ST Cup Rd. 9 - Round 7: Castle Combe Modern,279,225,900,ford_fiesta_st150;helmet,yes
-fiesta_st_cup,Fiesta ST Cup,10,fiesta_st_cup_round_8,Fiesta ST Cup Rd. 10 - Round 8: Donington National,293,225,900,ford_fiesta_st150;helmet,yes
-honda_civic_championship,Honda Civic Championship,1,honda_civic_championship_test_day,Honda Civic Championship Rd. 1 - Honda Civic Championship Test Day,90,124,0,honda_civic;helmet,no
-honda_civic_championship,Honda Civic Championship,2,honda_civic_championship_prelude,Honda Civic Championship Rd. 2 - Donington Park,97,225,0,honda_civic;helmet,no
-honda_civic_championship,Honda Civic Championship,3,honda_civic_championship_round_1,Honda Civic Championship Rd. 3 - Round 1: Brands Hatch Indy,111,225,900,honda_civic;helmet,yes
-honda_civic_championship,Honda Civic Championship,4,honda_civic_championship_round_2,Honda Civic Championship Rd. 4 - Round 2: Pembrey,139,225,900,honda_civic;helmet,yes
-honda_civic_championship,Honda Civic Championship,5,honda_civic_championship_round_3,Honda Civic Championship Rd. 5 - Round 3: Snetterton,167,225,900,honda_civic;helmet,yes
-honda_civic_championship,Honda Civic Championship,6,honda_civic_championship_round_4,Honda Civic Championship Rd. 6 - Round 4: Oulton Park International,209,225,900,honda_civic;helmet,yes
-honda_civic_championship,Honda Civic Championship,7,honda_civic_championship_round_5,Honda Civic Championship Rd. 7 - Round 5: Silverstone International,230,225,900,honda_civic;helmet,yes
-honda_civic_championship,Honda Civic Championship,8,honda_civic_championship_round_6,Honda Civic Championship Rd. 8 - Round 6: Croft,265,225,900,honda_civic;helmet,yes
-honda_civic_championship,Honda Civic Championship,9,honda_civic_championship_round_7,Honda Civic Championship Rd. 9 - Round 7: Castle Combe Modern,279,225,900,honda_civic;helmet,yes
-honda_civic_championship,Honda Civic Championship,10,honda_civic_championship_round_8,Honda Civic Championship Rd. 10 - Round 8: Donington National,293,225,900,honda_civic;helmet,yes
-hh200_championship,Hot Hatch 200 Championship,1,hh200_championship_test_day,Hot Hatch 200 Championship Rd. 1 - Hot Hatch 200 Championship Test Day,90,151,0,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,no
-hh200_championship,Hot Hatch 200 Championship,2,hh200_championship_prelude,Hot Hatch 200 Championship Rd. 2 - Donington Park,97,275,0,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,no
-hh200_championship,Hot Hatch 200 Championship,3,hh200_championship_round_1,Hot Hatch 200 Championship Rd. 3 - Round 1: Brands Hatch Indy,111,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
-hh200_championship,Hot Hatch 200 Championship,4,hh200_championship_round_2,Hot Hatch 200 Championship Rd. 4 - Round 2: Pembrey,139,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
-hh200_championship,Hot Hatch 200 Championship,5,hh200_championship_round_3,Hot Hatch 200 Championship Rd. 5 - Round 3: Silverstone International,153,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
-hh200_championship,Hot Hatch 200 Championship,6,hh200_championship_round_4,Hot Hatch 200 Championship Rd. 6 - Round 4: Snetterton,167,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
-hh200_championship,Hot Hatch 200 Championship,7,hh200_championship_round_5,Hot Hatch 200 Championship Rd. 7 - Round 5: Anglesey,174,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
-hh200_championship,Hot Hatch 200 Championship,8,hh200_championship_round_6,Hot Hatch 200 Championship Rd. 8 - Round 6: Oulton Park International,209,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
-hh200_championship,Hot Hatch 200 Championship,9,hh200_championship_round_7,Hot Hatch 200 Championship Rd. 9 - Round 7: Castle Combe Modern,279,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
 formula_ford_championship,Formula Ford Championship,1,formula_ford_championship_test_day,Formula Ford Championship Rd. 1 - Formula Ford Championship Test Day,90,193,0,formula_ford;helmet,no
 formula_ford_championship,Formula Ford Championship,2,formula_ford_championship_prelude,Formula Ford Championship Rd. 2 - Donington Park,97,350,0,formula_ford;helmet,no
 formula_ford_championship,Formula Ford Championship,3,formula_ford_championship_round_1,Formula Ford Championship Rd. 3 - Round 1: Brands Hatch Indy,111,350,1500,formula_ford;helmet,yes
@@ -50,17 +10,6 @@ formula_ford_championship,Formula Ford Championship,8,formula_ford_championship_
 formula_ford_championship,Formula Ford Championship,9,formula_ford_championship_round_7,Formula Ford Championship Rd. 9 - Round 7: Croft,265,350,1500,formula_ford;helmet,yes
 formula_ford_championship,Formula Ford Championship,10,formula_ford_championship_round_8,Formula Ford Championship Rd. 10 - Round 8: Castle Combe Modern,279,350,1500,formula_ford;helmet,yes
 formula_ford_championship,Formula Ford Championship,11,formula_ford_championship_round_9,Formula Ford Championship Rd. 11 - Round 9: Donington National,293,350,1500,formula_ford;helmet,yes
-hh300_championship,Hot Hatch 300 Championship,1,hh300_championship_test_day,Hot Hatch 300 Championship Rd. 1 - Hot Hatch 300 Championship Test Day,90,275,0,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,no
-hh300_championship,Hot Hatch 300 Championship,2,hh300_championship_prelude,Hot Hatch 300 Championship Rd. 2 - Donington Park,97,500,0,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,no
-hh300_championship,Hot Hatch 300 Championship,3,hh300_championship_round_1,Hot Hatch 300 Championship Rd. 3 - Round 1: Brands Hatch Indy,111,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
-hh300_championship,Hot Hatch 300 Championship,4,hh300_championship_round_2,Hot Hatch 300 Championship Rd. 4 - Round 2: Pembrey,139,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
-hh300_championship,Hot Hatch 300 Championship,5,hh300_championship_round_3,Hot Hatch 300 Championship Rd. 5 - Round 3: Silverstone International,153,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
-hh300_championship,Hot Hatch 300 Championship,6,hh300_championship_round_4,Hot Hatch 300 Championship Rd. 6 - Round 4: Snetterton,167,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
-hh300_championship,Hot Hatch 300 Championship,7,hh300_championship_round_5,Hot Hatch 300 Championship Rd. 7 - Round 5: Donington National,181,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
-hh300_championship,Hot Hatch 300 Championship,8,hh300_championship_round_6,Hot Hatch 300 Championship Rd. 8 - Round 6: Cadwell Park,202,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
-hh300_championship,Hot Hatch 300 Championship,9,hh300_championship_round_7,Hot Hatch 300 Championship Rd. 9 - Round 7: Oulton Park International,223,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
-hh300_championship,Hot Hatch 300 Championship,10,hh300_championship_round_8,Hot Hatch 300 Championship Rd. 10 - Round 8: Croft,265,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
-hh300_championship,Hot Hatch 300 Championship,11,hh300_championship_round_9,Hot Hatch 300 Championship Rd. 11 - Round 9: Mallory Park,286,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
 caterham_championship,Caterham Championship,1,caterham_championship_test_day,Caterham Championship Rd. 1 - Caterham Championship Test Day,83,358,0,caterham_320;helmet,no
 caterham_championship,Caterham Championship,2,caterham_championship_prelude,Caterham Championship Rd. 2 - Mallory Park,90,650,0,caterham_320;helmet,no
 caterham_championship,Caterham Championship,3,caterham_championship_round_1,Caterham Championship Rd. 3 - Round 1: Brands Hatch Indy,111,650,4000,caterham_320;helmet,yes
@@ -147,3 +96,54 @@ btcc_1997,BTCC 1997,21,btcc_1997_r21,BTCC'97 Rd. 21 - Brands Hatch Indy,252,0,0,
 btcc_1997,BTCC 1997,22,btcc_1997_r22,BTCC'97 Rd. 22 - Brands Hatch Indy,252,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
 btcc_1997,BTCC 1997,23,btcc_1997_r23,BTCC'97 Rd. 23 - Silverstone International,266,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
 btcc_1997,BTCC 1997,24,btcc_1997_r24,BTCC'97 Rd. 24 - Silverstone International,266,0,0,btcc_1997_audi_a4;btcc_1997_bmw_320i;btcc_1997_ford_mondeo;btcc_1997_honda_accord;btcc_1997_nissan_primera;btcc_1997_peugeot_406;btcc_1997_renault_laguna;btcc_1997_vauxhall_vectra;btcc_1997_volvo_s40,yes
+amateur_championship,Amateur Championship,1,amateur_championship_test_day,Amateur Championship Rd. 1 - Amateur Championship Test Day,90,96,0,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,no
+amateur_championship,Amateur Championship,2,amateur_championship_prelude,Amateur Championship Rd. 2 - Donington Park,97,175,0,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,no
+amateur_championship,Amateur Championship,3,amateur_championship_round_1,Amateur Championship Rd. 3 - Round 1: Brands Hatch Indy,111,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
+amateur_championship,Amateur Championship,4,amateur_championship_round_2,Amateur Championship Rd. 4 - Round 2: Pembrey,139,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
+amateur_championship,Amateur Championship,5,amateur_championship_round_3,Amateur Championship Rd. 5 - Round 3: Snetterton,167,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
+amateur_championship,Amateur Championship,6,amateur_championship_round_4,Amateur Championship Rd. 6 - Round 4: Anglesey,174,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
+amateur_championship,Amateur Championship,7,amateur_championship_round_5,Amateur Championship Rd. 7 - Round 5: Oulton Park International,209,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
+amateur_championship,Amateur Championship,8,amateur_championship_round_6,Amateur Championship Rd. 8 - Round 6: Silverstone International,230,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
+amateur_championship,Amateur Championship,9,amateur_championship_round_7,Amateur Championship Rd. 9 - Round 7: Croft,265,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
+amateur_championship,Amateur Championship,10,amateur_championship_round_8,Amateur Championship Rd. 10 - Round 8: Castle Combe Modern,279,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
+amateur_championship,Amateur Championship,11,amateur_championship_round_9,Amateur Championship Rd. 11 - Round 9: Donington National,293,175,650,scirocco;ford_fiesta_st150;honda_civic;500_abarth;helmet,yes
+fiesta_st_cup,Fiesta ST Cup,1,fiesta_st_cup_test_day,Fiesta ST Cup Rd. 1 - Fiesta ST Cup Test Day,90,124,0,ford_fiesta_st150;helmet,no
+fiesta_st_cup,Fiesta ST Cup,2,fiesta_st_cup_prelude,Fiesta ST Cup Rd. 2 - Donington Park,97,225,0,ford_fiesta_st150;helmet,no
+fiesta_st_cup,Fiesta ST Cup,3,fiesta_st_cup_round_1,Fiesta ST Cup Rd. 3 - Round 1: Brands Hatch Indy,111,225,900,ford_fiesta_st150;helmet,yes
+fiesta_st_cup,Fiesta ST Cup,4,fiesta_st_cup_round_2,Fiesta ST Cup Rd. 4 - Round 2: Pembrey,139,225,900,ford_fiesta_st150;helmet,yes
+fiesta_st_cup,Fiesta ST Cup,5,fiesta_st_cup_round_3,Fiesta ST Cup Rd. 5 - Round 3: Snetterton,167,225,900,ford_fiesta_st150;helmet,yes
+fiesta_st_cup,Fiesta ST Cup,6,fiesta_st_cup_round_4,Fiesta ST Cup Rd. 6 - Round 4: Oulton Park International,209,225,900,ford_fiesta_st150;helmet,yes
+fiesta_st_cup,Fiesta ST Cup,7,fiesta_st_cup_round_5,Fiesta ST Cup Rd. 7 - Round 5: Silverstone International,230,225,900,ford_fiesta_st150;helmet,yes
+fiesta_st_cup,Fiesta ST Cup,8,fiesta_st_cup_round_6,Fiesta ST Cup Rd. 8 - Round 6: Croft,265,225,900,ford_fiesta_st150;helmet,yes
+fiesta_st_cup,Fiesta ST Cup,9,fiesta_st_cup_round_7,Fiesta ST Cup Rd. 9 - Round 7: Castle Combe Modern,279,225,900,ford_fiesta_st150;helmet,yes
+fiesta_st_cup,Fiesta ST Cup,10,fiesta_st_cup_round_8,Fiesta ST Cup Rd. 10 - Round 8: Donington National,293,225,900,ford_fiesta_st150;helmet,yes
+honda_civic_championship,Honda Civic Championship,1,honda_civic_championship_test_day,Honda Civic Championship Rd. 1 - Honda Civic Championship Test Day,90,124,0,honda_civic;helmet,no
+honda_civic_championship,Honda Civic Championship,2,honda_civic_championship_prelude,Honda Civic Championship Rd. 2 - Donington Park,97,225,0,honda_civic;helmet,no
+honda_civic_championship,Honda Civic Championship,3,honda_civic_championship_round_1,Honda Civic Championship Rd. 3 - Round 1: Brands Hatch Indy,111,225,900,honda_civic;helmet,yes
+honda_civic_championship,Honda Civic Championship,4,honda_civic_championship_round_2,Honda Civic Championship Rd. 4 - Round 2: Pembrey,139,225,900,honda_civic;helmet,yes
+honda_civic_championship,Honda Civic Championship,5,honda_civic_championship_round_3,Honda Civic Championship Rd. 5 - Round 3: Snetterton,167,225,900,honda_civic;helmet,yes
+honda_civic_championship,Honda Civic Championship,6,honda_civic_championship_round_4,Honda Civic Championship Rd. 6 - Round 4: Oulton Park International,209,225,900,honda_civic;helmet,yes
+honda_civic_championship,Honda Civic Championship,7,honda_civic_championship_round_5,Honda Civic Championship Rd. 7 - Round 5: Silverstone International,230,225,900,honda_civic;helmet,yes
+honda_civic_championship,Honda Civic Championship,8,honda_civic_championship_round_6,Honda Civic Championship Rd. 8 - Round 6: Croft,265,225,900,honda_civic;helmet,yes
+honda_civic_championship,Honda Civic Championship,9,honda_civic_championship_round_7,Honda Civic Championship Rd. 9 - Round 7: Castle Combe Modern,279,225,900,honda_civic;helmet,yes
+honda_civic_championship,Honda Civic Championship,10,honda_civic_championship_round_8,Honda Civic Championship Rd. 10 - Round 8: Donington National,293,225,900,honda_civic;helmet,yes
+hot_hatch_200_championship,Hot Hatch 200 Championship,1,hh200_championship_test_day,Hot Hatch 200 Championship Rd. 1 - Hot Hatch 200 Championship Test Day,90,151,0,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,no
+hot_hatch_200_championship,Hot Hatch 200 Championship,2,hh200_championship_prelude,Hot Hatch 200 Championship Rd. 2 - Donington Park,97,275,0,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,no
+hot_hatch_200_championship,Hot Hatch 200 Championship,3,hh200_championship_round_1,Hot Hatch 200 Championship Rd. 3 - Round 1: Brands Hatch Indy,111,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
+hot_hatch_200_championship,Hot Hatch 200 Championship,4,hh200_championship_round_2,Hot Hatch 200 Championship Rd. 4 - Round 2: Pembrey,139,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
+hot_hatch_200_championship,Hot Hatch 200 Championship,5,hh200_championship_round_3,Hot Hatch 200 Championship Rd. 5 - Round 3: Silverstone International,153,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
+hot_hatch_200_championship,Hot Hatch 200 Championship,6,hh200_championship_round_4,Hot Hatch 200 Championship Rd. 6 - Round 4: Snetterton,167,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
+hot_hatch_200_championship,Hot Hatch 200 Championship,7,hh200_championship_round_5,Hot Hatch 200 Championship Rd. 7 - Round 5: Anglesey,174,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
+hot_hatch_200_championship,Hot Hatch 200 Championship,8,hh200_championship_round_6,Hot Hatch 200 Championship Rd. 8 - Round 6: Oulton Park International,209,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
+hot_hatch_200_championship,Hot Hatch 200 Championship,9,hh200_championship_round_7,Hot Hatch 200 Championship Rd. 9 - Round 7: Castle Combe Modern,279,275,1200,alfa_mito;citroen_ds3;ford_fiesta;seat_ibiza;vauxhall_corsa;peugeot_207;toyota_yaris;renault_clio;helmet,yes
+hot_hatch_300_championship,Hot Hatch 300 Championship,1,hh300_championship_test_day,Hot Hatch 300 Championship Rd. 1 - Hot Hatch 300 Championship Test Day,90,275,0,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,no
+hot_hatch_300_championship,Hot Hatch 300 Championship,2,hh300_championship_prelude,Hot Hatch 300 Championship Rd. 2 - Donington Park,97,500,0,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,no
+hot_hatch_300_championship,Hot Hatch 300 Championship,3,hh300_championship_round_1,Hot Hatch 300 Championship Rd. 3 - Round 1: Brands Hatch Indy,111,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
+hot_hatch_300_championship,Hot Hatch 300 Championship,4,hh300_championship_round_2,Hot Hatch 300 Championship Rd. 4 - Round 2: Pembrey,139,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
+hot_hatch_300_championship,Hot Hatch 300 Championship,5,hh300_championship_round_3,Hot Hatch 300 Championship Rd. 5 - Round 3: Silverstone International,153,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
+hot_hatch_300_championship,Hot Hatch 300 Championship,6,hh300_championship_round_4,Hot Hatch 300 Championship Rd. 6 - Round 4: Snetterton,167,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
+hot_hatch_300_championship,Hot Hatch 300 Championship,7,hh300_championship_round_5,Hot Hatch 300 Championship Rd. 7 - Round 5: Donington National,181,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
+hot_hatch_300_championship,Hot Hatch 300 Championship,8,hh300_championship_round_6,Hot Hatch 300 Championship Rd. 8 - Round 6: Cadwell Park,202,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
+hot_hatch_300_championship,Hot Hatch 300 Championship,9,hh300_championship_round_7,Hot Hatch 300 Championship Rd. 9 - Round 7: Oulton Park International,223,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
+hot_hatch_300_championship,Hot Hatch 300 Championship,10,hh300_championship_round_8,Hot Hatch 300 Championship Rd. 10 - Round 8: Croft,265,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes
+hot_hatch_300_championship,Hot Hatch 300 Championship,11,hh300_championship_round_9,Hot Hatch 300 Championship Rd. 11 - Round 9: Mallory Park,286,500,3000,giulietta;punto;focus;mazda3;hot_hatch_300_renault_megane_rs;vwgolf;helmet,yes

@@ -722,6 +722,8 @@ pub struct QuestData {
     #[serde(default)]
     pub image_path: String,
     #[serde(default)]
+    pub organizer_image_path: String,
+    #[serde(default)]
     pub championship_rewards: String,
     #[serde(default)]
     pub driver_names: String,
