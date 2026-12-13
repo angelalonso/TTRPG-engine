@@ -13,6 +13,7 @@ interface DetailModalProps {
   hideDescription?: boolean;
   questId?: string;
   gameState?: GameState;
+  body?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -26,6 +27,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   hideDescription = false,
   questId,
   gameState,
+  body,
   children,
 }) => {
   const [html, setHtml] = useState('');
@@ -93,17 +95,23 @@ export const DetailModal: React.FC<DetailModalProps> = ({
           <button style={styles.close} onClick={onClose} aria-label="Close">×</button>
         </header>
         <div style={styles.content}>
-          {error && <p style={styles.error}>{error}</p>}
-          {message && <p style={styles.error}>{message}</p>}
-          {!hideDescription && !descriptionPath && !imagePath && <p style={styles.empty}>No description has been configured for this entry.</p>}
-          {!hideDescription && (descriptionPath || imagePath) && !html && !error && <p style={styles.empty}>Loading description...</p>}
-          {html && (
-            <iframe
-              title={`${title} description`}
-              srcDoc={styledHtml}
-              sandbox=""
-              style={styles.frame}
-            />
+          {body ? (
+            <div style={styles.bodyWrapper}>{body}</div>
+          ) : (
+            <>
+              {error && <p style={styles.error}>{error}</p>}
+              {message && <p style={styles.error}>{message}</p>}
+              {!hideDescription && !descriptionPath && !imagePath && <p style={styles.empty}>No description has been configured for this entry.</p>}
+              {!hideDescription && (descriptionPath || imagePath) && !html && !error && <p style={styles.empty}>Loading description...</p>}
+              {html && (
+                <iframe
+                  title={`${title} description`}
+                  srcDoc={styledHtml}
+                  sandbox=""
+                  style={styles.frame}
+                />
+              )}
+            </>
           )}
         </div>
         <footer style={styles.footer}>{children}</footer>
@@ -150,7 +158,7 @@ function fillChampionshipOverview(document: Document, questId: string, state: Ga
     wrapper.className = 'championship-standings-scroll';
     const table = document.createElement('table');
     table.className = 'championship-standings';
-    table.innerHTML = `<thead><tr><th>${label('position_name', 'Position')}</th><th>${label('competitor_name', 'Competitor')}</th><th>${label('points_name', 'Points')}</th></tr></thead>`;
+    table.innerHTML = `<thead><tr><th>${label('position_name', 'Position')}</th><th>${label('driver_name', 'Driver')}</th><th>${label('points_name', 'Points')}</th></tr></thead>`;
     const body = document.createElement('tbody');
     standings.forEach((standing, index) => {
       const row = document.createElement('tr');
@@ -323,9 +331,10 @@ body.vehicle-page .info-panel h2 {
   color: var(--gtr-white) !important;
 }
 .championship-live { margin-top: 1rem; }
-.championship-standings-scroll { max-height: 10rem; overflow-y: auto; border: 1px solid var(--gtr-line); }
-.championship-standings { width: 100%; border-collapse: collapse; }
+.championship-standings-scroll { max-height: 40vh; overflow-y: auto; border: 1px solid var(--gtr-line); }
+.championship-standings { width: 100%; border-collapse: separate; border-spacing: 0; }
 .championship-standings th, .championship-standings td { padding: .3rem .45rem; border-bottom: 1px solid var(--gtr-line); text-align: left; }
+.championship-standings th { position: sticky; top: 0; z-index: 1; background: var(--gtr-panel); }
 .championship-standings th:last-child, .championship-standings td:last-child { text-align: right; }
 .championship-calendar { max-height: 13rem; overflow-y: auto; margin: 0; padding-left: 1.4rem; }
 .championship-calendar li { padding: .18rem 0; }
@@ -359,6 +368,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: '1.8rem', lineHeight: 1, cursor: 'pointer',
   },
   content: { flex: 1, minHeight: 0, padding: '1rem', background: 'var(--surface-background)' },
+  bodyWrapper: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 },
   frame: { width: '100%', height: '100%', border: 0, background: 'var(--surface-background)' },
   empty: { color: 'var(--control-border)', margin: 0 },
   error: { color: 'var(--danger-text)', margin: 0, whiteSpace: 'pre-wrap' },

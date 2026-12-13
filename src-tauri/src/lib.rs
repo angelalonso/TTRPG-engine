@@ -12385,10 +12385,12 @@ const DEFAULT_RACE_HTML_TEMPLATE: &str = r#"<!doctype html>
       </main>
       <aside class="catalog-side red">
         <div class="catalog-logo-row">
-          <img class="catalog-logo" src="../img/{{organizer_image}}" alt="Organizer logo">
+          <img class="catalog-logo" src="../img/{{organizer_image}}" alt="{{organizer_name}} logo">
           <div>
-            <h2>Organizer</h2>
+            <h2>{{organizer_name}}</h2>
+            <p>Organizer</p>
           </div>
+          {{championship_logo}}
         </div>
         <h1>{{name}}</h1>
         <p>{{description}}</p>
@@ -13044,7 +13046,63 @@ fn save_dataset_venture(request: DatasetVentureRequest) -> Result<DatasetEditorV
         repayment_max_payments: request.repayment_max_payments,
     })
 }
-fn event_html(template: &str, row: &DatasetCsvRow, description: &str) -> String {
+fn organizer_display_name(image_path: &str) -> String {
+    let normalized = image_path.to_ascii_lowercase();
+    if normalized.contains("royal_club") {
+        return "Royal Automobile Club".into();
+    }
+    if normalized.contains("westuk_club") {
+        return "West UK Race Club".into();
+    }
+    if normalized.contains("fia_") || normalized.contains("fia_gt") || normalized.contains("fia_n_gt") {
+        return "FIA".into();
+    }
+    if normalized.contains("britcar") {
+        return "Britcar".into();
+    }
+    if normalized.contains("goodwood") {
+        return "Goodwood Festival of Speed".into();
+    }
+    if normalized.contains("180_motor_club")
+        || normalized.contains("organizer_180")
+        || normalized.ends_with("_organizer.jpeg")
+        || normalized.ends_with("_organizer.jpg")
+        || normalized.ends_with("_organizer.png")
+    {
+        return "180 Motor Club".into();
+    }
+    let stem = Path::new(image_path)
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("Organizer");
+    let stem = stem
+        .trim_start_matches("organizer_")
+        .trim_end_matches("_organizer")
+        .replace('_', " ");
+    let pretty = stem
+        .split_whitespace()
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if pretty.trim().is_empty() {
+        "Organizer".into()
+    } else {
+        pretty
+    }
+}
+
+fn event_html(
+    template: &str,
+    row: &DatasetCsvRow,
+    description: &str,
+    championship: Option<&DatasetCsvRow>,
+) -> String {
     let name = escape_dataset_html(row_value(row, "name"));
     let image = escape_dataset_html(
         row_value(row, "image_path")
@@ -13055,11 +13113,34 @@ fn event_html(template: &str, row: &DatasetCsvRow, description: &str) -> String 
     let fee = escape_dataset_html(row_value(row, "entry_fee"));
     let reward = escape_dataset_html(row_value(row, "reward_pool"));
     let position_rewards = rewards_html(row_value(row, "position_rewards"));
+    let organizer_path = championship
+        .map(|champ| row_value(champ, "organizer_image_path").to_string())
+        .filter(|path| !path.trim().is_empty())
+        .unwrap_or_else(|| row_value(row, "organizer_image_path").to_string());
+    let organizer_name = organizer_display_name(&organizer_path);
     let organizer_image = escape_dataset_html(
-        row_value(row, "organizer_image_path")
+        organizer_path
             .trim_start_matches("./img/")
             .trim_start_matches("./"),
     );
+    let championship_logo = championship
+        .map(|champ| {
+            let championship_image = row_value(champ, "image_path").trim();
+            if championship_image.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    r#"<img class="catalog-logo championship" src="../{}" alt="{} logo">"#,
+                    escape_dataset_html(
+                        championship_image
+                            .trim_start_matches("./img/")
+                            .trim_start_matches("./"),
+                    ),
+                    escape_dataset_html(row_value(champ, "name")),
+                )
+            }
+        })
+        .unwrap_or_default();
     let description = escape_dataset_html(description);
     render_editor_html_template(
         template,
@@ -13071,6 +13152,8 @@ fn event_html(template: &str, row: &DatasetCsvRow, description: &str) -> String 
             ("reward", &reward),
             ("position_rewards", &position_rewards),
             ("organizer_image", &organizer_image),
+            ("organizer_name", &organizer_name),
+            ("championship_logo", &championship_logo),
             ("description", &description),
         ],
     )
@@ -13114,6 +13197,7 @@ const DEFAULT_CHAMPIONSHIP_HTML_TEMPLATE: &str = r#"<!doctype html>
       <aside class="catalog-side gold">
         <div class="catalog-logo-row">
           <img class="catalog-logo" src="../img/{{organizer_image}}" alt="Organizer logo">
+          <img class="catalog-logo championship" src="../img/{{image}}" alt="{{name}} logo">
         </div>
         <h1>{{name}}</h1>
         <p>{{description}}</p>
@@ -13172,6 +13256,14 @@ fn save_dataset_race(request: DatasetRaceRequest) -> Result<DatasetEditorRace, S
     let root = dataset_editor_root(&request.dataset_path)?;
     let path = root.join("events.csv");
     let (headers, mut rows) = read_dataset_table(&path)?;
+    let (_, quests) = read_dataset_table(&root.join("quests.csv"))?;
+    let championship = quests
+        .iter()
+        .find(|row| {
+            row_value(row, "id") == request.quest_id.trim()
+                && row_value(row, "type").eq_ignore_ascii_case("championship")
+        })
+        .cloned();
     let id = dataset_car_id(&request.name)?;
     let old_id = request.edit_id.clone().unwrap_or_else(|| id.clone());
     let existing = rows
@@ -13201,7 +13293,7 @@ fn save_dataset_race(request: DatasetRaceRequest) -> Result<DatasetEditorRace, S
             .map(|row| row_value(row, "image_path").to_owned())
             .unwrap_or_else(|| "./img/event_placeholder.svg".into())
     };
-    let organizer_image_path = if request.organizer_image_base64.is_some() {
+    let mut organizer_image_path = if request.organizer_image_base64.is_some() {
         format!("./img/{id}_organizer.jpeg")
     } else {
         existing
@@ -13210,6 +13302,12 @@ fn save_dataset_race(request: DatasetRaceRequest) -> Result<DatasetEditorRace, S
             .filter(|path| !path.trim().is_empty())
             .unwrap_or_else(|| "./img/organizer_180_motor_club.svg".into())
     };
+    if let Some(champ) = &championship {
+        let championship_organizer = row_value(champ, "organizer_image_path");
+        if !championship_organizer.trim().is_empty() {
+            organizer_image_path = championship_organizer.to_string();
+        }
+    }
     rows.retain(|row| row_value(row, "id") != old_id);
     let mut race = existing.unwrap_or_else(|| empty_dataset_row(&headers));
     set_row_value(&mut race, "id", &id);
@@ -13350,7 +13448,7 @@ fn save_dataset_race(request: DatasetRaceRequest) -> Result<DatasetEditorRace, S
     let race_template = load_editor_html_template(&root, "race.html", DEFAULT_RACE_HTML_TEMPLATE)?;
     std::fs::write(
         html_dir.join(format!("{id}.html")),
-        event_html(&race_template, &race, &request.description),
+        event_html(&race_template, &race, &request.description, championship.as_ref()),
     )
     .map_err(|error| error.to_string())?;
     if is_race {

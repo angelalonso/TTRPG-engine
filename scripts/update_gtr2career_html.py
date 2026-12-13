@@ -44,7 +44,7 @@ def main() -> None:
         if row.get("description_html") and (
             row.get("type") == "race" or row.get("type") in MONEYMAKER_TYPES
         ):
-            write_page(args.dataset, row["description_html"], event_html(row))
+            write_page(args.dataset, row["description_html"], event_html(row, quests=quests))
     for row in quests:
         if row.get("type") == "championship" and row.get("description_html"):
             write_page(args.dataset, row["description_html"], championship_html(row, rounds))

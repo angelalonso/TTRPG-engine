@@ -82,10 +82,11 @@ const DatasetImage: React.FC<{
 const EventThumbnails: React.FC<{
   descriptionPath: string;
   fallbackPath?: string;
+  secondaryPath?: string;
   label: string;
   labelColor: string;
   alt: string;
-}> = ({ descriptionPath, fallbackPath, label, labelColor, alt }) => {
+}> = ({ descriptionPath, fallbackPath, secondaryPath, label, labelColor, alt }) => {
   const [images, setImages] = useState<string[]>([]);
 
   useEffect(() => {
@@ -112,7 +113,11 @@ const EventThumbnails: React.FC<{
       {images[0] ? <img src={images[0]} alt={alt} style={styles.eventThumbnail} /> : fallbackPath ? (
         <DatasetImage path={fallbackPath} alt={alt} style={styles.eventThumbnail} />
       ) : null}
-      {images[1] && <img src={images[1]} alt="" style={styles.eventThumbnail} />}
+      {secondaryPath ? (
+        <DatasetImage path={secondaryPath} alt="" style={styles.eventThumbnail} thumbnail={false} />
+      ) : images[1] ? (
+        <img src={images[1]} alt="" style={styles.eventThumbnail} />
+      ) : null}
       <span style={{ ...styles.eventCategoryLabel, color: labelColor }}>{label}</span>
     </div>
   );
@@ -226,6 +231,7 @@ export const App: React.FC = () => {
     imagePath?: string;
     preferDescriptionImages?: boolean;
     footer: React.ReactNode;
+    body?: React.ReactNode;
     closeLabel?: string;
     hideDescription?: boolean;
     questId?: string;
@@ -2615,6 +2621,9 @@ export const App: React.FC = () => {
           <tbody>
             {visibleEvents.map(({ event, daysLeft }) => {
               const category = eventTableCategory(event);
+              const championship = event.quest_id
+                ? catalog.quests.find((quest) => quest.id === event.quest_id)
+                : undefined;
               return (
               <tr
                 key={event.id}
@@ -2634,6 +2643,7 @@ export const App: React.FC = () => {
                   <EventThumbnails
                     descriptionPath={event.description_html}
                     fallbackPath={datasetImagePath(event.id, event.image_path)}
+                    secondaryPath={championship ? datasetImagePath(championship.id, championship.image_path) : undefined}
                     label={category.label}
                     labelColor={category.color}
                     alt={event.name}
@@ -3254,118 +3264,186 @@ export const App: React.FC = () => {
           const missingText = missingRequirements.join(' | ');
           const showProgress = () => {
             if (!joined) return;
+            const positionHeader = getLabel(catalog, 'position_name', 'Position');
+            const driverHeader = getLabel(catalog, 'driver_name', 'Driver');
+            const pointsHeader = getLabel(catalog, 'points_name', 'Points');
             setSelectedDetail({
               title: `${quest.name} ${getLabel(catalog, 'progress_name', 'progress').toLowerCase()}`,
               descriptionPath: '',
               hideDescription: true,
-              footer: (
-                <div style={styles.standingsList}>
-                  <strong>{progressText}</strong>
-                  {championshipStandings.length > 0 && (
-                    <>
-                      <strong>Current standings</strong>
-                      {championshipStandings.map((standing, index) => (
-                        <span
-                          key={standing.name}
-                          style={{
-                            ...styles.standingRow,
-                            ...(standing.name === (player.name || 'You') ? { fontWeight: 'bold' } : {}),
-                          }}
-                        >
-                          {index + 1}. {standing.name} — {standing.points} {getLabel(catalog, 'points_name', 'points')}
-                        </span>
-                      ))}
-                    </>
-                  )}
-                  <strong>Races</strong>
-                  {progressEvents.map((race) => {
-                    const progress = progressByEvent[race.id];
-                    const recordedResult = [...recordedResults]
-                      .filter((result) => result.event_id === race.id)
-                      .sort((left, right) => right.race_day - left.race_day)[0];
-                    const pendingResult = [...gameState.pending_events]
-                      .filter((pending) => pending.event_id === race.id)
-                      .at(-1);
-                    const history = progress ? undefined : [...gameState.event_history].reverse().find((entry) => entry.event_id === race.id);
-                    const status = recordedResult?.player_position
-                      ? `${getLabel(catalog, 'position_name', 'Position')} ${recordedResult.player_position}`
-                      : progress
-                      ? `${progress.status}${progress.points ? ` (${progress.points} ${getLabel(catalog, 'points_name', 'points')})` : ''}`
-                      : history
-                        ? `${getLabel(catalog, 'completed_name', 'Completed')}: ${history.result || getLabel(catalog, 'recorded_name', 'Recorded')}`
-                        : pendingEventIds.has(race.id)
-                          ? getLabel(catalog, 'pending_name', 'Pending result')
-                          : getLabel(catalog, 'not_started_name', 'Not started');
-                    return (
-                      <span key={race.id} style={styles.standingRow}>
-                        {race.name}{race.quest_event_required === false ? ` (${getLabel(catalog, 'optional_name', 'optional')})` : ''} — {status}
-                        {!recordedResult && pendingResult && (
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setSelectedDetail(null);
-                              setResultPrompt({
-                                id: pendingResult.id,
-                                eventName: race.name,
-                                damageOptions,
-                                championship: true,
-                                previousCompetitors: recordedResults.flatMap((result) => result.competitors),
-                                championshipDrivers: editDrivers,
-                                scoringPositions: prizePositions(race),
-                                finishingPositions: Math.max(prizePositions(race), editDrivers.length),
-                                pluginEnabled: race.tags.split(';').some((tag) => tag.trim().toLowerCase() === 'race'),
-                              });
-                            }}
-                          >
-                            Enter result
-                          </button>
-                        )}
-                        {recordedResult && (
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setSelectedDetail(null);
-                              setResultPrompt({
-                                id: `edit:${race.id}:${recordedResult.race_day}`,
-                                eventId: race.id,
-                                raceDay: recordedResult.race_day,
-                                eventName: race.name,
-                                damageOptions,
-                                championship: true,
-                                previousCompetitors: recordedResult.competitors,
-                                championshipDrivers: editDrivers,
-                                scoringPositions: prizePositions(race),
-                                finishingPositions: Math.max(prizePositions(race), editDrivers.length),
-                                editingResult: recordedResult,
-                                pluginEnabled: false,
-                              });
-                            }}
-                          >
-                            Edit result
-                          </button>
-                        )}
-                      </span>
-                  );
-                  })}
-                  {questRun && (
-                    <>
-                      <strong>{getLabel(catalog, 'quest_status_name', 'Quest status')}: {questRun.status}</strong>
-                      {questReceipts.length > 0 && (
-                        <>
-                          <strong>{getLabel(catalog, 'reward_receipts_name', 'Reward receipts')}</strong>
-                          {questReceipts.map((receipt) => (
-                            <span key={receipt.receipt_id} style={styles.standingRow}>
-                              {receipt.reward_id}
-                              {receipt.standing ? ` — ${getLabel(catalog, 'position_name', 'Position')} ${receipt.standing}` : ''}
-                              {receipt.level_or_tier ? ` (${receipt.level_or_tier})` : ''}
-                            </span>
-                          ))}
-                        </>
-                      )}
-                    </>
-                  )}
+              footer: null,
+              body: (
+                <div style={styles.progressPanel}>
+                  <div style={styles.progressSummary}>
+                    <strong>{progressText}</strong>
+                    {questRun && (
+                      <span>{getLabel(catalog, 'quest_status_name', 'Quest status')}: {questRun.status}</span>
+                    )}
+                  </div>
+                  <div style={styles.progressScroll}>
+                    <section style={styles.progressSection}>
+                      <h3 style={styles.progressSectionTitle}>Current standings</h3>
+                      <div style={styles.progressTableWrapper}>
+                        <table style={styles.progressTable}>
+                          <colgroup>
+                            <col style={{ width: '6rem' }} />
+                            <col />
+                            <col style={{ width: '7rem' }} />
+                          </colgroup>
+                          <thead>
+                            <tr>
+                              <th style={styles.progressTableHeader}>{positionHeader}</th>
+                              <th style={styles.progressTableHeader}>{driverHeader}</th>
+                              <th style={{ ...styles.progressTableHeader, ...styles.progressNumericHeader }}>{pointsHeader}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {championshipStandings.length > 0 ? championshipStandings.map((standing, index) => (
+                              <tr
+                                key={standing.name}
+                                style={standing.name === (player.name || 'You') ? styles.progressPlayerRow : undefined}
+                              >
+                                <td style={styles.progressTableCell}>{index + 1}</td>
+                                <td style={styles.progressTableCell}>{standing.name}</td>
+                                <td style={{ ...styles.progressTableCell, ...styles.progressNumericCell }}>{standing.points}</td>
+                              </tr>
+                            )) : (
+                              <tr>
+                                <td colSpan={3} style={styles.progressEmpty}>No results recorded yet.</td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                    <section style={styles.progressSection}>
+                      <h3 style={styles.progressSectionTitle}>Races</h3>
+                      <div style={styles.progressTableWrapper}>
+                        <table style={styles.progressTable}>
+                          <colgroup>
+                            <col />
+                            <col style={{ width: '28%' }} />
+                            <col style={{ width: '12rem' }} />
+                          </colgroup>
+                          <thead>
+                            <tr>
+                              <th style={styles.progressTableHeader}>Race</th>
+                              <th style={styles.progressTableHeader}>Status</th>
+                              <th style={{ ...styles.progressTableHeader, ...styles.progressActionHeader }}>Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {progressEvents.map((race) => {
+                              const progress = progressByEvent[race.id];
+                              const recordedResult = [...recordedResults]
+                                .filter((result) => result.event_id === race.id)
+                                .sort((left, right) => right.race_day - left.race_day)[0];
+                              const pendingResult = [...gameState.pending_events]
+                                .filter((pending) => pending.event_id === race.id)
+                                .at(-1);
+                              const history = progress ? undefined : [...gameState.event_history].reverse().find((entry) => entry.event_id === race.id);
+                              const status = recordedResult?.player_position
+                                ? `${getLabel(catalog, 'position_name', 'Position')} ${recordedResult.player_position}`
+                                : progress
+                                ? `${progress.status}${progress.points ? ` (${progress.points} ${getLabel(catalog, 'points_name', 'points')})` : ''}`
+                                : history
+                                  ? `${getLabel(catalog, 'completed_name', 'Completed')}: ${history.result || getLabel(catalog, 'recorded_name', 'Recorded')}`
+                                  : pendingEventIds.has(race.id)
+                                    ? getLabel(catalog, 'pending_name', 'Pending result')
+                                    : getLabel(catalog, 'not_started_name', 'Not started');
+                              return (
+                                <tr key={race.id}>
+                                  <td style={styles.progressTableCell}>
+                                    {race.name}{race.quest_event_required === false ? ` (${getLabel(catalog, 'optional_name', 'optional')})` : ''}
+                                  </td>
+                                  <td style={styles.progressTableCell}>{status}</td>
+                                  <td style={{ ...styles.progressTableCell, ...styles.progressActionCell }}>
+                                    {!recordedResult && pendingResult && (
+                                      <button
+                                        type="button"
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          setSelectedDetail(null);
+                                          setResultPrompt({
+                                            id: pendingResult.id,
+                                            eventName: race.name,
+                                            damageOptions,
+                                            championship: true,
+                                            previousCompetitors: recordedResults.flatMap((result) => result.competitors),
+                                            championshipDrivers: editDrivers,
+                                            scoringPositions: prizePositions(race),
+                                            finishingPositions: Math.max(prizePositions(race), editDrivers.length),
+                                            pluginEnabled: race.tags.split(';').some((tag) => tag.trim().toLowerCase() === 'race'),
+                                          });
+                                        }}
+                                      >
+                                        Enter result
+                                      </button>
+                                    )}
+                                    {recordedResult && (
+                                      <button
+                                        type="button"
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          setSelectedDetail(null);
+                                          setResultPrompt({
+                                            id: `edit:${race.id}:${recordedResult.race_day}`,
+                                            eventId: race.id,
+                                            raceDay: recordedResult.race_day,
+                                            eventName: race.name,
+                                            damageOptions,
+                                            championship: true,
+                                            previousCompetitors: recordedResult.competitors,
+                                            championshipDrivers: editDrivers,
+                                            scoringPositions: prizePositions(race),
+                                            finishingPositions: Math.max(prizePositions(race), editDrivers.length),
+                                            editingResult: recordedResult,
+                                            pluginEnabled: false,
+                                          });
+                                        }}
+                                      >
+                                        Edit result
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                    {questReceipts.length > 0 && (
+                      <section style={styles.progressSection}>
+                        <h3 style={styles.progressSectionTitle}>{getLabel(catalog, 'reward_receipts_name', 'Reward receipts')}</h3>
+                        <div style={styles.progressTableWrapper}>
+                          <table style={styles.progressTable}>
+                            <colgroup>
+                              <col />
+                              <col style={{ width: '8rem' }} />
+                              <col style={{ width: '8rem' }} />
+                            </colgroup>
+                            <thead>
+                              <tr>
+                                <th style={styles.progressTableHeader}>Reward</th>
+                                <th style={styles.progressTableHeader}>{positionHeader}</th>
+                                <th style={styles.progressTableHeader}>Level / tier</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {questReceipts.map((receipt) => (
+                                <tr key={receipt.receipt_id}>
+                                  <td style={styles.progressTableCell}>{receipt.reward_id}</td>
+                                  <td style={styles.progressTableCell}>{receipt.standing ?? '—'}</td>
+                                  <td style={styles.progressTableCell}>{receipt.level_or_tier || '—'}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </section>
+                    )}
+                  </div>
                 </div>
               ),
             });
@@ -3874,6 +3952,7 @@ export const App: React.FC = () => {
           hideDescription={selectedDetail.hideDescription}
           questId={selectedDetail.questId}
           gameState={selectedDetail.questId ? gameState : undefined}
+          body={selectedDetail.body}
           message={detailMessage}
           onClose={() => {
             setSelectedDetail(null);
@@ -4338,6 +4417,21 @@ const styles: Record<string, React.CSSProperties> = {
   championshipMetaRow: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.5rem', fontSize: '0.85rem' },
   championshipColumnStatus: { padding: 0, border: 0, background: 'transparent', font: 'inherit', fontSize: '0.85rem', fontWeight: 700, textAlign: 'right' },
   championshipMetaValue: { textAlign: 'right', overflowWrap: 'anywhere', minWidth: 0 },
+  progressPanel: { display: 'flex', flexDirection: 'column', gap: '0.75rem', flex: 1, minHeight: 0 },
+  progressSummary: { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: '0.75rem', flexShrink: 0 },
+  progressScroll: { flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: '0.25rem' },
+  progressSection: { marginBottom: '1rem' },
+  progressSectionTitle: { margin: '0 0 0.35rem', fontSize: '0.95rem' },
+  progressTableWrapper: { border: '1px solid var(--surface-border)', borderRadius: '6px' },
+  progressTable: { width: '100%', borderCollapse: 'separate', borderSpacing: 0, tableLayout: 'fixed' },
+  progressTableHeader: { position: 'sticky', top: 0, zIndex: 1, padding: '0.5rem 0.65rem', textAlign: 'left', borderBottom: '2px solid var(--surface-border)', background: 'var(--surface-background)', whiteSpace: 'nowrap' },
+  progressNumericHeader: { textAlign: 'right' },
+  progressActionHeader: { textAlign: 'right' },
+  progressTableCell: { padding: '0.45rem 0.65rem', textAlign: 'left', borderBottom: '1px solid var(--surface-border)', verticalAlign: 'middle', overflowWrap: 'anywhere' },
+  progressNumericCell: { textAlign: 'right', whiteSpace: 'nowrap' },
+  progressActionCell: { textAlign: 'right', whiteSpace: 'nowrap' },
+  progressPlayerRow: { fontWeight: 700, background: 'color-mix(in srgb, var(--surface-background) 90%, var(--primary-accent))' },
+  progressEmpty: { padding: '0.65rem', color: 'var(--muted-text)', textAlign: 'center' },
   championshipColumnActions: { marginTop: 'auto', paddingTop: '0.5rem' },
   championshipJoinButton: { width: '100%', padding: '0.65rem 0.9rem', border: '1px solid var(--primary-accent-border)', borderRadius: '999px', background: 'var(--primary-accent)', color: 'var(--white-text)', fontWeight: 700, cursor: 'pointer' },
   championshipSortRow: { display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.65rem', paddingTop: '0.65rem', borderTop: '1px solid var(--surface-border)' },

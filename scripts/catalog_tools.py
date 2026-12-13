@@ -83,6 +83,25 @@ def image_src(image_path: str, fallback: str = "./img/event_placeholder.svg") ->
     return "../" + path[2:] if path.startswith("./") else "../" + path.lstrip("/")
 
 
+def organizer_display_name(image_path: str) -> str:
+    path = (image_path or "").lower()
+    if "royal_club" in path:
+        return "Royal Automobile Club"
+    if "westuk_club" in path:
+        return "West UK Race Club"
+    if "fia_" in path or "fia_gt" in path or "fia_n_gt" in path:
+        return "FIA"
+    if "britcar" in path:
+        return "Britcar"
+    if "goodwood" in path:
+        return "Goodwood Festival of Speed"
+    if "180_motor_club" in path or "organizer_180" in path or path.endswith("_organizer.jpeg") or path.endswith("_organizer.jpg") or path.endswith("_organizer.png"):
+        return "180 Motor Club"
+    stem = Path(image_path or "").stem
+    stem = stem.removeprefix("organizer_").removesuffix("_organizer").replace("_", " ").strip()
+    return stem.title() if stem else "Organizer"
+
+
 def concise_maintenance_label(vehicle_name: str, cost_name: str) -> str:
     vehicle = (vehicle_name or "").strip().upper()
     cost = (cost_name or "").strip().upper()
@@ -110,7 +129,11 @@ def position_rewards_html(rewards: str, charisma_reward: str) -> str:
     return "<br />\n".join(lines)
 
 
-def event_html(row: dict[str, str], card_class: str = "silver") -> str:
+def event_html(
+    row: dict[str, str],
+    card_class: str = "silver",
+    quests: list[dict[str, str]] | None = None,
+) -> str:
     event_type = row.get("type", "").upper()
     payout = row.get("payout", "")
     if payout and row.get("payout_freq_type"):
@@ -142,12 +165,34 @@ def event_html(row: dict[str, str], card_class: str = "silver") -> str:
         '<section class="catalog-details"><h2>EVENT DETAILS</h2>'
         f"<ul>{details_html}</ul></section>"
     )
+    championship = next(
+        (
+            quest
+            for quest in (quests or [])
+            if quest.get("id") == row.get("quest_id")
+            and quest.get("type") == "championship"
+        ),
+        None,
+    )
+    organizer_path = (
+        (championship or {}).get("organizer_image_path", "").strip()
+        or row.get("organizer_image_path", "")
+    )
+    organizer = organizer_display_name(organizer_path)
+    championship_logo = ""
+    if championship and championship.get("image_path", "").strip():
+        championship_logo = (
+            '<img class="catalog-logo championship" '
+            f'src="{esc(image_src(championship["image_path"]))}" '
+            f'alt="{esc(championship["name"])} logo">'
+        )
     aside = (
-        '<div class="catalog-logo-row"><img class="catalog-logo" '
-        'src="../img/organizer_180_motor_club.svg" alt="180 Motor Club logo">'
-        '<div><h2>180 Motor Club</h2><p>Organizer</p></div></div>'
+        '<div class="catalog-logo-row">'
+        f'<img class="catalog-logo" src="{esc(image_src(organizer_path, "./img/organizer_180_motor_club.svg"))}" alt="{esc(organizer)} logo">'
+        f'<div><h2>{esc(organizer)}</h2><p>Organizer</p></div>'
+        f'{championship_logo}</div>'
         f'<h1>{esc(row["name"])}</h1>'
-        "<p>This activity is organized by 180 Motor Club. Review the current "
+        f'<p>This activity is organized by {esc(organizer)}. Review the current '
         "entry details, requirements, and payout before committing to it.</p>"
     )
     return page(row["name"], card_class, image, main, aside)
@@ -290,8 +335,8 @@ def championship_html(row: dict[str, str], rounds: list[dict[str, str]]) -> str:
     aside = (
         '<div class="catalog-logo-row"><img class="catalog-logo" '
         f'src="{esc(organizer_image)}" alt="Organizer logo">'
-        '<img class="catalog-logo center" src="../img/championship_placeholder.svg" alt="Championship logo"></div>'
-        f'<h1>{esc(row["name"])}</h1><p>Organized by 180 Motor Club. '
+        f'<img class="catalog-logo championship" src="{esc(image_src(row.get("image_path", "")))}" alt="{esc(row["name"])} logo"></div>'
+        f'<h1>{esc(row["name"])}</h1><p>Organized by {esc(organizer_display_name(row.get("organizer_image_path", "")))}. '
         "Join the championship to unlock its configured rounds.</p>"
         '<section class="championship-live" data-engine-slot="quest-standings">'
         '<h2>Standings</h2><p>Loading standings...</p></section>'

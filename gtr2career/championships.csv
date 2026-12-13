@@ -1,15 +1,4 @@
 championship_id,championship_name,round,event_id,event_name,day_of_year,entry_fee,reward_pool,cars,points_awarded
-formula_ford_championship,Formula Ford Championship,1,formula_ford_championship_test_day,Formula Ford Championship Rd. 1 - Formula Ford Championship Test Day,90,193,0,formula_ford;helmet,no
-formula_ford_championship,Formula Ford Championship,2,formula_ford_championship_prelude,Formula Ford Championship Rd. 2 - Donington Park,97,350,0,formula_ford;helmet,no
-formula_ford_championship,Formula Ford Championship,3,formula_ford_championship_round_1,Formula Ford Championship Rd. 3 - Round 1: Brands Hatch Indy,111,350,1500,formula_ford;helmet,yes
-formula_ford_championship,Formula Ford Championship,4,formula_ford_championship_round_2,Formula Ford Championship Rd. 4 - Round 2: Pembrey,139,350,1500,formula_ford;helmet,yes
-formula_ford_championship,Formula Ford Championship,5,formula_ford_championship_round_3,Formula Ford Championship Rd. 5 - Round 3: Snetterton,167,350,1500,formula_ford;helmet,yes
-formula_ford_championship,Formula Ford Championship,6,formula_ford_championship_round_4,Formula Ford Championship Rd. 6 - Round 4: Anglesey,174,350,1500,formula_ford;helmet,yes
-formula_ford_championship,Formula Ford Championship,7,formula_ford_championship_round_5,Formula Ford Championship Rd. 7 - Round 5: Oulton Park International,209,350,1500,formula_ford;helmet,yes
-formula_ford_championship,Formula Ford Championship,8,formula_ford_championship_round_6,Formula Ford Championship Rd. 8 - Round 6: Silverstone International,230,350,1500,formula_ford;helmet,yes
-formula_ford_championship,Formula Ford Championship,9,formula_ford_championship_round_7,Formula Ford Championship Rd. 9 - Round 7: Croft,265,350,1500,formula_ford;helmet,yes
-formula_ford_championship,Formula Ford Championship,10,formula_ford_championship_round_8,Formula Ford Championship Rd. 10 - Round 8: Castle Combe Modern,279,350,1500,formula_ford;helmet,yes
-formula_ford_championship,Formula Ford Championship,11,formula_ford_championship_round_9,Formula Ford Championship Rd. 11 - Round 9: Donington National,293,350,1500,formula_ford;helmet,yes
 radical_championship,Radical SR3 Championship,1,radical_championship_test_day,Radical SR3 Championship Rd. 1 - Radical SR3 Championship Test Day,104,495,0,radical;helmet,no
 radical_championship,Radical SR3 Championship,2,radical_championship_prelude,Radical SR3 Championship Rd. 2 - Brands Hatch Indy,111,900,0,radical;helmet,no
 radical_championship,Radical SR3 Championship,3,radical_championship_round_1,Radical SR3 Championship Rd. 3 - Round 1: Silverstone International,153,900,6000,radical;helmet,yes
@@ -147,3 +136,14 @@ fia_n_gt_championship,FIA N-GT Championship,10,fia_ngt_championship_round_8,FIA 
 fia_n_gt_championship,FIA N-GT Championship,11,fia_ngt_championship_round_9,FIA N-GT Championship Rd. 11 - Round 9: Barcelona,279,1800,14000,porsche_911_rs;porsche_911_rsr;ferrari_360;tvr_tuscan_t400r;nissan_350z;helmet,yes
 fia_n_gt_championship,FIA N-GT Championship,12,fia_ngt_championship_round_10,FIA N-GT Championship Rd. 12 - Round 10: Enna-Pergusa,300,1800,14000,porsche_911_rs;porsche_911_rsr;ferrari_360;tvr_tuscan_t400r;nissan_350z;helmet,yes
 fia_n_gt_championship,FIA N-GT Championship,13,fia_ngt_championship_round_11,FIA N-GT Championship Rd. 13 - Round 11: Bahrain,321,1800,14000,porsche_911_rs;porsche_911_rsr;ferrari_360;tvr_tuscan_t400r;nissan_350z;helmet,yes
+formula_ford_championship,Formula Ford Championship,1,formula_ford_championship_test_day,Formula Ford Championship Rd. 1 - Formula Ford Championship Test Day,90,193,0,formula_ford;helmet,no
+formula_ford_championship,Formula Ford Championship,2,formula_ford_championship_prelude,Formula Ford Championship Rd. 2 - Donington Park,97,350,0,formula_ford;helmet,no
+formula_ford_championship,Formula Ford Championship,3,formula_ford_championship_round_1,Formula Ford Championship Rd. 3 - Round 1: Brands Hatch Indy,111,350,1500,formula_ford;helmet,yes
+formula_ford_championship,Formula Ford Championship,4,formula_ford_championship_round_2,Formula Ford Championship Rd. 4 - Round 2: Pembrey,139,350,1500,formula_ford;helmet,yes
+formula_ford_championship,Formula Ford Championship,5,formula_ford_championship_round_3,Formula Ford Championship Rd. 5 - Round 3: Snetterton,167,350,1500,formula_ford;helmet,yes
+formula_ford_championship,Formula Ford Championship,6,formula_ford_championship_round_4,Formula Ford Championship Rd. 6 - Round 4: Anglesey,174,350,1500,formula_ford;helmet,yes
+formula_ford_championship,Formula Ford Championship,7,formula_ford_championship_round_5,Formula Ford Championship Rd. 7 - Round 5: Oulton Park International,209,350,1500,formula_ford;helmet,yes
+formula_ford_championship,Formula Ford Championship,8,formula_ford_championship_round_6,Formula Ford Championship Rd. 8 - Round 6: Silverstone International,230,350,1500,formula_ford;helmet,yes
+formula_ford_championship,Formula Ford Championship,9,formula_ford_championship_round_7,Formula Ford Championship Rd. 9 - Round 7: Croft,265,350,1500,formula_ford;helmet,yes
+formula_ford_championship,Formula Ford Championship,10,formula_ford_championship_round_8,Formula Ford Championship Rd. 10 - Round 8: Castle Combe Modern,279,350,1500,formula_ford;helmet,yes
+formula_ford_championship,Formula Ford Championship,11,formula_ford_championship_round_9,Formula Ford Championship Rd. 11 - Round 9: Donington National,293,350,1500,formula_ford;helmet,yes
