@@ -9,6 +9,7 @@ import { formatShortCalendarDay } from '../utils/calendar';
 
 interface SponsorNegotiationModalProps {
   initialState: SponsorNegotiationState;
+  playerName: string;
   daysPerYear: number;
   calendarLabels: Record<string, string>;
   onGameState: (state: GameState) => void;
@@ -31,6 +32,7 @@ type Proposal = Record<string, number | boolean>;
 
 export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = ({
   initialState,
+  playerName,
   daysPerYear,
   calendarLabels,
   onGameState,
@@ -47,7 +49,6 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
     ? formatShortCalendarDay(state.activation_day, daysPerYear, calendarLabels)
     : 'the first day';
   const proposalSent = state.cold_call ? state.round > 0 : true;
-  const targetOptions = state.target_options || [];
   const vehicleOptions = state.vehicle_options || [];
   const selectedCarValue = vehicleOptions.find((option) => option.name === car)?.price || 0;
   const dnfPenaltyCap = selectedCarValue > 0 ? selectedCarValue / 2 : undefined;
@@ -100,17 +101,6 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
     } finally {
       setBusy(false);
     }
-  };
-
-  const selectScope = async (scope: string) => {
-    await act({ action: 'new_session', scope });
-    setTarget('');
-    setCar('No car included');
-  };
-
-  const selectTarget = (nextTarget: string) => {
-    setTarget(nextTarget);
-    void act({ action: 'select_target', target_name: nextTarget });
   };
 
   const selectCar = (nextCar: string) => {
@@ -196,98 +186,44 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
           </aside>
         </div>
         <div style={styles.toolbar}>
-          <label style={styles.toolbarLabel}>
+          <span style={styles.toolbarLabel}>
             Sponsorship period
-            <select value={state.scope} disabled={busy} onChange={(event) => void selectScope(event.target.value)}>
-              <option value="race">Race</option>
-              <option value="championship">Championship</option>
-              <option value="year">Year</option>
-            </select>
-          </label>
-          {state.scope !== 'year' && (
-            <label style={styles.toolbarLabel}>
+            <strong>{state.scope === 'career' ? 'Career / factory programme' : state.scope}</strong>
+          </span>
+          {state.selected_target && (
+            <span style={styles.toolbarLabel}>
               Racing opportunity
-              <select value={target} disabled={busy} onChange={(event) => selectTarget(event.target.value)}>
-                <option value="">Choose target</option>
-                {targetOptions.map((option) => <option key={option.id} value={option.name}>{option.name}</option>)}
-              </select>
-            </label>
+              <strong>{state.selected_target}</strong>
+            </span>
           )}
-          <label style={styles.toolbarLabel}>
-            Vehicle
-            <select
-              value={car}
-              disabled={busy || (state.scope !== 'year' && !target)}
-              onChange={(event) => selectCar(event.target.value)}
-            >
-              <option value="No car included">No car included</option>
-              {vehicleOptions.map((option) => <option key={option.id} value={option.name}>{option.name}</option>)}
-            </select>
-          </label>
           <span style={styles.manager}>{state.manager_level ? `MANAGER LV. ${state.manager_level}` : 'NO MANAGER'}</span>
         </div>
-        <section style={{
-          ...styles.panel,
-          ...styles.packagePanel,
+         <section style={{
+           ...styles.panel,
+           ...styles.packagePanel,
            ...(state.status === 'SIGNED' ? styles.signed : {}),
            ...(state.status === 'REJECTED' ? styles.rejected : {}),
            ...(state.status === 'BELOW_RESERVATION' ? styles.needsValue : {}),
          }}>
-          <div style={styles.packageHeading}>
-            <div>
-              <h3 style={styles.sectionTitle}>Build your deal</h3>
-              <p style={styles.muted}>Ask for the support you need to make the next race or period viable.</p>
-            </div>
-            <div style={styles.offerBox}>
-              <small>SPONSOR&apos;S CURRENT OFFER</small>
-              <strong>£{sponsorOfferValue.toLocaleString()}</strong>
-            </div>
-          </div>
-          <div style={styles.comparisonRow}>
-            <span>Your minimum acceptable deal</span>
-            <strong>£{playerWalkaway.toLocaleString()}</strong>
-          </div>
-          <div style={styles.packageGrid}>
-            {booleanFields.map((key) => (
-              <label key={key} style={styles.field}>
-                <span>{fieldLabels[key]}</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(proposal[key])}
-                  disabled={busy || terminal}
-                  onChange={(event) => setProposal((current) => ({ ...current, [key]: event.target.checked }))}
-                />
-              </label>
-            ))}
-            {numberFields.map((key) => (
-              <label key={key} style={styles.field}>
-                <span>{fieldLabels[key]}</span>
-                <input
-                  type="number"
-                  min="0"
-                  max={key === 'dnf_penalty' ? dnfPenaltyCap : undefined}
-                  value={Number(proposal[key] || 0)}
-                  disabled={busy || terminal || (key === 'monthly_payment' && state.scope !== 'year')}
-                  onChange={(event) => {
-                    const value = Number(event.target.value || 0);
-                    setProposal((current) => ({
-                      ...current,
-                      [key]: key === 'dnf_penalty' && dnfPenaltyCap !== undefined
-                        ? Math.min(value, dnfPenaltyCap)
-                        : value,
-                    }));
-                  }}
-                />
-                {key === 'dnf_penalty' && dnfPenaltyCap !== undefined && (
-                  <small style={styles.counter}>Maximum: {dnfPenaltyCap.toLocaleString()}</small>
-                )}
-                {state.ideal_proposal?.[key] !== undefined && state.ideal_proposal[key] !== proposal[key] && (
-                  <small style={styles.counter}>Ideal: {Number(state.ideal_proposal[key]).toLocaleString()}</small>
-                )}
-              </label>
-            ))}
-          </div>
-          <p style={styles.total}>Estimated deal value: £{proposalValue.toLocaleString()} <span style={styles.muted}>(cash, support, bonuses and expected costs)</span></p>
+           <div style={styles.contractPaper}>
+             <p><strong>{state.sponsor_name}</strong> agrees to sponsor <strong>{playerName}</strong> for <strong>{state.selected_target || (state.scope === 'career' ? 'the career programme' : state.scope)}</strong>.</p>
+             <p>As agreed, <strong>{state.sponsor_name}</strong> will provide:</p>
+             <ul style={styles.contractList}>
+               <li>Vehicle: <select value={car} disabled={busy || terminal || (state.scope !== 'year' && state.scope !== 'career' && !target)} onChange={(event) => selectCar(event.target.value)}><option value="No car included">No car included</option>{vehicleOptions.map((option) => <option key={option.id} value={option.name}>{option.name}</option>)}</select></li>
+               <li>Maintenance for the car: <input type="checkbox" checked={Boolean(proposal.maintenance)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, maintenance: event.target.checked }))} /></li>
+               <li>Race gear needed: <input type="checkbox" checked={Boolean(proposal.gear)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, gear: event.target.checked }))} /></li>
+               <li>Event(s) entry fees: <input type="checkbox" checked={Boolean(proposal.entry_fees)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, entry_fees: event.target.checked }))} /></li>
+               <li>Upfront amount: <input type="number" min="0" step="25" value={Number(proposal.initial_money || 0)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, initial_money: Number(event.target.value || 0) }))} /></li>
+               <li>Monthly salary: <input type="number" min="0" step="25" value={Number(proposal.monthly_payment || 0)} disabled={busy || terminal || !['year', 'career'].includes(state.scope)} onChange={(event) => setProposal((current) => ({ ...current, monthly_payment: Number(event.target.value || 0) }))} /></li>
+             </ul>
+             <p>This agreement depends on the following:</p>
+             <ul style={styles.contractList}>
+               <li>{playerName} will receive a bonus of <input type="number" min="0" step="25" value={Number(proposal.result_bonus || 0)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, result_bonus: Number(event.target.value || 0) }))} /> for each event won.</li>
+               <li>{playerName} will receive a monetary penalty of <input type="number" min="0" step="25" max={dnfPenaltyCap} value={Number(proposal.dnf_penalty || 0)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, dnf_penalty: dnfPenaltyCap !== undefined ? Math.min(Number(event.target.value || 0), dnfPenaltyCap) : Number(event.target.value || 0) }))} /> for each event failed to finish.</li>
+             </ul>
+             {dnfPenaltyCap !== undefined && <small>Maximum DNF penalty: £{dnfPenaltyCap.toLocaleString()}</small>}
+           </div>
+           <p style={styles.total}>Estimated deal value: £{proposalValue.toLocaleString()} <span style={styles.muted}>(cash, support, bonuses and expected costs)</span></p>
           <div style={styles.actions}>
             <button
               type="button"
@@ -386,6 +322,16 @@ const styles: Record<string, React.CSSProperties> = {
   success: { color: '#b9f0ab' },
   error: { border: '1px solid #ff5960', background: '#3a1518', padding: '0.7rem', color: '#fff' },
   packagePanel: { marginTop: '1rem' },
+  contractPaper: {
+    padding: '1.4rem 1.6rem',
+    background: '#F3E4C7',
+    color: '#5A3925',
+    border: '1px solid #C5A477',
+    boxShadow: '0 5px 14px rgb(0 0 0 / 24%)',
+    fontFamily: '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive',
+    lineHeight: 1.55,
+  },
+  contractList: { margin: '0.5rem 0 1rem', paddingLeft: '1.5rem' },
   packageHeading: { display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: '1rem' },
   offerBox: { minWidth: '180px', padding: '0.65rem 0.8rem', border: '1px solid #fff59d', background: '#2b2613', color: '#fff59d' },
   comparisonRow: { display: 'flex', justifyContent: 'space-between', gap: '1rem', margin: '0.8rem 0', padding: '0.65rem 0.75rem', borderLeft: '3px solid #8ed081', background: '#18231a', color: '#d4d7da' },

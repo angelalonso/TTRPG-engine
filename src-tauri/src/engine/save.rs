@@ -2,7 +2,7 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 
 pub const CURRENT_SAVE_VERSION: u32 = 3;
-pub const CURRENT_SCHEMA_VERSION: u32 = 8;
+pub const CURRENT_SCHEMA_VERSION: u32 = 9;
 const LEGACY_SAVE_VERSION: u32 = 1;
 const FULL_STATE_SAVE_VERSION: u32 = 2;
 
@@ -219,6 +219,26 @@ pub fn migrate_payload(mut payload: Value) -> Result<Value, String> {
     if schema_version < 8 {
         root.entry("dataset_addons")
             .or_insert_with(|| Value::Array(Vec::new()));
+    }
+    if schema_version < 9 {
+        if let Some(contracts) = root
+            .get_mut("sponsor_contracts")
+            .and_then(Value::as_array_mut)
+        {
+            for contract in contracts {
+                if let Some(contract) = contract.as_object_mut() {
+                    contract
+                        .entry("evaluation_races")
+                        .or_insert_with(|| Value::Number(0.into()));
+                    contract
+                        .entry("renewal_top_position")
+                        .or_insert_with(|| Value::Number(0.into()));
+                    contract
+                        .entry("last_review_day")
+                        .or_insert_with(|| Value::Number(0.into()));
+                }
+            }
+        }
     }
 
     if save_version == SaveVersion::Legacy {

@@ -211,6 +211,13 @@ export interface SponsorData {
   brand: string;
   minimum_xp: number;
   required_license_id?: string;
+  requires_manager?: boolean;
+  feeder_win_required?: boolean;
+  maximum_feeder_level?: number;
+  target_championship_id?: string;
+  target_car_object_id?: string;
+  renewal_top_position?: number;
+  logo_image_path?: string;
 }
 
 export interface ObligationData {

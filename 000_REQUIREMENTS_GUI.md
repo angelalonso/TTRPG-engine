@@ -125,6 +125,13 @@ player status:
 - recovery/stamina resource;
 - a stamina progress bar when the dataset provides the relevant range.
 
+The date is displayed in a fixed-size very-light cream header box with regular
+black text. The budget is displayed in a separate fixed-size box using the same
+background; positive budgets use regular dark green text and negative budgets
+use regular dark red text. The date box has rounded outer left corners and a
+square inner right edge; the budget box has a square inner left edge and rounded
+outer right corners.
+
 The header's right side contains:
 
 - pause;
@@ -574,6 +581,18 @@ requirements, and start/stop actions.
 
 The Sponsor tab can show sponsor funds, initial payment, recurring payment,
 repair coverage, supplied objects, requirements, and negotiation actions.
+Manager-arranged sponsor offers are limited to at most two simultaneous offers;
+when fewer than two configured offers are available, fewer may be shown.
+The sponsor negotiation package editor presents the vehicle and proposed deal
+terms together in a light cream-brown, dark-brown contract-style panel. It
+states the sponsor, player, opportunity, supplied car/support, upfront and
+monthly payments, win bonus, and DNF penalty while keeping each value editable.
+It lists all configured sponsor businesses by default and provides filters for
+business name/brand and access status. Inaccessible businesses remain visible
+with their requirements and a disabled negotiation action.
+Each accessible business also provides a racing-tier selector populated from
+that sponsor's configured interested tiers. The selected tier is passed into
+the negotiation instead of defaulting to local racing.
 
 The negotiation form shows and enforces the maximum DNF penalty allowed for
 the selected sponsored vehicle: half of that vehicle's configured value.
@@ -679,6 +698,15 @@ event reference; deleting one removes
 its associated obligation only when that obligation belongs to the deleted
 stable event ID. New finance activities are not created without the required
 repayment-obligation authoring fields.
+
+The **Sponsors** section provides native Add/Edit/Delete actions for dataset
+sponsors. Each sponsor can have a configurable logo image. Sponsor authoring
+uses one unified sponsor model: ordinary commercial sponsors and factory-driver
+programmes are distinguished by optional sporting and programme conditions, such
+as a manager requirement, previous championship-win requirement, maximum feeder
+championship level, target championship, target car, and renewal top-position
+condition, in addition to the regular sponsor tier, race interests, financial
+support, brand, XP, and licence fields.
 
 ### 12.1 Add-on packs
 

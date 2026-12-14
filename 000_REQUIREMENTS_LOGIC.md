@@ -826,6 +826,13 @@ Dataset authoring does not modify campaign save files directly. The dataset
 SHA-256 fingerprint and the installed add-on set continue to provide save
 audit and frozen-definition validation.
 
+The Dataset Editor stores regular commercial sponsors and manufacturer driver
+development profiles in the dataset sponsor table. A Porsche factory profile
+may require an active manager and a previous championship win at or below its
+configured feeder level, target a championship and supplied car, and require a
+configured final-position threshold for renewal. These are dataset partnership
+fields; they must not become Porsche-specific branches in the generic engine.
+
 The native Dataset Editor also provides core race and championship authoring.
 Race editing covers event identity, schedule, fees, reward pool, tags,
 requirements, championship linkage, and optional race-guidance metadata

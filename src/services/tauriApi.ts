@@ -212,7 +212,16 @@ export const openSponsorNegotiation = (
   eventId = '',
   sponsorId?: string,
   approach: 'cold_call' | 'proposal' = 'cold_call',
-) => invoke<SponsorNegotiationStart>('open_sponsor_negotiation', { eventId, sponsorId, approach });
+  raceTier?: string,
+  scope?: 'race' | 'championship' | 'year' | 'career',
+  targetId?: string,
+  targetName?: string,
+) => invoke<SponsorNegotiationStart>('open_sponsor_negotiation', {
+  eventId, sponsorId, approach, raceTier,
+  scopeOverride: scope,
+  targetIdOverride: targetId,
+  targetNameOverride: targetName,
+});
 export interface SponsorNegotiationStart {
   state: SponsorNegotiationState;
   game_state: GameState;
@@ -282,6 +291,28 @@ export interface DatasetEditorCatalog {
   championships: DatasetEditorChampionship[];
   jobs: DatasetEditorJob[];
   ventures: DatasetEditorVenture[];
+  sponsors: DatasetEditorSponsor[];
+}
+
+export interface DatasetEditorSponsor {
+  id: string;
+  name: string;
+  tier: string;
+  interested_race_tiers: string;
+  preferred_categories: string;
+  base_cash: number;
+  monthly_payment: number;
+  repair_value: number;
+  brand: string;
+  minimum_xp: number;
+  required_license_id: string;
+  requires_manager: boolean;
+  feeder_win_required: boolean;
+  maximum_feeder_level: number;
+  target_championship_id: string;
+  target_car_object_id: string;
+  renewal_top_position: number;
+  logo_image_path: string;
 }
 
 export interface DatasetEditorJob {
@@ -459,7 +490,30 @@ export interface DatasetVentureRequest {
 }
 export const saveDatasetVenture = (request: DatasetVentureRequest) =>
   invoke<DatasetEditorVenture>('save_dataset_venture', { request });
-export type DatasetEditorEntryKind = 'car' | 'race' | 'championship' | 'job' | 'venture';
+export interface DatasetSponsorRequest {
+  dataset_path: string;
+  edit_id?: string;
+  name: string;
+  tier: string;
+  interested_race_tiers: string;
+  preferred_categories: string;
+  base_cash: number;
+  monthly_payment: number;
+  repair_value: number;
+  brand: string;
+  minimum_xp: number;
+  required_license_id: string;
+  requires_manager: boolean;
+  feeder_win_required: boolean;
+  maximum_feeder_level: number;
+  target_championship_id: string;
+  target_car_object_id: string;
+  renewal_top_position: number;
+  logo_image_base64?: string;
+}
+export const saveDatasetSponsor = (request: DatasetSponsorRequest) =>
+  invoke<DatasetEditorSponsor>('save_dataset_sponsor', { request });
+export type DatasetEditorEntryKind = 'car' | 'race' | 'championship' | 'job' | 'venture' | 'sponsor';
 export const deleteDatasetEntry = (datasetPath: string, kind: DatasetEditorEntryKind, id: string) =>
   invoke<void>('delete_dataset_entry', { request: { dataset_path: datasetPath, kind, id } });
 export interface DatasetAddonInfo {

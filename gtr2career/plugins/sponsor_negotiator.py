@@ -56,6 +56,21 @@ class Sponsor:
     brand: str
     minimum_xp: int
     required_license_id: str = ""
+    requires_manager: bool = False
+    feeder_win_required: bool = False
+    maximum_feeder_level: int = 0
+    target_championship_id: str = ""
+    target_car_object_id: str = ""
+    renewal_top_position: int = 0
+    evidence_window: str = "career"
+    minimum_championship_position: int = 0
+    minimum_podiums: int = 0
+    minimum_wins: int = 0
+    minimum_completed_races: int = 0
+    maximum_dnfs: int = 0
+    support_budget: int = 0
+    spending_preference: str = "balanced"
+    evaluation_races: int = 0
 
     @classmethod
     def from_row(cls, row: dict[str, str]) -> "Sponsor":
@@ -82,6 +97,21 @@ class Sponsor:
             brand=row.get("brand", "").strip(),
             minimum_xp=positive_int(row.get("minimum_xp", "0") or "0"),
             required_license_id=row.get("required_license_id", "").strip(),
+            requires_manager=row.get("requires_manager", "").strip().lower() in {"1", "true", "yes", "on"},
+            feeder_win_required=row.get("feeder_win_required", "").strip().lower() in {"1", "true", "yes", "on"},
+            maximum_feeder_level=positive_int(row.get("maximum_feeder_level", "0") or "0"),
+            target_championship_id=row.get("target_championship_id", "").strip(),
+            target_car_object_id=row.get("target_car_object_id", "").strip(),
+            renewal_top_position=positive_int(row.get("renewal_top_position", "0") or "0"),
+            evidence_window=row.get("evidence_window", "career").strip().lower() or "career",
+            minimum_championship_position=positive_int(row.get("minimum_championship_position", "0") or "0"),
+            minimum_podiums=positive_int(row.get("minimum_podiums", "0") or "0"),
+            minimum_wins=positive_int(row.get("minimum_wins", "0") or "0"),
+            minimum_completed_races=positive_int(row.get("minimum_completed_races", "0") or "0"),
+            maximum_dnfs=positive_int(row.get("maximum_dnfs", "0") or "0"),
+            support_budget=money_amount(row.get("support_budget", "0") or 0),
+            spending_preference=row.get("spending_preference", "balanced").strip().lower() or "balanced",
+            evaluation_races=positive_int(row.get("evaluation_races", "0") or "0"),
         )
 
 
@@ -183,8 +213,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--wins", type=positive_int, default=0)
     parser.add_argument("--poles", "--pole-positions", dest="poles", type=positive_int, default=0)
     parser.add_argument("--championships-won", type=positive_int, default=0)
+    parser.add_argument("--championship-win-levels", default="")
+    parser.add_argument("--completed-races", type=positive_int, default=0)
+    parser.add_argument("--dnfs", type=positive_int, default=0)
     parser.add_argument("--race-tier", choices=TIERS, default="local")
-    parser.add_argument("--scope", choices=("race", "quest", "championship", "year"), default="race")
+    parser.add_argument("--scope", choices=("race", "quest", "championship", "year", "career"), default="race")
     parser.add_argument("--money-request", type=positive_int, default=None)
     parser.add_argument("--dataset-path", default=None)
     parser.add_argument("--seed", type=int, default=None)
@@ -217,6 +250,10 @@ class Negotiation:
         self.scope = args.scope
         self.xp = args.exp
         self.license_level = args.license_level
+        self.championship_win_levels = tuple(
+            int(value) for value in args.championship_win_levels.split(",")
+            if value.strip().isdigit()
+        )
         self.attraction = self._attraction()
         self.available = self._available_sponsors()
         self.cold_call = args.approach == "cold_call"
@@ -276,10 +313,10 @@ class Negotiation:
     def _maximum_sponsor_tier(self) -> int:
         if not self.has_manager:
             return 0
-        maximum = min(4, max(0, int(self.manager_level) - 1))
-        if self.attraction >= 120:
-            maximum = min(4, maximum + 1)
-        return maximum
+        # A manager reaches their matching sponsor tier and retains access to
+        # all lower tiers. Level 1 therefore reaches regional, Level 2 reaches
+        # national, Level 3 continental, and Levels 4-5 world-tier offers.
+        return min(4, max(0, int(self.manager_level)))
 
     def _required_license_level(self, sponsor: Sponsor) -> int:
         return self.license_levels.get(sponsor.required_license_id, 0)
@@ -299,14 +336,23 @@ class Negotiation:
             sponsor
             for sponsor in self.sponsors
             if self.xp >= sponsor.minimum_xp
-            if TIER_LEVEL.get(sponsor.tier, 0) <= max_tier
+            if (sponsor.requires_manager and self.has_manager) or not sponsor.requires_manager
+            if (sponsor.feeder_win_required and self._feeder_win_allowed(sponsor)) or not sponsor.feeder_win_required
+            if TIER_LEVEL.get(sponsor.tier, 0) <= max_tier or sponsor.feeder_win_required
             and self.race_tier in sponsor.interested_tiers
             and self._license_allows(sponsor)
         ]
         return candidates
 
+    def _feeder_win_allowed(self, sponsor: Sponsor) -> bool:
+        if self.args.championships_won <= 0:
+            return False
+        if not sponsor.maximum_feeder_level:
+            return True
+        return any(level <= sponsor.maximum_feeder_level for level in self.championship_win_levels)
+
     def _benchmark_value(self, sponsor: Sponsor) -> float:
-        scope_factor = {"race": 1, "quest": 4, "championship": 8, "year": 12}[self.scope]
+        scope_factor = {"race": 1, "quest": 4, "championship": 8, "year": 12, "career": 20}[self.scope]
         achievement = (
             self.args.poles * 1.0
             + self.args.podiums * 1.8
@@ -337,7 +383,11 @@ class Negotiation:
                         raise ValueError(
                             f"{sponsor.name} is not interested in {self.race_tier} races"
                         )
-                    if TIER_LEVEL.get(sponsor.tier, 0) > self._maximum_sponsor_tier():
+                    if sponsor.requires_manager and not self.has_manager:
+                        raise ValueError(f"{sponsor.name} requires an active manager")
+                    if sponsor.feeder_win_required and not self._feeder_win_allowed(sponsor):
+                        raise ValueError(f"{sponsor.name} requires a qualifying championship victory")
+                    if TIER_LEVEL.get(sponsor.tier, 0) > self._maximum_sponsor_tier() and not sponsor.feeder_win_required:
                         raise ValueError(
                             f"{sponsor.name} requires manager access to the {sponsor.tier} tier"
                         )
@@ -352,23 +402,28 @@ class Negotiation:
         return self.rng.choice(self.available)
 
     def _ideal_terms(self, sponsor: Sponsor) -> dict[str, Any]:
-        scope_factor = {"race": 1, "quest": 4, "championship": 8, "year": 12}[self.scope]
+        scope_factor = {"race": 1, "quest": 4, "championship": 8, "year": 12, "career": 20}[self.scope]
         tier_factor = TIER_LEVEL[sponsor.tier] + 1
         performance_factor = 1 + self.attraction / 100
         cash = money_amount(sponsor.base_cash * scope_factor * performance_factor / tier_factor)
-        monthly = money_amount(sponsor.monthly_payment * performance_factor) if self.scope == "year" else 0
+        monthly = money_amount(sponsor.monthly_payment * performance_factor) if self.scope in {"year", "career"} else 0
         request = money_amount(self.args.money_request if self.args.money_request is not None else cash)
+        package_budget = sponsor.support_budget or money_amount(sponsor.base_cash * scope_factor * performance_factor)
+        preference = sponsor.spending_preference
+        cash_ratio = {"visibility": 0.35, "minimum_cost": 0.15, "sporting": 0.25, "technical": 0.2}.get(preference, 0.25)
         return {
             "scope": self.scope,
             "race_tier": self.race_tier,
-            "initial_money": max(0, request),
+            "initial_money": max(0, min(request, money_amount(package_budget * cash_ratio))),
             "monthly_payment": monthly,
             "maintenance": sponsor.repair_value > 0,
-            "entry_fees": self.scope in {"championship", "year"},
+            "entry_fees": self.scope in {"championship", "year", "career"},
             "gear": sponsor.tier != "local" or self.scope != "race",
-            "car": False,
+            "car": bool(sponsor.target_car_object_id),
             "result_bonus": money_amount(max(100, cash * 0.1)),
             "dnf_penalty": money_amount(max(0, cash * 0.04)),
+            "evaluation_races": sponsor.evaluation_races,
+            "renewal_top_position": sponsor.renewal_top_position,
         }
 
     def _terms_at_value(self, value: float) -> dict[str, Any]:
@@ -466,6 +521,12 @@ class Negotiation:
                 "opening_offer": money_amount(self._benchmark_value(sponsor) * 0.9),
                 "minimum_xp": sponsor.minimum_xp,
                 "required_license_id": sponsor.required_license_id,
+                "requires_manager": sponsor.requires_manager,
+                "feeder_win_required": sponsor.feeder_win_required,
+                "maximum_feeder_level": sponsor.maximum_feeder_level,
+                "evidence_window": sponsor.evidence_window,
+                "evaluation_races": sponsor.evaluation_races,
+                "renewal_top_position": sponsor.renewal_top_position,
                 "can_cold_call": self.xp >= sponsor.minimum_xp and self.race_tier in sponsor.interested_tiers,
             }
             for sponsor in self.sponsors
@@ -508,6 +569,13 @@ class Negotiation:
             "proposal_expires": self._expires_on(),
             "sponsors": self._sponsor_rows(),
             "proposal": self.current_terms,
+            "sponsor_programme": {
+                "evidence_window": self.sponsor.evidence_window,
+                "evaluation_races": self.sponsor.evaluation_races,
+                "renewal_top_position": self.sponsor.renewal_top_position,
+                "spending_preference": self.sponsor.spending_preference,
+                "support_budget": self.sponsor.support_budget,
+            },
             "ideal_proposal": self.ideal,
             "sponsor_dialogue": self.last_log,
             "player_options": self._options(),
@@ -612,7 +680,7 @@ class Negotiation:
         action_id = request.get("action_id")
         if action_id == "new_session":
             scope = request.get("scope")
-            if scope not in {"race", "championship", "year"}:
+            if scope not in {"race", "championship", "year", "career"}:
                 return {"status": "ERROR", "error": "invalid sponsorship period"}
             values = vars(self.args).copy()
             values["scope"] = scope
@@ -643,7 +711,7 @@ class Negotiation:
                         return {"status": "INVALID_PROPOSAL", "error": str(error)}
             candidate_terms = dict(self.current_terms)
             candidate_terms.update(proposal)
-            if self.scope != "year":
+            if self.scope not in {"year", "career"}:
                 candidate_terms["monthly_payment"] = 0
             candidate_value = self._proposal_value(candidate_terms)
             if candidate_value < self.player_reservation:
@@ -1377,7 +1445,7 @@ def run_gui(args: argparse.Namespace) -> int:
                 return {"status": "CLOSED"}
             if action == "new_session":
                 scope = request.get("scope")
-                if scope not in {"race", "championship", "year"}:
+                if scope not in {"race", "championship", "year", "career"}:
                     return {"status": "ERROR", "error": "invalid sponsorship period"}
                 values = vars(args).copy()
                 values["scope"] = scope
@@ -1397,7 +1465,7 @@ def run_gui(args: argparse.Namespace) -> int:
                 proposal = request.get("proposal")
                 if not isinstance(proposal, dict):
                     return {"status": "ERROR", "error": "proposal must be an object"}
-                if negotiation.scope != "year":
+                if negotiation.scope not in {"year", "career"}:
                     proposal["monthly_payment"] = 0
                 state = negotiation.apply({"action_id": "counter_proposal", "proposal": proposal})
             elif action == "accept_proposal":

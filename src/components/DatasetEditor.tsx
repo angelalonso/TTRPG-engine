@@ -9,6 +9,7 @@ import {
   saveDatasetChampionship,
   saveDatasetJob,
   saveDatasetVenture,
+  saveDatasetSponsor,
   saveDatasetRace,
   listDatasetAddons,
   importDatasetAddon,
@@ -22,6 +23,8 @@ import {
   type DatasetEditorJob,
   type DatasetJobRequest,
   type DatasetVentureRequest,
+  type DatasetEditorSponsor,
+  type DatasetSponsorRequest,
   type DatasetRaceRequest,
 } from '../services/tauriApi';
 
@@ -81,6 +84,24 @@ type VentureForm = Omit<JobForm, 'workday_stamina'> & {
   repayment_interval_unit: string;
   repayment_max_payments: string;
 };
+type SponsorForm = {
+  name: string;
+  tier: string;
+  interested_race_tiers: string;
+  preferred_categories: string;
+  base_cash: string;
+  monthly_payment: string;
+  repair_value: string;
+  brand: string;
+  minimum_xp: string;
+  required_license_id: string;
+  requires_manager: boolean;
+  feeder_win_required: boolean;
+  maximum_feeder_level: string;
+  target_championship_id: string;
+  target_car_object_id: string;
+  renewal_top_position: string;
+};
 type RewardRow = {
   position: string;
   amount: string;
@@ -126,6 +147,13 @@ const emptyVentureForm: VentureForm = {
   tags: 'activity;trade', description: '',
   repayment_amount: '0', repayment_interval: '0', repayment_interval_unit: 'month',
   repayment_max_payments: '0',
+};
+const emptySponsorForm: SponsorForm = {
+  name: '', tier: 'local', interested_race_tiers: 'local', preferred_categories: 'race;championship;year',
+  base_cash: '0', monthly_payment: '0', repair_value: '0', brand: '', minimum_xp: '0',
+  required_license_id: '', requires_manager: false,
+  feeder_win_required: false, maximum_feeder_level: '0', target_championship_id: '',
+  target_car_object_id: '', renewal_top_position: '0',
 };
 const PLACEHOLDER_PREVIEW = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"%3E%3Crect width="800" height="600" fill="%23263238"/%3E%3Ctext x="400" y="310" text-anchor="middle" fill="%23ECEFF1" font-family="sans-serif" font-size="32"%3EPLACEHOLDER IMAGE%3C/text%3E%3C/svg%3E';
 
@@ -227,7 +255,7 @@ interface DatasetEditorProps {
 
 export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps) => {
   const [catalog, setCatalog] = useState<DatasetEditorCatalog>({
-    cars: [], trailers: [], requirement_options: [], event_options: [], races: [], championships: [], jobs: [], ventures: [],
+    cars: [], trailers: [], requirement_options: [], event_options: [], races: [], championships: [], jobs: [], ventures: [], sponsors: [],
   });
   const [selectedId, setSelectedId] = useState('');
   const [addons, setAddons] = useState<DatasetAddonInfo[]>([]);
@@ -248,6 +276,11 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
   const [ventureForm, setVentureForm] = useState<VentureForm>(emptyVentureForm);
   const [ventureImageFile, setVentureImageFile] = useState<File>();
   const [ventureDialogOpen, setVentureDialogOpen] = useState(false);
+  const [selectedSponsorId, setSelectedSponsorId] = useState('');
+  const [sponsorForm, setSponsorForm] = useState<SponsorForm>(emptySponsorForm);
+  const [sponsorDialogOpen, setSponsorDialogOpen] = useState(false);
+  const [sponsorLogoFile, setSponsorLogoFile] = useState<File>();
+  const [sponsorLogoPreview, setSponsorLogoPreview] = useState('');
   const [racingDialog, setRacingDialog] = useState<'race' | 'championship' | null>(null);
   const [racingImageFile, setRacingImageFile] = useState<File>();
   const [racingImagePreview, setRacingImagePreview] = useState('');
@@ -266,15 +299,15 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
         setExitConfirmOpen(false);
         return;
       }
-      if (dialogOpen || racingDialog || jobDialogOpen || ventureDialogOpen) return;
+       if (dialogOpen || racingDialog || jobDialogOpen || ventureDialogOpen || sponsorDialogOpen) return;
       event.preventDefault();
       setExitConfirmOpen(true);
     };
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
-  }, [dialogOpen, exitConfirmOpen, jobDialogOpen, racingDialog, ventureDialogOpen]);
+  }, [dialogOpen, exitConfirmOpen, jobDialogOpen, racingDialog, sponsorDialogOpen, ventureDialogOpen]);
 
-  const deleteEntry = async (kind: 'car' | 'race' | 'championship' | 'job' | 'venture', id: string, label: string) => {
+  const deleteEntry = async (kind: 'car' | 'race' | 'championship' | 'job' | 'venture' | 'sponsor', id: string, label: string) => {
     if (!id || !window.confirm(`Delete ${label}? This cannot be undone.`)) return;
     setSaving(true);
     try {
@@ -288,14 +321,15 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
       } else if (kind === 'championship') {
         setSelectedChampionshipId('');
         setRacingDialog(null);
+      } else if (kind === 'job') {
+        setSelectedJobId('');
+        setJobDialogOpen(false);
+      } else if (kind === 'venture') {
+        setSelectedVentureId('');
+        setVentureDialogOpen(false);
       } else {
-        if (kind === 'job') {
-          setSelectedJobId('');
-          setJobDialogOpen(false);
-        } else {
-          setSelectedVentureId('');
-          setVentureDialogOpen(false);
-        }
+        setSelectedSponsorId('');
+        setSponsorDialogOpen(false);
       }
       await refresh();
     } catch (reason) {
@@ -324,6 +358,10 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
   const selectedVenture = useMemo(
     () => catalog.ventures.find((venture) => venture.id === selectedVentureId),
     [catalog.ventures, selectedVentureId],
+  );
+  const selectedSponsor = useMemo<DatasetEditorSponsor | undefined>(
+    () => catalog.sponsors.find((sponsor) => sponsor.id === selectedSponsorId),
+    [catalog.sponsors, selectedSponsorId],
   );
   const refresh = async (): Promise<DatasetEditorCatalog | null> => {
     try {
@@ -425,6 +463,32 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [racingDialog, organizerImageFile, selectedRace, selectedChampionship]);
+
+  useEffect(() => {
+    let objectUrl: string | undefined;
+    let cancelled = false;
+    const loadPreview = async () => {
+      if (sponsorLogoFile) {
+        objectUrl = URL.createObjectURL(sponsorLogoFile);
+        setSponsorLogoPreview(objectUrl);
+      } else if (sponsorDialogOpen && selectedSponsor?.logo_image_path) {
+        try {
+          setSponsorLogoPreview(await loadDatasetAsset(selectedSponsor.logo_image_path));
+        } catch {
+          if (!cancelled) setSponsorLogoPreview('');
+        }
+      } else if (sponsorDialogOpen) {
+        setSponsorLogoPreview(PLACEHOLDER_PREVIEW);
+      } else {
+        setSponsorLogoPreview('');
+      }
+    };
+    void loadPreview();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [selectedSponsor, sponsorDialogOpen, sponsorLogoFile]);
 
   const openCreate = () => {
     setSelectedId('');
@@ -575,6 +639,38 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
     });
     setVentureImageFile(undefined);
     setVentureDialogOpen(true);
+    setError('');
+  };
+  const openCreateSponsor = () => {
+    setSelectedSponsorId('');
+    setSponsorForm(emptySponsorForm);
+    setSponsorLogoFile(undefined);
+    setSponsorLogoPreview('');
+    setSponsorDialogOpen(true);
+    setError('');
+  };
+  const openEditSponsor = () => {
+    if (!selectedSponsor) { setError('Select a sponsor to edit.'); return; }
+    setSponsorForm({
+      name: selectedSponsor.name,
+      tier: selectedSponsor.tier,
+      interested_race_tiers: selectedSponsor.interested_race_tiers,
+      preferred_categories: selectedSponsor.preferred_categories,
+      base_cash: String(selectedSponsor.base_cash),
+      monthly_payment: String(selectedSponsor.monthly_payment),
+      repair_value: String(selectedSponsor.repair_value),
+      brand: selectedSponsor.brand,
+      minimum_xp: String(selectedSponsor.minimum_xp),
+      required_license_id: selectedSponsor.required_license_id,
+      requires_manager: selectedSponsor.requires_manager,
+      feeder_win_required: selectedSponsor.feeder_win_required,
+      maximum_feeder_level: String(selectedSponsor.maximum_feeder_level),
+      target_championship_id: selectedSponsor.target_championship_id,
+      target_car_object_id: selectedSponsor.target_car_object_id,
+      renewal_top_position: String(selectedSponsor.renewal_top_position),
+    });
+    setSponsorLogoFile(undefined);
+    setSponsorDialogOpen(true);
     setError('');
   };
   const openEditChampionship = () => {
@@ -780,6 +876,48 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
     }
   };
 
+  const saveSponsor = async () => {
+    const request: DatasetSponsorRequest = {
+      dataset_path: datasetPath,
+      edit_id: selectedSponsorId || undefined,
+      name: sponsorForm.name,
+      tier: sponsorForm.tier,
+      interested_race_tiers: sponsorForm.interested_race_tiers,
+      preferred_categories: sponsorForm.preferred_categories,
+      base_cash: Number(sponsorForm.base_cash),
+      monthly_payment: Number(sponsorForm.monthly_payment),
+      repair_value: Number(sponsorForm.repair_value),
+      brand: sponsorForm.brand,
+      minimum_xp: Number(sponsorForm.minimum_xp),
+      required_license_id: sponsorForm.required_license_id,
+      requires_manager: sponsorForm.requires_manager,
+      feeder_win_required: sponsorForm.feeder_win_required,
+      maximum_feeder_level: Number(sponsorForm.maximum_feeder_level),
+      target_championship_id: sponsorForm.target_championship_id,
+      target_car_object_id: sponsorForm.target_car_object_id,
+      renewal_top_position: Number(sponsorForm.renewal_top_position),
+    };
+    if (!request.name.trim() || !request.tier.trim() ||
+        [request.base_cash, request.monthly_payment, request.repair_value, request.minimum_xp,
+          request.maximum_feeder_level, request.renewal_top_position].some((value) => !Number.isFinite(value) || value < 0)) {
+      setError('Enter a sponsor name, tier, and non-negative numeric values.');
+      return;
+    }
+    setSaving(true);
+    try {
+      if (sponsorLogoFile) request.logo_image_base64 = (await imagePair(sponsorLogoFile)).image_base64;
+      const saved = await saveDatasetSponsor(request);
+      await refresh();
+      setSelectedSponsorId(saved.id);
+      setSponsorDialogOpen(false);
+      setError('');
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const save = async () => {
     const price = Number(form.price);
     const weight = Number(form.weight_kg);
@@ -856,8 +994,10 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
       await saveJob();
     } else if (ventureDialogOpen) {
       await saveVenture();
+    } else if (sponsorDialogOpen) {
+      await saveSponsor();
     } else {
-      setError('Open a car, race, or championship editor before saving changes.');
+      setError('Open an editor before saving changes.');
     }
   };
 
@@ -869,7 +1009,7 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
           <button
             type="button"
             onClick={() => void saveChanges()}
-            disabled={saving || (!dialogOpen && !racingDialog && !jobDialogOpen && !ventureDialogOpen)}
+            disabled={saving || (!dialogOpen && !racingDialog && !jobDialogOpen && !ventureDialogOpen && !sponsorDialogOpen)}
           >
             {saving ? 'Saving…' : 'Save changes'}
           </button>
@@ -955,6 +1095,21 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
             <button type="button" onClick={openCreateVenture}>Add venture</button>
             <button type="button" onClick={openEditVenture} disabled={!selectedVenture}>Edit venture</button>
             <button className="dataset-editor-delete-button" type="button" onClick={() => void deleteEntry('venture', selectedVentureId, selectedVenture?.name || 'venture')} disabled={!selectedVenture || saving}>Delete venture</button>
+          </div>
+        </section>
+        <section className="dataset-editor-section dataset-editor-sponsors-section">
+          <h2>Sponsors</h2>
+          <label className="dataset-editor-selector">
+            Existing sponsors
+            <select value={selectedSponsorId} onChange={(event) => setSelectedSponsorId(event.target.value)}>
+              <option value="">Select a sponsor</option>
+              {catalog.sponsors.map((sponsor) => <option key={sponsor.id} value={sponsor.id}>{sponsor.name}</option>)}
+            </select>
+          </label>
+          <div className="dataset-editor-section-actions">
+            <button type="button" onClick={openCreateSponsor}>Add sponsor</button>
+            <button type="button" onClick={openEditSponsor} disabled={!selectedSponsor}>Edit sponsor</button>
+            <button className="dataset-editor-delete-button" type="button" onClick={() => void deleteEntry('sponsor', selectedSponsorId, selectedSponsor?.name || 'sponsor')} disabled={!selectedSponsor || saving}>Delete sponsor</button>
           </div>
         </section>
         <section className="dataset-editor-section dataset-editor-addons-section">
@@ -1089,6 +1244,50 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
             <div className="dataset-editor-dialog-actions">
               <button type="button" onClick={() => setVentureDialogOpen(false)} disabled={saving} className="danger-ghost">Cancel</button>
               <button type="button" onClick={() => void saveVenture()} disabled={saving}>{saving ? 'Saving…' : 'Save venture'}</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {sponsorDialogOpen && (
+        <div className="dataset-editor-dialog-backdrop" role="presentation">
+          <section className="dataset-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="sponsor-dialog-title">
+            <h2 id="sponsor-dialog-title">{selectedSponsorId ? 'Edit sponsor' : 'Add sponsor'}</h2>
+            <label>Name<input value={sponsorForm.name} onChange={(event) => setSponsorForm({ ...sponsorForm, name: event.target.value })} /></label>
+            <label>Sponsor tier<input value={sponsorForm.tier} onChange={(event) => setSponsorForm({ ...sponsorForm, tier: event.target.value })} placeholder="local, regional, national…" /></label>
+            <label>Interested race tiers<input value={sponsorForm.interested_race_tiers} onChange={(event) => setSponsorForm({ ...sponsorForm, interested_race_tiers: event.target.value })} placeholder="local;regional;national" /></label>
+            <label>Preferred categories<input value={sponsorForm.preferred_categories} onChange={(event) => setSponsorForm({ ...sponsorForm, preferred_categories: event.target.value })} placeholder="race;championship;year" /></label>
+            <label>Brand / sponsor motivation<input value={sponsorForm.brand} onChange={(event) => setSponsorForm({ ...sponsorForm, brand: event.target.value })} /></label>
+            <label>Base cash<input type="number" min="0" step="25" value={sponsorForm.base_cash} onChange={(event) => setSponsorForm({ ...sponsorForm, base_cash: event.target.value })} /></label>
+            <label>Monthly payment<input type="number" min="0" step="25" value={sponsorForm.monthly_payment} onChange={(event) => setSponsorForm({ ...sponsorForm, monthly_payment: event.target.value })} /></label>
+            <label>Repair value<input type="number" min="0" step="25" value={sponsorForm.repair_value} onChange={(event) => setSponsorForm({ ...sponsorForm, repair_value: event.target.value })} /></label>
+            <label>Minimum XP<input type="number" min="0" step="1" value={sponsorForm.minimum_xp} onChange={(event) => setSponsorForm({ ...sponsorForm, minimum_xp: event.target.value })} /></label>
+            <label>Required licence ID<input value={sponsorForm.required_license_id} onChange={(event) => setSponsorForm({ ...sponsorForm, required_license_id: event.target.value })} /></label>
+            <label>Sponsor logo<input type="file" accept="image/*" onChange={(event) => setSponsorLogoFile(event.target.files?.[0])} /></label>
+            {selectedSponsor?.logo_image_path && <p>Current logo path: <code>{selectedSponsor.logo_image_path}</code></p>}
+            {sponsorLogoPreview && <img className="dataset-editor-image-preview" src={sponsorLogoPreview} alt="Sponsor logo preview" />}
+            <fieldset className="dataset-editor-sponsor-programme">
+              <legend>Optional sporting and programme conditions</legend>
+              <p>Leave these fields inactive for a regular sponsor. Combining them creates a conditional programme, such as a factory-driver offer.</p>
+              <label><input type="checkbox" checked={sponsorForm.requires_manager} onChange={(event) => setSponsorForm({ ...sponsorForm, requires_manager: event.target.checked })} /> Requires an active manager</label>
+              <label><input type="checkbox" checked={sponsorForm.feeder_win_required} onChange={(event) => setSponsorForm({ ...sponsorForm, feeder_win_required: event.target.checked })} /> Requires a previous championship win</label>
+              <label>Maximum feeder championship level<input type="number" min="0" step="1" value={sponsorForm.maximum_feeder_level} onChange={(event) => setSponsorForm({ ...sponsorForm, maximum_feeder_level: event.target.value })} /></label>
+              <label>Target championship
+                <select value={sponsorForm.target_championship_id} onChange={(event) => setSponsorForm({ ...sponsorForm, target_championship_id: event.target.value })}>
+                  <option value="">No target championship</option>
+                  {catalog.championships.map((championship) => <option key={championship.id} value={championship.id}>{championship.name}</option>)}
+                </select>
+              </label>
+              <label>Target car
+                <select value={sponsorForm.target_car_object_id} onChange={(event) => setSponsorForm({ ...sponsorForm, target_car_object_id: event.target.value })}>
+                  <option value="">No target car</option>
+                  {catalog.cars.map((car) => <option key={car.id} value={car.id}>{car.name}</option>)}
+                </select>
+              </label>
+              <label>Renewal top position<input type="number" min="0" step="1" value={sponsorForm.renewal_top_position} onChange={(event) => setSponsorForm({ ...sponsorForm, renewal_top_position: event.target.value })} /></label>
+            </fieldset>
+            <div className="dataset-editor-dialog-actions">
+              <button type="button" onClick={() => setSponsorDialogOpen(false)} disabled={saving} className="danger-ghost">Cancel</button>
+              <button type="button" onClick={() => void saveSponsor()} disabled={saving}>{saving ? 'Saving…' : 'Save sponsor'}</button>
             </div>
           </section>
         </div>

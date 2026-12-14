@@ -305,6 +305,10 @@ export const App: React.FC = () => {
   const [showHints, setShowHints] = useState(true);
   const [saveSlots, setSaveSlots] = useState<SaveSlot[]>([]);
   const [activityTab, setActivityTab] = useState<'work' | 'trade' | 'sponsor'>('work');
+  const [sponsorSearch, setSponsorSearch] = useState('');
+  const [sponsorAccessFilter, setSponsorAccessFilter] = useState<'all' | 'eligible' | 'inaccessible'>('all');
+  const [sponsorScope, setSponsorScope] = useState<'race' | 'championship' | 'year' | 'career'>('race');
+  const [sponsorTargetId, setSponsorTargetId] = useState('');
   const [activitySort, setActivitySort] = useState<'name' | 'type' | 'cost' | 'success' | 'pay' | 'frequency' | 'return'>('name');
   const [activitySortDirection, setActivitySortDirection] = useState<SortDirection>('asc');
   const [sponsors, setSponsors] = useState<SponsorData[]>([]);
@@ -783,6 +787,10 @@ export const App: React.FC = () => {
   const hasCompanion = companionObjects.length > 0;
   const managerObjectId = getLabel(catalog, 'manager_object_id', 'manager').trim();
   const hasManager = companionObjects.some((object) => objectMatchesId(object, managerObjectId));
+  const managerLevel = companionObjects
+    .filter((object) => objectMatchesId(object, managerObjectId))
+    .map((object) => object.level || 1)
+    .reduce((highest, level) => Math.max(highest, level), 0);
   const companionTabName = getLabel(catalog, 'companion_tab_name', 'Crew');
   const tabIcon = (id: string) => getLabel(catalog, `${id}_tab_icon`, '').trim();
   const readinessGroups = getLabel(catalog, 'dashboard_readiness_object_groups', '')
@@ -1962,12 +1970,19 @@ export const App: React.FC = () => {
         || object.license_level <= highestOwnedLicenseLevel + 1)
       .filter((object) => object.name.toLowerCase().includes(marketFilter.toLowerCase()))
       .sort((left, right) => {
+        const companionMarket = selectedType.toLowerCase() === 'companion';
+        const sponsorTierForManager = (object: typeof left) =>
+          ['local', 'regional', 'national', 'continental', 'world'][Math.max(0, Math.min(4, (object.level || 1) - 1))];
         const leftPrice = left.license_fee > 0 ? left.license_fee : left.price;
         const rightPrice = right.license_fee > 0 ? right.license_fee : right.price;
         const leftOwned = player.inventory.filter((owned) => objectMatchesId(owned, left.id)).length;
         const rightOwned = player.inventory.filter((owned) => objectMatchesId(owned, right.id)).length;
-        const leftAvailability = left.requires_object_ids || left.license_previous_id ? 'Requires' : budget < leftPrice ? 'Insufficient funds' : 'Available';
-        const rightAvailability = right.requires_object_ids || right.license_previous_id ? 'Requires' : budget < rightPrice ? 'Insufficient funds' : 'Available';
+        const leftAvailability = companionMarket
+          ? sponsorTierForManager(left)
+          : left.requires_object_ids || left.license_previous_id ? 'Requires' : budget < leftPrice ? 'Insufficient funds' : 'Available';
+        const rightAvailability = companionMarket
+          ? sponsorTierForManager(right)
+          : right.requires_object_ids || right.license_previous_id ? 'Requires' : budget < rightPrice ? 'Insufficient funds' : 'Available';
         const comparison = marketSort === 'name'
           ? left.name.localeCompare(right.name)
           : marketSort === 'price'
@@ -2023,12 +2038,12 @@ export const App: React.FC = () => {
               setMarketSortDirection(marketSort === next ? marketSortDirection === 'asc' ? 'desc' : 'asc' : 'asc');
               setMarketSort(next);
             })}</th>
-            <th style={styles.dataTableHeader}>{sortHeader('Owned', 'owned', marketSort, marketSortDirection, (column) => {
+            <th style={styles.dataTableHeader}>{sortHeader(selectedType.toLowerCase() === 'companion' ? 'Signed' : 'Owned', 'owned', marketSort, marketSortDirection, (column) => {
               const next = column as 'name' | 'price' | 'owned' | 'availability';
               setMarketSortDirection(marketSort === next ? marketSortDirection === 'asc' ? 'desc' : 'asc' : 'asc');
               setMarketSort(next);
             })}</th>
-            <th style={styles.dataTableHeader}>{sortHeader('Availability', 'availability', marketSort, marketSortDirection, (column) => {
+            <th style={styles.dataTableHeader}>{sortHeader(selectedType.toLowerCase() === 'companion' ? 'Highest sponsor tier' : 'Availability', 'availability', marketSort, marketSortDirection, (column) => {
               const next = column as 'name' | 'price' | 'owned' | 'availability';
               setMarketSortDirection(marketSort === next ? marketSortDirection === 'asc' ? 'desc' : 'asc' : 'asc');
               setMarketSort(next);
@@ -2062,7 +2077,8 @@ export const App: React.FC = () => {
                     ? `Requires: ${missing.join(', ')}`
                     : budget < price ? 'Insufficient funds' : 'Available',
                 );
-              const isInsurance = catalogObjectType(object).toLowerCase() === 'insurance';
+               const isInsurance = catalogObjectType(object).toLowerCase() === 'insurance';
+               const isCompanion = catalogObjectType(object).toLowerCase() === 'companion';
               const activeInsurance = player.inventory.find((owned) => catalogObjectType(owned).toLowerCase() === 'insurance');
               const activeInsuranceDefinition = activeInsurance
                 ? catalog.objects.find((entry) => entry.id === activeInsurance.definition_id)
@@ -2091,7 +2107,7 @@ export const App: React.FC = () => {
                     }
                   }}
                 >
-                  Buy
+                   {isCompanion ? 'Sign' : 'Buy'}
                 </button>
               );
               const detailFooter = (
@@ -2138,9 +2154,11 @@ export const App: React.FC = () => {
                   <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>
                     {player.inventory.filter((owned) => objectMatchesId(owned, object.id)).length}
                   </td>
-                  <td style={styles.dataTableCell}>
-                    {availabilityReason}
-                  </td>
+                   <td style={styles.dataTableCell}>
+                     {catalogObjectType(object).toLowerCase() === 'companion'
+                       ? ['local', 'regional', 'national', 'continental', 'world'][Math.max(0, Math.min(4, (object.level || 1) - 1))]
+                       : availabilityReason}
+                   </td>
                   <td style={styles.dataTableCell}>
                     <button
                       type="button"
@@ -2160,7 +2178,7 @@ export const App: React.FC = () => {
                         }
                       }}
                     >
-                      Buy
+                       {isCompanion ? 'Sign' : 'Buy'}
                     </button>
                     {canSwitchInsurance && activeInsuranceDefinition && price < activeInsuranceDefinition.price
                       && gameState.current_day % gameState.days_per_year !== 0 && (
@@ -2744,13 +2762,27 @@ export const App: React.FC = () => {
     event?: EventData,
     sponsorId?: string,
     approach: 'cold_call' | 'proposal' = 'cold_call',
+    raceTier?: string,
+    scope?: 'race' | 'championship' | 'year' | 'career',
+    targetId?: string,
+    targetName?: string,
   ) => {
+    console.info('[sponsor] opening negotiation', {
+      sponsorId,
+      eventId: event?.id || '',
+      approach,
+      raceTier,
+      scope,
+      targetId,
+      targetName,
+    });
     try {
-      const started = await openSponsorNegotiation(event?.id ?? '', sponsorId, approach);
+      const started = await openSponsorNegotiation(event?.id ?? '', sponsorId, approach, raceTier, scope, targetId, targetName);
       setGameState(started.game_state);
       setSponsorNegotiation(started.state);
       setSelectedDetail(null);
     } catch (error) {
+      console.error('[sponsor] negotiation failed', error);
       showMessage(String(error));
     }
   };
@@ -2762,7 +2794,54 @@ export const App: React.FC = () => {
   };
 
   const renderActivities = () => {
-    const visibleSponsors = sponsors.filter((sponsor) => licenseVisible(sponsor.required_license_id));
+    const raceSponsorTargets = catalog.events.filter((event) => event.type.toLowerCase() === 'race');
+    const championshipSponsorTargets = catalog.quests.filter((quest) => quest.type.toLowerCase() === 'championship');
+    const sponsorTargets = sponsorScope === 'race' ? raceSponsorTargets : championshipSponsorTargets;
+    const selectedTargetId = sponsorScope === 'race' || sponsorScope === 'championship'
+      ? sponsorTargetId || sponsorTargets[0]?.id || ''
+      : '';
+    const selectedTargetEvent = sponsorScope === 'race'
+      ? raceSponsorTargets.find((event) => event.id === selectedTargetId)
+      : undefined;
+    const selectedTargetQuestId = sponsorScope === 'championship'
+      ? selectedTargetId
+      : selectedTargetEvent?.quest_id || '';
+    const selectedTargetQuest = championshipSponsorTargets.find((quest) => quest.id === selectedTargetQuestId);
+    const targetTier = sponsorScope === 'race' || sponsorScope === 'championship'
+      ? sponsorScope === 'race' && !selectedTargetEvent?.quest_id
+        ? 'local'
+        : (selectedTargetQuest?.level || 0) <= 1
+          ? 'regional'
+          : (selectedTargetQuest?.level || 0) === 2 ? 'national' : 'world'
+      : 'local';
+    const targetName = sponsorScope === 'race'
+      ? selectedTargetEvent?.name || ''
+      : sponsorScope === 'championship' ? selectedTargetQuest?.name || '' : '';
+    const sponsorSearchValue = sponsorSearch.trim().toLowerCase();
+    const sponsorAccess = (sponsor: SponsorData) => {
+      const requiredLicense = sponsor.required_license_id
+        ? catalog.objects.find((object) => object.id === sponsor.required_license_id)
+        : undefined;
+      const sponsorTierLevel = ({ local: 0, regional: 1, national: 2, continental: 3, world: 4 } as Record<string, number>)[sponsor.tier] ?? 0;
+      const managerCanReachTier = sponsorTierLevel === 0 || managerLevel >= sponsorTierLevel;
+      return getCharacteristic(player, 'xp') >= sponsor.minimum_xp
+        && (!requiredLicense || highestOwnedLicenseLevel >= requiredLicense.license_level)
+        && (!sponsor.requires_manager || hasManager)
+        && managerCanReachTier
+        && (!sponsor.feeder_win_required || (gameState.achievement_history || []).some((record) =>
+          record.win && (!sponsor.maximum_feeder_level || record.level <= sponsor.maximum_feeder_level)));
+    };
+    const visibleSponsors = sponsors.filter((sponsor) => {
+      const matchesSearch = !sponsorSearchValue
+        || `${sponsor.name} ${sponsor.brand}`.toLowerCase().includes(sponsorSearchValue);
+      const matchesTarget = (sponsorScope === 'race' || sponsorScope === 'championship')
+        ? sponsor.interested_race_tiers.includes(targetTier)
+        : sponsorScope !== 'career' || sponsor.feeder_win_required;
+      const eligible = sponsorAccess(sponsor);
+      const matchesAccess = sponsorAccessFilter === 'all'
+        || (sponsorAccessFilter === 'eligible' ? eligible : !eligible);
+      return matchesSearch && matchesTarget && matchesAccess;
+    });
     return (
       <div style={styles.grid}>
       <section style={{ ...styles.card, ...styles.stickyControls, gridColumn: '1 / -1' }}>
@@ -2776,42 +2855,103 @@ export const App: React.FC = () => {
       </section>
       {activityTab === 'sponsor' && (
         <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
-          <h2>Available sponsors</h2>
-          <p style={styles.muted}>
-            Choose a sponsor to open a negotiation. These offers are available for local races and can be cold-called without a manager.
-          </p>
-          <div style={styles.grid}>
-            {visibleSponsors.map((sponsor) => (
-              <article key={sponsor.id} style={styles.card}>
-                <h3>{sponsor.name}</h3>
-                <p style={styles.muted}>
-                  {sponsor.tier} sponsor · {sponsor.brand}
-                </p>
-                <p style={
-                  getCharacteristic(player, 'xp') < sponsor.minimum_xp
-                    || Boolean(sponsor.required_license_id
-                      && highestOwnedLicenseLevel < (catalog.objects.find((object) => object.id === sponsor.required_license_id)?.license_level || 0))
-                    ? styles.warningText
-                    : styles.muted
-                }>
-                  Requires {sponsor.minimum_xp} XP
-                  {sponsor.required_license_id && (() => {
-                    const license = catalog.objects.find((object) => object.id === sponsor.required_license_id);
-                    return license ? ` and ${license.name}` : '';
-                  })()}
-                </p>
-                <button
-                  disabled={
-                    getCharacteristic(player, 'xp') < sponsor.minimum_xp
-                    || Boolean(sponsor.required_license_id
-                      && highestOwnedLicenseLevel < (catalog.objects.find((object) => object.id === sponsor.required_license_id)?.license_level || 0))
-                  }
-                  onClick={() => void startSponsorNegotiation(undefined, sponsor.id)}
+           <h2>Available sponsors</h2>
+            <p style={styles.muted}>
+             Choose the opportunity first. Matching businesses are then shown for that race, championship, season, or career programme.
+            </p>
+            <div style={styles.subnav}>
+              <label style={styles.toolbarLabel}>
+                Opportunity
+                <select
+                  value={sponsorScope}
+                  onChange={(event) => {
+                    setSponsorScope(event.target.value as typeof sponsorScope);
+                    setSponsorTargetId('');
+                  }}
                 >
-                  Negotiate with {sponsor.name}
-                </button>
-              </article>
-            ))}
+                  <option value="race">Race</option>
+                  <option value="championship">Championship</option>
+                  <option value="year">Season</option>
+                  <option value="career">Career / factory programme</option>
+                </select>
+              </label>
+              {(sponsorScope === 'race' || sponsorScope === 'championship') && (
+                <label style={styles.toolbarLabel}>
+                  {sponsorScope === 'race' ? 'Race' : 'Championship'}
+                  <select value={selectedTargetId} onChange={(event) => setSponsorTargetId(event.target.value)}>
+                    {sponsorTargets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}
+                  </select>
+                </label>
+              )}
+              <label style={styles.toolbarLabel}>
+               Search businesses
+               <input value={sponsorSearch} onChange={(event) => setSponsorSearch(event.target.value)} placeholder="Name or brand" />
+             </label>
+             <label style={styles.toolbarLabel}>
+               Access
+               <select value={sponsorAccessFilter} onChange={(event) => setSponsorAccessFilter(event.target.value as typeof sponsorAccessFilter)}>
+                 <option value="all">All businesses</option>
+                 <option value="eligible">Eligible only</option>
+                 <option value="inaccessible">Inaccessible only</option>
+               </select>
+             </label>
+           </div>
+           <p style={styles.muted}>All configured sponsor businesses are listed by default. Inaccessible offers remain visible with their requirements and a disabled negotiation action.</p>
+           <div style={styles.grid}>
+             {visibleSponsors.map((sponsor) => (
+               <article key={sponsor.id} style={styles.card}>
+                 <h3>{sponsor.name}</h3>
+                 <p style={styles.muted}>
+                   {sponsor.tier} sponsor · {sponsor.feeder_win_required ? 'Driver programme' : sponsor.brand}
+                 </p>
+                 {(() => {
+                   const requiredLicense = sponsor.required_license_id
+                     ? catalog.objects.find((object) => object.id === sponsor.required_license_id)
+                     : undefined;
+                   const missingXp = getCharacteristic(player, 'xp') < sponsor.minimum_xp;
+                    const missingLicense = Boolean(requiredLicense && highestOwnedLicenseLevel < requiredLicense.license_level);
+                    const sponsorTierLevel = ({ local: 0, regional: 1, national: 2, continental: 3, world: 4 } as Record<string, number>)[sponsor.tier] ?? 0;
+                    const missingManager = Boolean(sponsor.requires_manager && !hasManager);
+                    const missingManagerTier = sponsorTierLevel > 0 && managerLevel < sponsorTierLevel && !sponsor.feeder_win_required;
+                    const missingFeederWin = Boolean(sponsor.feeder_win_required && !(gameState.achievement_history || []).some((record) =>
+                      record.win && (!sponsor.maximum_feeder_level || record.level <= sponsor.maximum_feeder_level)));
+                    const missingRequirements = [
+                      missingXp ? `Requires ${sponsor.minimum_xp} XP` : '',
+                      missingLicense && requiredLicense ? `Requires ${requiredLicense.name}` : '',
+                      missingManager ? 'Requires an active manager' : '',
+                      missingManagerTier ? `Requires manager access to the ${sponsor.tier} tier` : '',
+                      missingFeederWin ? 'Requires a qualifying championship victory' : '',
+                    ].filter(Boolean);
+                    const unavailable = missingRequirements.length > 0;
+                    return (
+                      <>
+                        {unavailable && <p style={styles.warningText}>{missingRequirements.join(' · ')}</p>}
+                        <button
+                          disabled={unavailable}
+                          onClick={() => {
+                            const eventId = sponsorScope === 'race' ? selectedTargetId : '';
+                            const targetId = sponsorScope === 'championship' ? selectedTargetId : '';
+                            const selectedRaceTier = sponsorScope === 'race' || sponsorScope === 'championship'
+                              ? targetTier
+                              : sponsor.interested_race_tiers[0] || 'local';
+                            void startSponsorNegotiation(
+                              undefined,
+                              sponsor.id,
+                              'cold_call',
+                              selectedRaceTier,
+                              sponsorScope,
+                              targetId || eventId,
+                              targetName,
+                            );
+                          }}
+                       >
+                         {unavailable ? 'Unavailable' : `Negotiate with ${sponsor.name}`}
+                       </button>
+                     </>
+                   );
+                 })()}
+               </article>
+             ))}
             {visibleSponsors.length === 0 && <p>No sponsors are currently configured.</p>}
           </div>
         </section>
@@ -3630,8 +3770,12 @@ export const App: React.FC = () => {
         <div style={styles.headerMain}>
           <h1>{applicationTitle}</h1>
           <div style={styles.headerStatus}>
-            <span style={styles.headerDay}>{formatHeaderDay(gameState.current_day)}</span>
-            <span style={styles.headerMoney}>{currency}{budget.toLocaleString()}</span>
+            <span style={styles.headerDateBudget}>
+              <span style={styles.headerDay}>{formatHeaderDay(gameState.current_day)}</span>
+              <span style={{ ...styles.headerMoney, ...(budget < 0 ? styles.headerMoneyNegative : {}) }}>
+                {currency}{budget.toLocaleString()}
+              </span>
+            </span>
             <span style={styles.headerXp}>{xpLabel}: {Math.floor(getCharacteristic(player, 'xp'))}</span>
             {(() => {
               const stamina = getCharacteristic(player, recoveryCharacteristicId);
@@ -3723,7 +3867,7 @@ export const App: React.FC = () => {
         <div
           style={messageIsWarning ? styles.warningBanner : styles.banner}
           onClick={() => showMessage('')}
-          role={messageIsWarning ? 'alert' : undefined}
+           role="alert"
         >
           {message}
         </div>
@@ -4232,6 +4376,7 @@ export const App: React.FC = () => {
       {sponsorNegotiation && (
         <SponsorNegotiationModal
           initialState={sponsorNegotiation}
+          playerName={player.name}
           daysPerYear={gameState.days_per_year}
           calendarLabels={catalog.labels.values}
           onGameState={setGameState}
@@ -4333,8 +4478,41 @@ const styles: Record<string, React.CSSProperties> = {
   header: { flexShrink: 0, display: 'flex', justifyContent: 'space-between', gap: '1rem', borderBottom: '1px solid var(--surface-border)', paddingBottom: '1rem' },
   headerMain: { minWidth: 'max-content', flex: 1 },
   headerStatus: { display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'nowrap' },
-  headerDay: { flex: '0 0 14rem', whiteSpace: 'nowrap' },
-  headerMoney: { flex: '0 0 8rem', whiteSpace: 'nowrap' },
+  headerDateBudget: { display: 'inline-flex', alignItems: 'center', gap: 0 },
+  headerDay: {
+    flex: '0 0 9rem',
+    width: '9rem',
+    height: '2.25rem',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxSizing: 'border-box',
+    padding: '0 0.65rem',
+    whiteSpace: 'nowrap',
+    background: '#FFFBEA',
+    color: '#000000',
+    border: '1px solid #E8DFC2',
+    fontWeight: 400,
+    borderRadius: '999px 0 0 999px',
+  },
+  headerMoney: {
+    flex: '0 0 10rem',
+    width: '10rem',
+    height: '2.25rem',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxSizing: 'border-box',
+    padding: '0 0.65rem',
+    whiteSpace: 'nowrap',
+    background: '#FFFBEA',
+    color: '#1F5C3A',
+    border: '1px solid #E8DFC2',
+    borderLeft: 0,
+    fontWeight: 400,
+    borderRadius: '0 999px 999px 0',
+  },
+  headerMoneyNegative: { color: '#8B1E2D' },
   headerXp: { flex: '0 0 5rem', whiteSpace: 'nowrap' },
   headerStamina: { display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flex: '0 0 14rem', whiteSpace: 'nowrap' },
   headerStaminaTrack: { display: 'inline-block', width: 110, height: 10, background: 'var(--progress-background)', border: '1px solid var(--surface-border)', borderRadius: 999, overflow: 'hidden', verticalAlign: 'middle' },

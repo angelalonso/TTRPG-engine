@@ -14,10 +14,13 @@ The converter rewrites only the stored `dataset_revision_number` to 1 and
 preserves the original database as `<name>.pre-baseline-reset.bak`. It does not
 change schema versions, campaign state, inventory, history, or add-on data.
 
-The current serialized format is save version **3**, schema version **8**.
+The current serialized format is save version **3**, schema version **9**.
 Version 3 adds dataset-family identity, captured purchase price, and targeted
 definition snapshots. Schema version 8 adds the persisted `dataset_addons`
-collection. Pre-v8 saves migrate with an empty add-on set. Schema version 7
+collection. Pre-v8 saves migrate with an empty add-on set. Schema version 9
+adds persisted sponsor evaluation and renewal-review fields to sponsor
+contracts; older contracts migrate with no evaluation or renewal threshold.
+Schema version 8
 adds `achievement_history`; pre-v7 saves migrate with an empty collection and
 on-load repair backfills missing records.
 
