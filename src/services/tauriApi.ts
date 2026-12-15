@@ -292,6 +292,20 @@ export interface DatasetEditorCatalog {
   jobs: DatasetEditorJob[];
   ventures: DatasetEditorVenture[];
   sponsors: DatasetEditorSponsor[];
+  progression_edges: DatasetEditorProgressionEdge[];
+}
+
+export interface DatasetEditorProgressionEdge {
+  id: string;
+  source_id: string;
+  target_id: string;
+  edge_type: string;
+  minimum_position: number;
+  requires_win: boolean;
+  priority: number;
+  reason: string;
+  required_tags: string;
+  blocked_tags: string;
 }
 
 export interface DatasetEditorSponsor {
@@ -513,7 +527,13 @@ export interface DatasetSponsorRequest {
 }
 export const saveDatasetSponsor = (request: DatasetSponsorRequest) =>
   invoke<DatasetEditorSponsor>('save_dataset_sponsor', { request });
-export type DatasetEditorEntryKind = 'car' | 'race' | 'championship' | 'job' | 'venture' | 'sponsor';
+export interface DatasetProgressionEdgeRequest extends Omit<DatasetEditorProgressionEdge, 'id'> {
+  dataset_path: string;
+  edit_id?: string;
+}
+export const saveDatasetProgressionEdge = (request: DatasetProgressionEdgeRequest) =>
+  invoke<DatasetEditorProgressionEdge>('save_dataset_progression_edge', { request });
+export type DatasetEditorEntryKind = 'car' | 'race' | 'championship' | 'job' | 'venture' | 'sponsor' | 'progression_edge';
 export const deleteDatasetEntry = (datasetPath: string, kind: DatasetEditorEntryKind, id: string) =>
   invoke<void>('delete_dataset_entry', { request: { dataset_path: datasetPath, kind, id } });
 export interface DatasetAddonInfo {

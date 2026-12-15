@@ -125,12 +125,18 @@ player status:
 - recovery/stamina resource;
 - a stamina progress bar when the dataset provides the relevant range.
 
-The date is displayed in a fixed-size very-light cream header box with regular
-black text. The budget is displayed in a separate fixed-size box using the same
-background; positive budgets use regular dark green text and negative budgets
-use regular dark red text. The date box has rounded outer left corners and a
-square inner right edge; the budget box has a square inner left edge and rounded
-outer right corners.
+The date is displayed in a fixed-size white header box with regular
+black text. The budget is displayed in a separate fixed-size very-light creamy
+green box (`#DCEFD3`); positive budgets use regular dark green text and negative
+budgets use regular dark red text. The date box has rounded outer left corners
+and a square inner right edge; the budget box has a square inner left edge and
+rounded outer right corners.
+
+Paddock Cred and XP are displayed together in a connected two-part header
+bubble. Cred uses the tab-hover cream (`--interaction-hover-background`,
+currently `#ffdaa2`) with `#8e1d36` text; XP uses a
+light blue (`--blue-light`, currently `#cdfaff`) background with `#1D3A50` text. Their inner edges are square and
+their outer edges are rounded.
 
 The header's right side contains:
 
@@ -244,6 +250,10 @@ The dashboard renders a generic player overview:
 - highest licence when applicable;
 - race-gear readiness;
 - active status/progress bars for characteristics with configured ranges.
+
+Championship cards show persisted achievement stars immediately to the left of
+the organiser logo: gold for wins, silver for second place, and bronze for
+third place. Repeated achievements display multiple stars.
 
 The Event Log button opens recorded events in reverse chronological order.
 

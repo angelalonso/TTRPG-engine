@@ -2,7 +2,7 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 
 pub const CURRENT_SAVE_VERSION: u32 = 3;
-pub const CURRENT_SCHEMA_VERSION: u32 = 9;
+pub const CURRENT_SCHEMA_VERSION: u32 = 10;
 const LEGACY_SAVE_VERSION: u32 = 1;
 const FULL_STATE_SAVE_VERSION: u32 = 2;
 
@@ -236,6 +236,20 @@ pub fn migrate_payload(mut payload: Value) -> Result<Value, String> {
                     contract
                         .entry("last_review_day")
                         .or_insert_with(|| Value::Number(0.into()));
+                }
+            }
+        }
+    }
+    if schema_version < 10 {
+        if let Some(history) = root
+            .get_mut("achievement_history")
+            .and_then(Value::as_array_mut)
+        {
+            for record in history {
+                if let Some(record) = record.as_object_mut() {
+                    record
+                        .entry("count")
+                        .or_insert_with(|| Value::Number(1.into()));
                 }
             }
         }

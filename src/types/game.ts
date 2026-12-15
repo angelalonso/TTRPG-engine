@@ -285,6 +285,19 @@ export interface ChampionshipRoundData {
   points_awarded: string;
 }
 
+export interface ProgressionEdgeData {
+  id: string;
+  source_id: string;
+  target_id: string;
+  edge_type: string;
+  minimum_position: number;
+  requires_win: boolean;
+  priority: number;
+  reason: string;
+  required_tags: string;
+  blocked_tags: string;
+}
+
 export interface AchievementRecord {
   id: string;
   championship_id: string;
@@ -293,6 +306,7 @@ export interface AchievementRecord {
   position: number;
   achieved_day: number;
   win: boolean;
+  count?: number;
 }
 
 export interface QuestData {
@@ -309,6 +323,7 @@ export interface QuestData {
   championship_rewards?: string;
   driver_names?: string;
   level?: number;
+  progression_step?: number;
   position_points?: string;
   pole_points?: number;
 }
@@ -363,6 +378,7 @@ export interface GameCatalog {
   effect_bindings: EffectBindingData[];
   quests: QuestData[];
   championship_rounds?: ChampionshipRoundData[];
+  progression_edges?: ProgressionEdgeData[];
   labels: GameLabels;
   encounter_attributes: EncounterAttributeData[];
   encounter_actions: EncounterActionData[];

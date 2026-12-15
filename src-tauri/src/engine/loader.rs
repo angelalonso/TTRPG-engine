@@ -699,6 +699,29 @@ pub struct ChampionshipRoundData {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ProgressionEdgeData {
+    pub id: String,
+    #[serde(default)]
+    pub source_id: String,
+    #[serde(default)]
+    pub target_id: String,
+    #[serde(default)]
+    pub edge_type: String,
+    #[serde(default)]
+    pub minimum_position: u32,
+    #[serde(default)]
+    pub requires_win: bool,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub required_tags: String,
+    #[serde(default)]
+    pub blocked_tags: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct QuestData {
     pub id: String,
     #[serde(rename = "type", default = "default_quest_type")]
@@ -729,6 +752,8 @@ pub struct QuestData {
     pub driver_names: String,
     #[serde(default = "default_trophy_level")]
     pub level: u32,
+    #[serde(default)]
+    pub progression_step: Option<u32>,
     #[serde(default = "default_quest_enrollment_policy")]
     pub enrollment_policy: String,
     #[serde(default = "default_quest_completion_mode")]
@@ -1068,6 +1093,8 @@ pub struct GameCatalog {
     pub quests: Vec<QuestData>,
     #[serde(default)]
     pub championship_rounds: Vec<ChampionshipRoundData>,
+    #[serde(default)]
+    pub progression_edges: Vec<ProgressionEdgeData>,
     pub labels: GameLabels,
     #[serde(default)]
     pub texts: Vec<TextVariants>,
@@ -1233,6 +1260,7 @@ impl GameCatalog {
         let numeric_modifiers = load_if_present!("numeric_modifiers.csv", NumericModifierData);
         let quests = load!("quests.csv", QuestData);
         let championship_rounds = load_if_present!("championships.csv", ChampionshipRoundData);
+        let progression_edges = load_if_present!("progression_edges.csv", ProgressionEdgeData);
         let obligations = load!("obligations.csv", ObligationData);
         let encounter_attributes = load!("encounter_attributes.csv", EncounterAttributeData);
         let encounter_actions = load!("encounter_actions.csv", EncounterActionData);
@@ -1284,6 +1312,7 @@ impl GameCatalog {
             numeric_modifiers,
             quests,
             championship_rounds,
+            progression_edges,
             labels,
             texts,
             encounter_attributes,

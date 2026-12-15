@@ -1031,7 +1031,11 @@ pub struct AchievementRecord {
     pub position: u32,
     pub achieved_day: u32,
     pub win: bool,
+    #[serde(default = "default_achievement_count")]
+    pub count: u32,
 }
+
+fn default_achievement_count() -> u32 { 1 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CostOccurrence {
@@ -1617,11 +1621,17 @@ fn award_championship_achievement(
         }
     }
     let achievement_id = achievement_record_id(&quest.id, position);
-    if !game
+    if let Some(record) = game
         .achievement_history
-        .iter()
-        .any(|record| record.id == achievement_id)
+        .iter_mut()
+        .find(|record| record.id == achievement_id)
     {
+        if announce {
+            record.count = record.count.max(1).saturating_add(1);
+            record.achieved_day = achieved_day;
+            changed = true;
+        }
+    } else {
         game.achievement_history.push(AchievementRecord {
             id: achievement_id,
             championship_id: quest.id.clone(),
@@ -1630,6 +1640,7 @@ fn award_championship_achievement(
             position,
             achieved_day,
             win: position == 1,
+            count: 1,
         });
         changed = true;
     }
@@ -1638,6 +1649,21 @@ fn award_championship_achievement(
 
 fn backfill_achievement_history(game: &mut GameState) -> bool {
     let mut changed = false;
+    let mut seen_history_ids = HashSet::<String>::new();
+    game.achievement_history.retain_mut(|record| {
+        let canonical_id = achievement_record_id(&record.championship_id, record.position);
+        if record.id != canonical_id {
+            record.id = canonical_id;
+            changed = true;
+        }
+        record.count = record.count.max(1);
+        if seen_history_ids.insert(record.id.clone()) {
+            true
+        } else {
+            changed = true;
+            false
+        }
+    });
     let inventory_len = game.player.inventory.len();
     let mut seen_achievement_definitions = HashSet::<String>::new();
     game.player.inventory.retain(|object| {
@@ -1678,6 +1704,7 @@ fn backfill_achievement_history(game: &mut GameState) -> bool {
                 position: object.trophy_position,
                 achieved_day: object.purchase_day,
                 win: object.trophy_position == 1,
+                count: 1,
             }
         })
         .collect::<Vec<_>>();
@@ -1862,6 +1889,39 @@ fn refresh_manager_sponsor_offers(game: &mut GameState) {
             })?;
             if !legal_event_ids(game).iter().any(|id| id == &activity.id) {
                 return None;
+            }
+            let target_quest_id = event.sponsor_quest_id.trim();
+            if !target_quest_id.is_empty() {
+                let player_quest_id = game
+                    .quest_memberships
+                    .iter()
+                    .max_by_key(|membership| membership.joined_day)
+                    .map(|membership| membership.quest_id.as_str())
+                    .or_else(|| {
+                        game.achievement_history
+                            .iter()
+                            .max_by_key(|record| record.achieved_day)
+                            .map(|record| record.championship_id.as_str())
+                    });
+                let player_step = player_quest_id
+                    .and_then(|id| game.catalog.quests.iter().find(|quest| quest.id == id))
+                    .map(|quest| quest.progression_step.unwrap_or(quest.level))
+                    .unwrap_or(0);
+                let target_step = game
+                    .catalog
+                    .quests
+                    .iter()
+                    .find(|quest| quest.id == target_quest_id)
+                    .map(|quest| quest.progression_step.unwrap_or(quest.level))
+                    .unwrap_or(player_step);
+                let explicit_edge = player_quest_id.is_some_and(|source_id| {
+                    game.catalog.progression_edges.iter().any(|edge| {
+                        edge.source_id == source_id && edge.target_id == target_quest_id
+                    })
+                });
+                if target_step > player_step.saturating_add(1) && !explicit_edge {
+                    return None;
+                }
             }
             let max_payout = event
                 .sponsor_payouts
@@ -6310,7 +6370,7 @@ fn decode_save_payload_for_dataset(
                 serde_json::Value::String(dataset_path.to_string()),
             );
     }
-    let needs_upgrade = value
+    let mut needs_upgrade = value
         .get("save_version")
         .and_then(serde_json::Value::as_u64)
         .map(|version| version != engine::save::CURRENT_SAVE_VERSION as u64)
@@ -6352,6 +6412,12 @@ fn decode_save_payload_for_dataset(
                         if let Some(current) =
                             catalog.events.iter_mut().find(|item| item.id == event.id)
                         {
+                            if !current.quest_id.trim().is_empty()
+                                && current.quest_id != event.quest_id
+                            {
+                                event.quest_id = current.quest_id.clone();
+                                needs_upgrade = true;
+                            }
                             if event.image_path.trim().is_empty()
                                 || event.image_path.contains("event_placeholder")
                             {
@@ -6369,10 +6435,22 @@ fn decode_save_payload_for_dataset(
                 .and_then(serde_json::Value::as_array)
             {
                 for saved in saved_quests {
-                    if let Ok(quest) = serde_json::from_value::<QuestData>(saved.clone()) {
+                    if let Ok(mut quest) = serde_json::from_value::<QuestData>(saved.clone()) {
                         if let Some(current) =
                             catalog.quests.iter_mut().find(|item| item.id == quest.id)
                         {
+                            if !current.image_path.trim().is_empty()
+                                && current.image_path != quest.image_path
+                            {
+                                quest.image_path = current.image_path.clone();
+                                needs_upgrade = true;
+                            }
+                            if current.organizer_image_path.trim().is_empty() == false
+                                && current.organizer_image_path != quest.organizer_image_path
+                            {
+                                quest.organizer_image_path = current.organizer_image_path.clone();
+                                needs_upgrade = true;
+                            }
                             *current = quest;
                         } else {
                             catalog.quests.push(quest);
@@ -10623,6 +10701,21 @@ struct DatasetEditorCatalog {
     jobs: Vec<DatasetEditorJob>,
     ventures: Vec<DatasetEditorVenture>,
     sponsors: Vec<DatasetEditorSponsor>,
+    progression_edges: Vec<DatasetEditorProgressionEdge>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct DatasetEditorProgressionEdge {
+    id: String,
+    source_id: String,
+    target_id: String,
+    edge_type: String,
+    minimum_position: i64,
+    requires_win: bool,
+    priority: i64,
+    reason: String,
+    required_tags: String,
+    blocked_tags: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -10846,6 +10939,21 @@ struct DatasetVentureRequest {
     repayment_interval_unit: String,
     repayment_max_payments: u32,
     image_base64: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DatasetProgressionEdgeRequest {
+    dataset_path: String,
+    edit_id: Option<String>,
+    source_id: String,
+    target_id: String,
+    edge_type: String,
+    minimum_position: i64,
+    requires_win: bool,
+    priority: i64,
+    reason: String,
+    required_tags: String,
+    blocked_tags: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -11503,6 +11611,10 @@ fn get_dataset_editor_catalog(dataset_path: String) -> Result<DatasetEditorCatal
         Ok(table) => table,
         Err(_) => (Vec::new(), Vec::new()),
     };
+    let (_, progression_rows) = match read_dataset_table(&root.join("progression_edges.csv")) {
+        Ok(table) => table,
+        Err(_) => (Vec::new(), Vec::new()),
+    };
     let costs_by_id = costs
         .iter()
         .map(|row| (row_value(row, "id"), row_value(row, "amount")))
@@ -11675,6 +11787,21 @@ fn get_dataset_editor_catalog(dataset_path: String) -> Result<DatasetEditorCatal
             logo_image_path: row_value(row, "logo_image_path").into(),
         })
         .collect();
+    let progression_edges = progression_rows
+        .iter()
+        .map(|row| DatasetEditorProgressionEdge {
+            id: row_value(row, "id").into(),
+            source_id: row_value(row, "source_id").into(),
+            target_id: row_value(row, "target_id").into(),
+            edge_type: row_value(row, "edge_type").into(),
+            minimum_position: row_value(row, "minimum_position").parse().unwrap_or_default(),
+            requires_win: parse_bool(row_value(row, "requires_win")),
+            priority: row_value(row, "priority").parse().unwrap_or_default(),
+            reason: row_value(row, "reason").into(),
+            required_tags: row_value(row, "required_tags").into(),
+            blocked_tags: row_value(row, "blocked_tags").into(),
+        })
+        .collect();
     for row in objects {
         let object_type = row_value(&row, "type");
         if object_type == "vehicle" {
@@ -11725,6 +11852,7 @@ fn get_dataset_editor_catalog(dataset_path: String) -> Result<DatasetEditorCatal
         jobs,
         ventures,
         sponsors,
+        progression_edges,
     })
 }
 
@@ -11841,6 +11969,54 @@ fn save_dataset_sponsor(
         renewal_top_position: request.renewal_top_position,
         logo_image_path,
     })
+}
+
+#[tauri::command]
+fn save_dataset_progression_edge(
+    request: DatasetProgressionEdgeRequest,
+) -> Result<DatasetEditorProgressionEdge, String> {
+    if request.source_id.trim().is_empty()
+        || request.target_id.trim().is_empty()
+        || request.edge_type.trim().is_empty()
+        || request.minimum_position < 0
+        || request.priority < 0
+    {
+        return Err("Progression source, target, type, and non-negative values are required".into());
+    }
+    let root = dataset_editor_root(&request.dataset_path)?;
+    let path = root.join("progression_edges.csv");
+    let (mut headers, mut rows) = match read_dataset_table(&path) {
+        Ok(table) => table,
+        Err(_) => (Vec::new(), Vec::new()),
+    };
+    let required = ["id", "source_id", "target_id", "edge_type", "minimum_position", "requires_win", "priority", "reason", "required_tags", "blocked_tags"];
+    for header in required {
+        if !headers.iter().any(|existing| existing == header) { headers.push(header.into()); }
+    }
+    let id = dataset_car_id(&format!("{}_{}", request.source_id, request.target_id))?;
+    let old_id = request.edit_id.clone().unwrap_or_else(|| id.clone());
+    if request.edit_id.is_some() && !rows.iter().any(|row| row_value(row, "id") == old_id) {
+        return Err(format!("Progression edge not found: {old_id}"));
+    }
+    if rows.iter().any(|row| row_value(row, "id") == id && row_value(row, "id") != old_id) {
+        return Err(format!("Progression edge ID already exists: {id}"));
+    }
+    rows.retain(|row| row_value(row, "id") != old_id);
+    let mut edge = rows.iter().find(|row| row_value(row, "id") == old_id).cloned().unwrap_or_else(|| empty_dataset_row(&headers));
+    for header in &headers { edge.entry(header.clone()).or_default(); }
+    set_row_value(&mut edge, "id", &id);
+    set_row_value(&mut edge, "source_id", request.source_id.trim());
+    set_row_value(&mut edge, "target_id", request.target_id.trim());
+    set_row_value(&mut edge, "edge_type", request.edge_type.trim());
+    set_row_value(&mut edge, "minimum_position", request.minimum_position.to_string());
+    set_row_value(&mut edge, "requires_win", if request.requires_win { "true" } else { "false" });
+    set_row_value(&mut edge, "priority", request.priority.to_string());
+    set_row_value(&mut edge, "reason", request.reason.trim());
+    set_row_value(&mut edge, "required_tags", request.required_tags.trim());
+    set_row_value(&mut edge, "blocked_tags", request.blocked_tags.trim());
+    rows.push(edge);
+    write_dataset_table(&path, &headers, &rows)?;
+    Ok(DatasetEditorProgressionEdge { id, source_id: request.source_id, target_id: request.target_id, edge_type: request.edge_type, minimum_position: request.minimum_position, requires_win: request.requires_win, priority: request.priority, reason: request.reason, required_tags: request.required_tags, blocked_tags: request.blocked_tags })
 }
 
 #[tauri::command]
@@ -11988,6 +12164,13 @@ fn delete_dataset_entry(request: DatasetDeleteRequest) -> Result<(), String> {
             rows.retain(|row| row_value(row, "id") != id);
             write_dataset_table(&path, &headers, &rows)?;
         }
+        "progression_edge" => {
+            let path = root.join("progression_edges.csv");
+            let (headers, mut rows) = read_dataset_table(&path)?;
+            if !rows.iter().any(|row| row_value(row, "id") == id) { return Err(format!("Progression edge not found: {id}")); }
+            rows.retain(|row| row_value(row, "id") != id);
+            write_dataset_table(&path, &headers, &rows)?;
+        }
         _ => return Err(format!("Unsupported dataset entry type: {}", request.kind)),
     }
     Ok(())
@@ -12003,6 +12186,7 @@ const ADDON_CSV_FILES: &[&str] = &[
     "event_results.csv",
     "quests.csv",
     "championships.csv",
+    "progression_edges.csv",
     "obligations.csv",
     "conditions.csv",
     "condition_groups.csv",
@@ -14329,6 +14513,7 @@ pub fn run() {
             save_dataset_job,
             save_dataset_venture,
             save_dataset_sponsor,
+            save_dataset_progression_edge,
             dismiss_alert,
             toggle_alarm,
             set_popup_categories,

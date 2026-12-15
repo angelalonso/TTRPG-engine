@@ -10,6 +10,7 @@ import {
   saveDatasetJob,
   saveDatasetVenture,
   saveDatasetSponsor,
+  saveDatasetProgressionEdge,
   saveDatasetRace,
   listDatasetAddons,
   importDatasetAddon,
@@ -25,6 +26,8 @@ import {
   type DatasetVentureRequest,
   type DatasetEditorSponsor,
   type DatasetSponsorRequest,
+  type DatasetProgressionEdgeRequest,
+  type DatasetEditorProgressionEdge,
   type DatasetRaceRequest,
 } from '../services/tauriApi';
 
@@ -102,6 +105,10 @@ type SponsorForm = {
   target_car_object_id: string;
   renewal_top_position: string;
 };
+type ProgressionEdgeForm = Omit<DatasetProgressionEdgeRequest, 'dataset_path' | 'edit_id' | 'id' | 'minimum_position' | 'priority'> & {
+  minimum_position: string;
+  priority: string;
+};
 type RewardRow = {
   position: string;
   amount: string;
@@ -154,6 +161,10 @@ const emptySponsorForm: SponsorForm = {
   required_license_id: '', requires_manager: false,
   feeder_win_required: false, maximum_feeder_level: '0', target_championship_id: '',
   target_car_object_id: '', renewal_top_position: '0',
+};
+const emptyProgressionEdgeForm: ProgressionEdgeForm = {
+  source_id: '', target_id: '', edge_type: 'promotion', minimum_position: '0',
+  requires_win: false, priority: '50', reason: '', required_tags: '', blocked_tags: '',
 };
 const PLACEHOLDER_PREVIEW = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"%3E%3Crect width="800" height="600" fill="%23263238"/%3E%3Ctext x="400" y="310" text-anchor="middle" fill="%23ECEFF1" font-family="sans-serif" font-size="32"%3EPLACEHOLDER IMAGE%3C/text%3E%3C/svg%3E';
 
@@ -255,7 +266,7 @@ interface DatasetEditorProps {
 
 export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps) => {
   const [catalog, setCatalog] = useState<DatasetEditorCatalog>({
-    cars: [], trailers: [], requirement_options: [], event_options: [], races: [], championships: [], jobs: [], ventures: [], sponsors: [],
+    cars: [], trailers: [], requirement_options: [], event_options: [], races: [], championships: [], jobs: [], ventures: [], sponsors: [], progression_edges: [],
   });
   const [selectedId, setSelectedId] = useState('');
   const [addons, setAddons] = useState<DatasetAddonInfo[]>([]);
@@ -279,6 +290,9 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
   const [selectedSponsorId, setSelectedSponsorId] = useState('');
   const [sponsorForm, setSponsorForm] = useState<SponsorForm>(emptySponsorForm);
   const [sponsorDialogOpen, setSponsorDialogOpen] = useState(false);
+  const [selectedProgressionEdgeId, setSelectedProgressionEdgeId] = useState('');
+  const [progressionEdgeForm, setProgressionEdgeForm] = useState<ProgressionEdgeForm>(emptyProgressionEdgeForm);
+  const [progressionEdgeDialogOpen, setProgressionEdgeDialogOpen] = useState(false);
   const [sponsorLogoFile, setSponsorLogoFile] = useState<File>();
   const [sponsorLogoPreview, setSponsorLogoPreview] = useState('');
   const [racingDialog, setRacingDialog] = useState<'race' | 'championship' | null>(null);
@@ -299,15 +313,15 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
         setExitConfirmOpen(false);
         return;
       }
-       if (dialogOpen || racingDialog || jobDialogOpen || ventureDialogOpen || sponsorDialogOpen) return;
+       if (dialogOpen || racingDialog || jobDialogOpen || ventureDialogOpen || sponsorDialogOpen || progressionEdgeDialogOpen) return;
       event.preventDefault();
       setExitConfirmOpen(true);
     };
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
-  }, [dialogOpen, exitConfirmOpen, jobDialogOpen, racingDialog, sponsorDialogOpen, ventureDialogOpen]);
+  }, [dialogOpen, exitConfirmOpen, jobDialogOpen, racingDialog, sponsorDialogOpen, progressionEdgeDialogOpen, ventureDialogOpen]);
 
-  const deleteEntry = async (kind: 'car' | 'race' | 'championship' | 'job' | 'venture' | 'sponsor', id: string, label: string) => {
+  const deleteEntry = async (kind: 'car' | 'race' | 'championship' | 'job' | 'venture' | 'sponsor' | 'progression_edge', id: string, label: string) => {
     if (!id || !window.confirm(`Delete ${label}? This cannot be undone.`)) return;
     setSaving(true);
     try {
@@ -330,6 +344,10 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
       } else {
         setSelectedSponsorId('');
         setSponsorDialogOpen(false);
+      }
+      if (kind === 'progression_edge') {
+        setSelectedProgressionEdgeId('');
+        setProgressionEdgeDialogOpen(false);
       }
       await refresh();
     } catch (reason) {
@@ -362,6 +380,10 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
   const selectedSponsor = useMemo<DatasetEditorSponsor | undefined>(
     () => catalog.sponsors.find((sponsor) => sponsor.id === selectedSponsorId),
     [catalog.sponsors, selectedSponsorId],
+  );
+  const selectedProgressionEdge = useMemo<DatasetEditorProgressionEdge | undefined>(
+    () => catalog.progression_edges.find((edge) => edge.id === selectedProgressionEdgeId),
+    [catalog.progression_edges, selectedProgressionEdgeId],
   );
   const refresh = async (): Promise<DatasetEditorCatalog | null> => {
     try {
@@ -673,6 +695,28 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
     setSponsorDialogOpen(true);
     setError('');
   };
+  const openCreateProgressionEdge = () => {
+    setSelectedProgressionEdgeId('');
+    setProgressionEdgeForm(emptyProgressionEdgeForm);
+    setProgressionEdgeDialogOpen(true);
+    setError('');
+  };
+  const openEditProgressionEdge = () => {
+    if (!selectedProgressionEdge) { setError('Select a progression relationship to edit.'); return; }
+    setProgressionEdgeForm({
+      source_id: selectedProgressionEdge.source_id,
+      target_id: selectedProgressionEdge.target_id,
+      edge_type: selectedProgressionEdge.edge_type,
+      minimum_position: String(selectedProgressionEdge.minimum_position),
+      requires_win: selectedProgressionEdge.requires_win,
+      priority: String(selectedProgressionEdge.priority),
+      reason: selectedProgressionEdge.reason,
+      required_tags: selectedProgressionEdge.required_tags,
+      blocked_tags: selectedProgressionEdge.blocked_tags,
+    });
+    setProgressionEdgeDialogOpen(true);
+    setError('');
+  };
   const openEditChampionship = () => {
     if (!selectedChampionship) { setError('Select a championship to edit.'); return; }
     setReturnToChampionship(false);
@@ -918,6 +962,40 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
     }
   };
 
+  const saveProgressionEdge = async () => {
+    const request: DatasetProgressionEdgeRequest = {
+      dataset_path: datasetPath,
+      edit_id: selectedProgressionEdgeId || undefined,
+      source_id: progressionEdgeForm.source_id,
+      target_id: progressionEdgeForm.target_id,
+      edge_type: progressionEdgeForm.edge_type,
+      minimum_position: Number(progressionEdgeForm.minimum_position),
+      requires_win: progressionEdgeForm.requires_win,
+      priority: Number(progressionEdgeForm.priority),
+      reason: progressionEdgeForm.reason,
+      required_tags: progressionEdgeForm.required_tags,
+      blocked_tags: progressionEdgeForm.blocked_tags,
+    };
+    if (!request.source_id.trim() || !request.target_id.trim() || !request.edge_type.trim()
+      || !Number.isInteger(request.minimum_position) || request.minimum_position < 0
+      || !Number.isInteger(request.priority) || request.priority < 0) {
+      setError('Enter source and target championships, edge type, and valid non-negative position/priority values.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await saveDatasetProgressionEdge(request);
+      await refresh();
+      setSelectedProgressionEdgeId(saved.id);
+      setProgressionEdgeDialogOpen(false);
+      setError('');
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const save = async () => {
     const price = Number(form.price);
     const weight = Number(form.weight_kg);
@@ -996,6 +1074,8 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
       await saveVenture();
     } else if (sponsorDialogOpen) {
       await saveSponsor();
+    } else if (progressionEdgeDialogOpen) {
+      await saveProgressionEdge();
     } else {
       setError('Open an editor before saving changes.');
     }
@@ -1110,6 +1190,21 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
             <button type="button" onClick={openCreateSponsor}>Add sponsor</button>
             <button type="button" onClick={openEditSponsor} disabled={!selectedSponsor}>Edit sponsor</button>
             <button className="dataset-editor-delete-button" type="button" onClick={() => void deleteEntry('sponsor', selectedSponsorId, selectedSponsor?.name || 'sponsor')} disabled={!selectedSponsor || saving}>Delete sponsor</button>
+          </div>
+        </section>
+        <section className="dataset-editor-section dataset-editor-progression-section">
+          <h2>Progression relationships</h2>
+          <label className="dataset-editor-selector">
+            Existing relationships
+            <select value={selectedProgressionEdgeId} onChange={(event) => setSelectedProgressionEdgeId(event.target.value)}>
+              <option value="">Select a relationship</option>
+              {catalog.progression_edges.map((edge) => <option key={edge.id} value={edge.id}>{edge.source_id} → {edge.target_id} ({edge.edge_type})</option>)}
+            </select>
+          </label>
+          <div className="dataset-editor-section-actions">
+            <button type="button" onClick={openCreateProgressionEdge}>Add relationship</button>
+            <button type="button" onClick={openEditProgressionEdge} disabled={!selectedProgressionEdge}>Edit relationship</button>
+            <button className="dataset-editor-delete-button" type="button" onClick={() => void deleteEntry('progression_edge', selectedProgressionEdgeId, selectedProgressionEdge?.id || 'relationship')} disabled={!selectedProgressionEdge || saving}>Delete relationship</button>
           </div>
         </section>
         <section className="dataset-editor-section dataset-editor-addons-section">
@@ -1288,6 +1383,26 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
             <div className="dataset-editor-dialog-actions">
               <button type="button" onClick={() => setSponsorDialogOpen(false)} disabled={saving} className="danger-ghost">Cancel</button>
               <button type="button" onClick={() => void saveSponsor()} disabled={saving}>{saving ? 'Saving…' : 'Save sponsor'}</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {progressionEdgeDialogOpen && (
+        <div className="dataset-editor-dialog-backdrop" role="presentation">
+          <section className="dataset-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="progression-edge-dialog-title">
+            <h2 id="progression-edge-dialog-title">{selectedProgressionEdgeId ? 'Edit progression relationship' : 'Add progression relationship'}</h2>
+            <label>Source championship ID<input value={progressionEdgeForm.source_id} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, source_id: event.target.value })} placeholder="Existing or expansion championship ID" /></label>
+            <label>Target championship ID<input value={progressionEdgeForm.target_id} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, target_id: event.target.value })} placeholder="Existing or expansion championship ID" /></label>
+            <label>Relationship type<input value={progressionEdgeForm.edge_type} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, edge_type: event.target.value })} placeholder="retry, lateral, promotion, brand, stretch" /></label>
+            <label>Minimum final position<input type="number" min="0" step="1" value={progressionEdgeForm.minimum_position} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, minimum_position: event.target.value })} /></label>
+            <label><input type="checkbox" checked={progressionEdgeForm.requires_win} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, requires_win: event.target.checked })} /> Requires a championship win</label>
+            <label>Priority<input type="number" min="0" step="1" value={progressionEdgeForm.priority} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, priority: event.target.value })} /></label>
+            <label>Reason shown to the player<textarea value={progressionEdgeForm.reason} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, reason: event.target.value })} /></label>
+            <label>Required tags<input value={progressionEdgeForm.required_tags} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, required_tags: event.target.value })} placeholder="renault;professional_funding" /></label>
+            <label>Blocked tags<input value={progressionEdgeForm.blocked_tags} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, blocked_tags: event.target.value })} /></label>
+            <div className="dataset-editor-dialog-actions">
+              <button type="button" onClick={() => setProgressionEdgeDialogOpen(false)} disabled={saving} className="danger-ghost">Cancel</button>
+              <button type="button" onClick={() => void saveProgressionEdge()} disabled={saving}>{saving ? 'Saving…' : 'Save relationship'}</button>
             </div>
           </section>
         </div>

@@ -1204,32 +1204,43 @@ export const App: React.FC = () => {
   const renderDashboard = () => {
     const currentMembership = [...gameState.quest_memberships]
       .sort((left, right) => right.joined_day - left.joined_day)[0];
+    const latestAchievement = [...(gameState.achievement_history || [])]
+      .sort((left, right) => right.achieved_day - left.achieved_day)[0];
     const goalBaselineQuest = currentMembership
       ? catalog.quests.find((quest) => quest.id === currentMembership.quest_id)
-      : latestChampionshipEvent
-        ? catalog.quests.find((quest) => quest.id === latestChampionshipEvent.quest_id)
-        : undefined;
-    const baselineLevel = goalBaselineQuest?.level || 0;
+      : latestAchievement
+        ? catalog.quests.find((quest) => quest.id === latestAchievement.championship_id)
+        : latestChampionshipEvent
+          ? catalog.quests.find((quest) => quest.id === latestChampionshipEvent.quest_id)
+          : undefined;
+    const baselineLevel = goalBaselineQuest?.progression_step ?? goalBaselineQuest?.level ?? 0;
     const baselineFirstPrize = goalBaselineQuest ? questFirstPrize(goalBaselineQuest.id) : 0;
     const baselinePaddockCred = goalBaselineQuest ? questPaddockCred(goalBaselineQuest.id) : 0;
-    const careerGoals = catalog.quests
+    const progressionEdges = catalog.progression_edges || [];
+    const edgeTargets = new Map(progressionEdges
+      .filter((edge) => edge.source_id === goalBaselineQuest?.id)
+      .map((edge) => [edge.target_id, edge]));
+    const nextGoals = catalog.quests
       .filter((quest) => quest.type === 'championship' && quest.id !== goalBaselineQuest?.id)
       .map((quest) => {
-        const level = quest.level || 1;
+        const level = quest.progression_step ?? quest.level ?? 1;
         const firstPrize = questFirstPrize(quest.id);
         const paddockCred = questPaddockCred(quest.id);
-        return { quest, level, firstPrize, paddockCred };
+        return { quest, level, firstPrize, paddockCred, edge: edgeTargets.get(quest.id) };
       })
-      .filter((goal) => !goalBaselineQuest
-        || goal.level > baselineLevel
+      .filter((goal) => goal.edge
+        || !goalBaselineQuest
+        || goal.level <= baselineLevel + 1
         || goal.firstPrize > baselineFirstPrize
         || goal.paddockCred > baselinePaddockCred)
       .sort((left, right) =>
-        right.level - left.level
+        Number(Boolean(right.edge)) - Number(Boolean(left.edge))
+        || (right.edge?.priority || 0) - (left.edge?.priority || 0)
+        || right.level - left.level
         || right.firstPrize - left.firstPrize
         || right.paddockCred - left.paddockCred)
-      .slice(0, 3)
-      .map(({ quest, level, firstPrize, paddockCred }) => {
+      .slice(0, currentMembership ? 2 : 3)
+      .map(({ quest, level, firstPrize, paddockCred, edge }) => {
         const joined = gameState.quest_memberships.some((membership) => membership.quest_id === quest.id);
         const events = catalog.events.filter((event) => event.quest_id === quest.id);
         const completed = gameState.event_history.filter((history) => events.some((event) => event.id === history.event_id)).length;
@@ -1246,15 +1257,22 @@ export const App: React.FC = () => {
           return {
             id: `join:${quest.id}`,
             title: `Enter ${quest.name}`,
-            detail: metrics,
+             detail: `${edge?.reason ? `${edge.reason} · ` : ''}${metrics}`,
           };
         }
         return {
           id: `prepare:${quest.id}`,
           title: `Prepare for ${quest.name}`,
-          detail: metrics,
+           detail: `${edge?.reason ? `${edge.reason} · ` : ''}${metrics}`,
         };
       });
+    const careerGoals = currentMembership && goalBaselineQuest
+      ? [{
+          id: `current:${goalBaselineQuest.id}`,
+          title: `Complete ${goalBaselineQuest.name}`,
+          detail: 'Current championship objective · finish or win this season before moving on',
+        }, ...nextGoals]
+      : nextGoals;
     const openPulseEvent = () => {
       if (!nextUpcomingEvent) return;
       setPendingOpenEventId(nextUpcomingEvent.event.id);
@@ -3318,7 +3336,10 @@ export const App: React.FC = () => {
           </div>
         </section>
         <div style={styles.championshipColumns} ref={championshipColumnsRef}>
-          {championships.map((quest) => {
+           {championships.map((quest) => {
+           const achievementStars = (gameState.achievement_history || [])
+             .filter((record) => record.championship_id === quest.id && record.position >= 1 && record.position <= 3)
+             .flatMap((record) => Array.from({ length: Math.max(1, record.count || 1) }, () => record.position));
           const races = catalog.events.filter((event) => event.quest_id === quest.id);
           const questRun = gameState.quest_runs
             .filter((run) => run.quest_id === quest.id)
@@ -3642,6 +3663,17 @@ export const App: React.FC = () => {
                 />
               </div>
               <div style={styles.championshipOrganizerFrame}>
+                {achievementStars.length > 0 && (
+                  <div style={styles.championshipAchievementStars} aria-label={`${achievementStars.length} championship achievement star${achievementStars.length === 1 ? '' : 's'}`}>
+                    {achievementStars.map((position, index) => (
+                      <span
+                        key={`${quest.id}-star-${index}`}
+                        title={`${position === 1 ? 'Gold' : position === 2 ? 'Silver' : 'Bronze'} championship finish`}
+                        style={position === 1 ? styles.goldAchievementStar : position === 2 ? styles.silverAchievementStar : styles.bronzeAchievementStar}
+                      >★</span>
+                    ))}
+                  </div>
+                )}
                 {quest.organizer_image_path ? (
                   <DatasetImage
                     path={quest.organizer_image_path}
@@ -3776,7 +3808,10 @@ export const App: React.FC = () => {
                 {currency}{budget.toLocaleString()}
               </span>
             </span>
-            <span style={styles.headerXp}>{xpLabel}: {Math.floor(getCharacteristic(player, 'xp'))}</span>
+            <span style={styles.headerCredXp}>
+              <span style={styles.headerCred}>Cred: {Math.floor(getCharacteristic(player, 'charisma'))}</span>
+              <span style={styles.headerXp}>{Math.floor(getCharacteristic(player, 'xp'))} {xpLabel}</span>
+            </span>
             {(() => {
               const stamina = getCharacteristic(player, recoveryCharacteristicId);
               const definition = catalog.player_characteristics.find((entry) => entry.id === recoveryCharacteristicId);
@@ -4479,6 +4514,7 @@ const styles: Record<string, React.CSSProperties> = {
   headerMain: { minWidth: 'max-content', flex: 1 },
   headerStatus: { display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'nowrap' },
   headerDateBudget: { display: 'inline-flex', alignItems: 'center', gap: 0 },
+  headerCredXp: { display: 'inline-flex', alignItems: 'center', gap: 0 },
   headerDay: {
     flex: '0 0 9rem',
     width: '9rem',
@@ -4489,7 +4525,7 @@ const styles: Record<string, React.CSSProperties> = {
     boxSizing: 'border-box',
     padding: '0 0.65rem',
     whiteSpace: 'nowrap',
-    background: '#FFFBEA',
+     background: '#FFFFFF',
     color: '#000000',
     border: '1px solid #E8DFC2',
     fontWeight: 400,
@@ -4505,7 +4541,7 @@ const styles: Record<string, React.CSSProperties> = {
     boxSizing: 'border-box',
     padding: '0 0.65rem',
     whiteSpace: 'nowrap',
-    background: '#FFFBEA',
+    background: '#DCEFD3',
     color: '#1F5C3A',
     border: '1px solid #E8DFC2',
     borderLeft: 0,
@@ -4513,7 +4549,20 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: '0 999px 999px 0',
   },
   headerMoneyNegative: { color: '#8B1E2D' },
-  headerXp: { flex: '0 0 5rem', whiteSpace: 'nowrap' },
+  headerCred: {
+    flex: '0 0 7rem', width: '7rem', height: '2.25rem', display: 'inline-flex',
+    alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box',
+    padding: '0 0.55rem', whiteSpace: 'nowrap', background: 'var(--interaction-hover-background)',
+    color: '#8e1d36', border: '1px solid #8e1d36', borderRight: 0,
+    borderRadius: '999px 0 0 999px', fontWeight: 400,
+  },
+  headerXp: {
+    flex: '0 0 7rem', width: '7rem', height: '2.25rem', display: 'inline-flex',
+    alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box',
+    padding: '0 0.55rem', whiteSpace: 'nowrap', background: 'var(--blue-light)',
+    color: '#1D3A50', border: '1px solid #2B7FFF',
+    borderRadius: '0 999px 999px 0', fontWeight: 400,
+  },
   headerStamina: { display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flex: '0 0 14rem', whiteSpace: 'nowrap' },
   headerStaminaTrack: { display: 'inline-block', width: 110, height: 10, background: 'var(--progress-background)', border: '1px solid var(--surface-border)', borderRadius: 999, overflow: 'hidden', verticalAlign: 'middle' },
   headerStaminaFill: { display: 'block', height: '100%', borderRadius: 999 },
@@ -4591,6 +4640,10 @@ const styles: Record<string, React.CSSProperties> = {
   championshipLogo: { display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center' },
   championshipOrganizerFrame: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: 40, padding: '0.25rem 0', borderBottom: '1px solid var(--surface-border)' },
   championshipOrganizerLogo: { maxWidth: '100%', maxHeight: 36, objectFit: 'contain' },
+  championshipAchievementStars: { display: 'flex', alignItems: 'center', gap: '0.08rem', marginRight: '0.35rem', fontSize: '1.25rem', lineHeight: 1 },
+  goldAchievementStar: { color: '#D9A441', textShadow: '0 0 3px rgb(255 245 157 / 70%)' },
+  silverAchievementStar: { color: '#B8C0CC', textShadow: '0 0 3px rgb(255 255 255 / 55%)' },
+  bronzeAchievementStar: { color: '#B87333', textShadow: '0 0 3px rgb(255 210 160 / 45%)' },
   championshipColumnName: { padding: 0, border: 0, background: 'transparent', color: 'var(--primary-text)', fontSize: '1rem', fontWeight: 700, lineHeight: 1.25, textAlign: 'left', cursor: 'pointer', minHeight: '2.5rem' },
   championshipMetaRow: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.5rem', fontSize: '0.85rem' },
   championshipColumnStatus: { padding: 0, border: 0, background: 'transparent', font: 'inherit', fontSize: '0.85rem', fontWeight: 700, textAlign: 'right' },

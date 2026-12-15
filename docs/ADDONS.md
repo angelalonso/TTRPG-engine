@@ -15,6 +15,7 @@ japanese-progression.zip
 ├── quests.csv
 ├── costs.csv
 ├── cost_rules.csv
+├── progression_edges.csv
 ├── html/
 │   └── japanese_round_1.html
 └── img/
@@ -24,7 +25,7 @@ japanese-progression.zip
 The archive root must contain `addon.json`. CSV files must use the same headers
 as the selected dataset. New columns are appended to the dataset table.
 Supported tables include objects, costs, cost rules, events, quests,
-championships, obligations, conditions, condition groups, requirement
+championships, progression edges, obligations, conditions, condition groups, requirement
 bindings, effects, effect bindings, sponsors, encounters, and texts.
 
 Assets may be placed under `html/`, `img/`, or `fonts/`. Existing files are
