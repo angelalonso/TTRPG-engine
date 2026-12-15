@@ -1,5 +1,6 @@
 variable,value
 dataset_revision,1
+dataset_revision_baseline_reset_max,156
 xp_name,XP
 forecast_title,Resource forecast
 forecast_days,30

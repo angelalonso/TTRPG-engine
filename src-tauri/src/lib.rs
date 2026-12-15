@@ -5682,6 +5682,46 @@ fn dataset_revision_number(dataset_path: &str) -> Result<u32, String> {
     Ok(config_u32(&catalog, "dataset_revision", 1))
 }
 
+fn adopt_known_legacy_dataset_revision(
+    payload: &str,
+    dataset_path: &str,
+    current_revision_number: u32,
+) -> Result<Option<String>, String> {
+    let mut value: serde_json::Value = serde_json::from_str(payload)
+        .map_err(|error| format!("Cannot decode save JSON: {error}"))?;
+    let saved_revision = value
+        .get("dataset_revision_number")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|number| u32::try_from(number).ok())
+        .unwrap_or(0);
+    let catalog = GameCatalog::load_from_directory_cached(dataset_path);
+    let legacy_max = config_u32(&catalog, "dataset_revision_baseline_reset_max", 0);
+    if saved_revision <= current_revision_number || saved_revision > legacy_max {
+        return Ok(None);
+    }
+    let saved_dataset_id = value
+        .get("dataset_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let current_dataset_id = dataset_identity(dataset_path, &catalog);
+    if !saved_dataset_id.is_empty() && saved_dataset_id != current_dataset_id {
+        return Ok(None);
+    }
+    if let Some(root) = value.as_object_mut() {
+        root.insert(
+            "dataset_revision_number".into(),
+            serde_json::Value::Number(current_revision_number.into()),
+        );
+        root.insert(
+            "dataset_revision".into(),
+            serde_json::Value::String(dataset_revision(dataset_path)?),
+        );
+    }
+    serde_json::to_string(&value)
+        .map(Some)
+        .map_err(|error| format!("Cannot serialize adopted save: {error}"))
+}
+
 fn is_icon_label(key: &str) -> bool {
     key.contains("_icon")
 }
@@ -6203,6 +6243,14 @@ fn save_slot_for_path(path: &Path, current_revision_number: u32) -> Result<SaveS
         .ok_or_else(|| "Save path has no dataset folder".to_string())?;
     let current_catalog = GameCatalog::load_from_directory_cached(dataset_path);
     let current_dataset_id = dataset_identity(&dataset_path.to_string_lossy(), &current_catalog);
+    let legacy_max = config_u32(&current_catalog, "dataset_revision_baseline_reset_max", 0);
+    let displayed_revision_number = if saved_revision_number > current_revision_number
+        && saved_revision_number <= legacy_max
+    {
+        current_revision_number
+    } else {
+        saved_revision_number
+    };
     let saved_dataset_id = value
         .get("dataset_id")
         .and_then(serde_json::Value::as_str)
@@ -6232,7 +6280,7 @@ fn save_slot_for_path(path: &Path, current_revision_number: u32) -> Result<SaveS
             .ok_or_else(|| "Save slot has no name".to_string())?
             .to_string_lossy()
             .into_owned(),
-        dataset_revision_number: saved_revision_number,
+        dataset_revision_number: displayed_revision_number,
         current_dataset_revision_number: current_revision_number,
         dataset_revision_matches: revision_matches,
         can_migrate: migration_steps > 0,
@@ -6510,8 +6558,14 @@ fn load_game_from_with_options(
     allow_dataset_revision_mismatch: bool,
 ) -> Result<GameState, String> {
     let path = save_database_path_for_slot(&dataset_path, &slot)?;
-    let payload = read_save_payload(&path)?;
+    let original_payload = read_save_payload(&path)?;
     let current_revision_number = dataset_revision_number(&dataset_path)?;
+    let adopted_legacy_payload = adopt_known_legacy_dataset_revision(
+        &original_payload,
+        &dataset_path,
+        current_revision_number,
+    )?;
+    let payload = adopted_legacy_payload.as_deref().unwrap_or(&original_payload);
     let saved_revision_number = saved_dataset_revision_number(&payload)?;
     if !allow_dataset_revision_mismatch && saved_revision_number > current_revision_number {
         return Err(format!(
@@ -6548,7 +6602,7 @@ fn load_game_from_with_options(
     if let Some(message) = addon_mismatch_message(&loaded.dataset_addons, &current_addons) {
         return Err(message);
     }
-    if (decoded.needs_upgrade || loaded.dataset_revision.is_empty() || loaded.dataset_id.is_empty())
+    if (adopted_legacy_payload.is_some() || decoded.needs_upgrade || loaded.dataset_revision.is_empty() || loaded.dataset_id.is_empty())
         && !allow_dataset_revision_mismatch
     {
         backup_before_migration(&path)?;

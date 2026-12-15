@@ -13,6 +13,9 @@ python3 tools/convert_save_to_dataset_baseline.py gtr2career
 The converter rewrites only the stored `dataset_revision_number` to 1 and
 preserves the original database as `<name>.pre-baseline-reset.bak`. It does not
 change schema versions, campaign state, inventory, history, or add-on data.
+The loader also recognizes the configured historical baseline-reset range and
+adopts matching saves automatically after verifying the dataset family. Future
+revision numbers outside that explicit range remain rejected as unsupported.
 
 The current serialized format is save version **3**, schema version **9**.
 Version 3 adds dataset-family identity, captured purchase price, and targeted
