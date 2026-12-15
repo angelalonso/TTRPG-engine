@@ -2917,9 +2917,17 @@ export const App: React.FC = () => {
            <p style={styles.muted}>All configured sponsor businesses are listed by default. Inaccessible offers remain visible with their requirements and a disabled negotiation action.</p>
            <div style={styles.grid}>
              {visibleSponsors.map((sponsor) => (
-               <article key={sponsor.id} style={styles.card}>
-                 <h3>{sponsor.name}</h3>
-                 <p style={styles.muted}>
+                <article key={sponsor.id} style={styles.sponsorCard}>
+                  <h3>{sponsor.name}</h3>
+                  {sponsor.logo_image_path && (
+                    <DatasetImage
+                      path={sponsor.logo_image_path}
+                      alt={`${sponsor.name} logo`}
+                      style={styles.sponsorLogo}
+                      thumbnail={false}
+                    />
+                  )}
+                  <p style={styles.muted}>
                    {sponsor.tier} sponsor · {sponsor.feeder_win_required ? 'Driver programme' : sponsor.brand}
                  </p>
                  {(() => {
@@ -2945,6 +2953,7 @@ export const App: React.FC = () => {
                       <>
                         {unavailable && <p style={styles.warningText}>{missingRequirements.join(' · ')}</p>}
                         <button
+                          style={styles.sponsorNegotiationButton}
                           disabled={unavailable}
                           onClick={() => {
                             const eventId = sponsorScope === 'race' ? selectedTargetId : '';
@@ -4585,6 +4594,9 @@ const styles: Record<string, React.CSSProperties> = {
   },
   grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' },
   card: { background: 'var(--surface-background)', border: '1px solid var(--surface-border)', borderRadius: '8px', padding: '1rem' },
+  sponsorCard: { background: 'var(--surface-background)', border: '1px solid var(--surface-border)', borderRadius: '8px', padding: '1rem', textAlign: 'left' },
+  sponsorLogo: { display: 'block', width: '100%', maxHeight: 88, objectFit: 'contain', objectPosition: 'left center', margin: '0.5rem 0 0.75rem' },
+  sponsorNegotiationButton: { width: '100%', textAlign: 'left' },
   clickableCard: { cursor: 'pointer' },
   market: { display: 'grid', gap: '1rem' },
   marketGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.75rem' },
