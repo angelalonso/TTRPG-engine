@@ -727,30 +727,56 @@ support, brand, XP, and licence fields.
 
 ### Testing progression
 
-The Dataset Editor provides a read-only **Open progression map** action after
-the Progression Relationships section. The map opens as a full-window surface
-and displays championship boxes in a left-to-right matrix of progression slots.
-Championship boxes can be dragged between slots; relationship lines update live
+The Dataset Editor provides an **Open progression map** action after the
+Progression Relationships section. The map opens as a full-window surface and
+displays championship boxes in a left-to-right matrix of progression slots.
+Championship boxes can be moved between slots; relationship lines update live
 to reflect the temporary layout. Small plus/minus controls can add or remove
 left, right, and bottom edge capacity; minus controls are disabled when the
-edge contains an item or the minimum matrix size would be breached. These
-movements are visual testing only and
-must not overwrite the dataset or progression-edge source files. Drag activity
-is logged in the browser developer console with the `[progression-map]` prefix.
-Closing the map or pressing Escape discards temporary positions. A visible map
-error panel must replace the map if rendering fails rather than leaving only a
-blank background.
+edge contains an item or the minimum matrix size would be breached. A visible
+map error panel must replace the map if rendering fails rather than leaving only
+a blank background.
 
-Progression relationship edits are written to the temporary
-`progression_edges_draft.csv` file. The editor and map load that draft when it
-exists. An explicit **Apply progression changes** action is required before the
-draft overwrites the active `progression_edges.csv` source; cancelling or
-closing the editor must not apply the draft automatically.
+Right-clicking a championship opens its relation menu directly, centered in the
+window rather than at the pointer so it remains fully visible. The menu lists
+incoming and outgoing relations as `to: <championship>` or
+`from: <championship>` with a colour swatch. Existing relations appear above
+the destination-only Add control. Clicking a relation row opens the same full
+relationship editor as clicking its line. The Add control creates a new draft
+relationship with default promotion settings; relationship details are edited
+from the relation line or its edit dialog. A source and target championship may
+have more than one progression relationship. The map renders each connection as
+a separate parallel line with its own colour, and each edge remains an
+independently editable draft row. Connections from the same source use distinct
+shades of the relationship-type colour, and lines are drawn as regular solid
+strokes. Connections that stay in the same column must use separate routing
+lanes so they do not overlap. When several lines leave or enter the same
+championship box, their attachment points must be separated by a few pixels so
+each line remains visible. Incoming and outgoing ports must not share the
+vertical middle; when both exist, outgoing ports use one side of the centre and
+incoming ports the other, leaving the middle clear.
 
-A source and target championship may have more than one progression
-relationship. The map must render each connection as a separate parallel line
-with its own colour, and each edge must remain an independently editable draft
-row.
+Each relationship line can be clicked to open the full relationship editor.
+That editor uses scrollable source and target championship selectors, a
+relationship-type selector containing `retry`, `lateral`, `promotion`, `brand`,
+`stretch`, and `fallback`, minimum final position, priority, an optional car-used
+selector populated from the source championship's configured cars, reason,
+required tags, and blocked tags. It can remove the relationship. A minimum
+final position of 1 represents a championship win. Line clicks must not move
+championship boxes.
+
+Selecting a championship hides relationship lines that are neither incident to
+it nor part of its downstream progression path. Only the related lines remain
+visible until the selection is cleared.
+
+Layout and relationship edits are written to the editor draft files when
+**Save changes** is used. Layout positions are stored in the editor's
+`progression_layout.csv` and are not loaded by the running game. Progression
+relationship edits are written to the temporary `progression_edges_draft.csv`
+file. The editor and map load that draft when it exists. An explicit
+**Apply progression changes** action is required before the draft overwrites the
+active `progression_edges.csv` source; cancelling or closing the editor must not
+apply the draft automatically.
 
 ### 12.1 Add-on packs
 

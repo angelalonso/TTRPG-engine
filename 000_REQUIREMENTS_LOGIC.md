@@ -148,6 +148,11 @@ conditions, priority, reason, and stable ID. When recommending career goals,
 the highest-priority applicable edge for that source/target pair is used; a
 later row must not silently replace another edge.
 
+An edge may require a specific car used in the source championship. The
+recommendation layer must treat that as an applicable-result condition using the
+player's recorded event history for the source championship. A minimum final
+position of 1 represents a championship win.
+
 ## 5. Objects and transactions
 
 The generic object model supports:

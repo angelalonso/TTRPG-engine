@@ -1219,9 +1219,24 @@ export const App: React.FC = () => {
     const baselineFirstPrize = goalBaselineQuest ? questFirstPrize(goalBaselineQuest.id) : 0;
     const baselinePaddockCred = goalBaselineQuest ? questPaddockCred(goalBaselineQuest.id) : 0;
     const progressionEdges = catalog.progression_edges || [];
+    const sourceEventIds = new Set(
+      catalog.events
+        .filter((event) => event.quest_id === goalBaselineQuest?.id)
+        .map((event) => event.id),
+    );
+    const usedCarDefinitionId = (objectId: string) => {
+      const owned = gameState.player.inventory.find((object) => object.id === objectId);
+      return owned?.definition_id || objectId.replace(/_\d+$/, '');
+    };
+    const usedCars = new Set(
+      gameState.event_history
+        .filter((history) => sourceEventIds.has(history.event_id) && history.object_id)
+        .map((history) => usedCarDefinitionId(history.object_id)),
+    );
     const edgeTargets = new Map<string, (typeof progressionEdges)[number]>();
     progressionEdges
       .filter((edge) => edge.source_id === goalBaselineQuest?.id)
+      .filter((edge) => !edge.car_used || usedCars.has(edge.car_used))
       .forEach((edge) => {
         const existing = edgeTargets.get(edge.target_id);
         if (!existing || edge.priority > existing.priority) {

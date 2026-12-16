@@ -10719,11 +10719,11 @@ struct DatasetEditorProgressionEdge {
     target_id: String,
     edge_type: String,
     minimum_position: i64,
-    requires_win: bool,
     priority: i64,
     reason: String,
     required_tags: String,
     blocked_tags: String,
+    car_used: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -10957,11 +10957,11 @@ struct DatasetProgressionEdgeRequest {
     target_id: String,
     edge_type: String,
     minimum_position: i64,
-    requires_win: bool,
     priority: i64,
     reason: String,
     required_tags: String,
     blocked_tags: String,
+    car_used: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -11824,11 +11824,11 @@ fn get_dataset_editor_catalog(dataset_path: String) -> Result<DatasetEditorCatal
             target_id: row_value(row, "target_id").into(),
             edge_type: row_value(row, "edge_type").into(),
             minimum_position: row_value(row, "minimum_position").parse().unwrap_or_default(),
-            requires_win: parse_bool(row_value(row, "requires_win")),
             priority: row_value(row, "priority").parse().unwrap_or_default(),
             reason: row_value(row, "reason").into(),
             required_tags: row_value(row, "required_tags").into(),
             blocked_tags: row_value(row, "blocked_tags").into(),
+            car_used: row_value(row, "car_used").into(),
         })
         .collect();
     let progression_layout = layout_rows
@@ -12052,7 +12052,7 @@ fn save_dataset_progression_edge(
         Ok(table) => table,
         Err(_) => (Vec::new(), Vec::new()),
     };
-    let required = ["id", "source_id", "target_id", "edge_type", "minimum_position", "requires_win", "priority", "reason", "required_tags", "blocked_tags"];
+    let required = ["id", "source_id", "target_id", "edge_type", "minimum_position", "priority", "reason", "required_tags", "blocked_tags", "car_used"];
     for header in required {
         if !headers.iter().any(|existing| existing == header) { headers.push(header.into()); }
     }
@@ -12081,14 +12081,14 @@ fn save_dataset_progression_edge(
     set_row_value(&mut edge, "target_id", request.target_id.trim());
     set_row_value(&mut edge, "edge_type", request.edge_type.trim());
     set_row_value(&mut edge, "minimum_position", request.minimum_position.to_string());
-    set_row_value(&mut edge, "requires_win", if request.requires_win { "true" } else { "false" });
     set_row_value(&mut edge, "priority", request.priority.to_string());
     set_row_value(&mut edge, "reason", request.reason.trim());
     set_row_value(&mut edge, "required_tags", request.required_tags.trim());
     set_row_value(&mut edge, "blocked_tags", request.blocked_tags.trim());
+    set_row_value(&mut edge, "car_used", request.car_used.trim());
     rows.push(edge);
     write_dataset_table(&path, &headers, &rows)?;
-    Ok(DatasetEditorProgressionEdge { id, source_id: request.source_id, target_id: request.target_id, edge_type: request.edge_type, minimum_position: request.minimum_position, requires_win: request.requires_win, priority: request.priority, reason: request.reason, required_tags: request.required_tags, blocked_tags: request.blocked_tags })
+    Ok(DatasetEditorProgressionEdge { id, source_id: request.source_id, target_id: request.target_id, edge_type: request.edge_type, minimum_position: request.minimum_position, priority: request.priority, reason: request.reason, required_tags: request.required_tags, blocked_tags: request.blocked_tags, car_used: request.car_used })
 }
 
 #[tauri::command]
@@ -12133,7 +12133,7 @@ fn save_dataset_progression_edges_draft(
 ) -> Result<(), String> {
     let root = dataset_editor_root(&request.dataset_path)?;
     let path = root.join("progression_edges_draft.csv");
-    let headers = vec!["id", "source_id", "target_id", "edge_type", "minimum_position", "requires_win", "priority", "reason", "required_tags", "blocked_tags"]
+    let headers = vec!["id", "source_id", "target_id", "edge_type", "minimum_position", "priority", "reason", "required_tags", "blocked_tags", "car_used"]
         .into_iter().map(String::from).collect::<Vec<_>>();
     let rows = request.edges.into_iter().map(|edge| {
         let mut row = DatasetCsvRow::new();
@@ -12142,11 +12142,11 @@ fn save_dataset_progression_edges_draft(
         row.insert("target_id".into(), edge.target_id);
         row.insert("edge_type".into(), edge.edge_type);
         row.insert("minimum_position".into(), edge.minimum_position.to_string());
-        row.insert("requires_win".into(), if edge.requires_win { "true" } else { "false" }.into());
         row.insert("priority".into(), edge.priority.to_string());
         row.insert("reason".into(), edge.reason);
         row.insert("required_tags".into(), edge.required_tags);
         row.insert("blocked_tags".into(), edge.blocked_tags);
+        row.insert("car_used".into(), edge.car_used);
         row
     }).collect::<Vec<_>>();
     write_dataset_table(&path, &headers, &rows)

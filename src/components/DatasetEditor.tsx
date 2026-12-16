@@ -27,6 +27,7 @@ import {
   type DatasetEditorProgressionEdge,
   type DatasetEditorProgressionLayout,
   type DatasetEditorChampionship,
+  type DatasetEditorRace,
   type DatasetEditorJob,
   type DatasetJobRequest,
   type DatasetVentureRequest,
@@ -169,7 +170,7 @@ const emptySponsorForm: SponsorForm = {
 };
 const emptyProgressionEdgeForm: ProgressionEdgeForm = {
   source_id: '', target_id: '', edge_type: 'promotion', minimum_position: '0',
-  requires_win: false, priority: '50', reason: '', required_tags: '', blocked_tags: '',
+  priority: '50', reason: '', required_tags: '', blocked_tags: '', car_used: '',
 };
 const PLACEHOLDER_PREVIEW = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"%3E%3Crect width="800" height="600" fill="%23263238"/%3E%3Ctext x="400" y="310" text-anchor="middle" fill="%23ECEFF1" font-family="sans-serif" font-size="32"%3EPLACEHOLDER IMAGE%3C/text%3E%3C/svg%3E';
 
@@ -211,6 +212,28 @@ const progressionBundleColor = (base: string, index: number) => {
   return mixHexColor(base, variants[index % variants.length]);
 };
 
+const PROGRESSION_EDGE_TYPES = ['retry', 'lateral', 'promotion', 'brand', 'stretch', 'fallback'] as const;
+
+const championshipCarOptions = (
+  championship: DatasetEditorChampionship | undefined,
+  cars: DatasetEditorCar[],
+  races: DatasetEditorRace[],
+) => {
+  if (!championship) return [];
+  const raceCarIds = new Set(
+    races
+      .filter((race) => race.quest_id === championship.id)
+      .flatMap((race) => race.required_object_ids.split(';').map((id) => id.trim()).filter(Boolean)),
+  );
+  const direct = cars.filter((car) => raceCarIds.has(car.id));
+  if (direct.length > 0) return direct;
+  const roundCarIds = championship.rounds
+    .flatMap((round) => round.cars.split(';').map((id) => id.trim()).filter(Boolean));
+  return cars.filter((car) =>
+    roundCarIds.some((alias) => car.id === alias || car.id.endsWith(`_${alias}`)),
+  );
+};
+
 
 const styles: Record<string, React.CSSProperties> = {
   progressionMapViewport: { position: 'relative', width: '100%', height: '100%', boxSizing: 'border-box', overflow: 'auto', border: '1px solid var(--surface-border)', background: 'var(--app-background)', padding: '0.5rem' },
@@ -224,9 +247,13 @@ const styles: Record<string, React.CSSProperties> = {
   progressionSlotHighlighted: { borderColor: '#f5d6a4', background: 'rgb(245 214 164 / 28%)', boxShadow: '0 0 0 2px rgb(245 214 164 / 45%)' },
   progressionEdgeControls: { position: 'absolute', zIndex: 4, display: 'flex', gap: '0.2rem' },
   progressionRightControls: { position: 'absolute', zIndex: 5, top: 8, right: 12, display: 'flex', gap: '0.2rem' },
-  progressionContextMenu: { position: 'fixed', zIndex: 20, minWidth: 220, maxWidth: 360, display: 'grid', gap: '0.45rem', padding: '0.7rem', border: '1px solid var(--control-border)', borderRadius: '6px', background: 'var(--surface-background)', color: 'var(--primary-text)', boxShadow: '0 12px 30px rgb(0 0 0 / 45%)', textAlign: 'left' },
+  progressionContextMenu: { position: 'fixed', zIndex: 20, left: '50%', top: '50%', transform: 'translate(-50%, -50%)', minWidth: 220, maxWidth: 360, maxHeight: 'calc(100vh - 2rem)', overflowY: 'auto', display: 'grid', gap: '0.45rem', padding: '0.7rem', border: '1px solid var(--control-border)', borderRadius: '6px', background: 'var(--surface-background)', color: 'var(--primary-text)', boxShadow: '0 12px 30px rgb(0 0 0 / 45%)', textAlign: 'left' },
   progressionRelationsSubmenu: { display: 'grid', gap: '0.35rem', maxHeight: 240, overflowY: 'auto', padding: '0.45rem', borderLeft: '2px solid var(--link-text)', background: 'var(--app-background)' },
   progressionRelationItem: { display: 'grid', gap: '0.1rem', fontSize: '0.8rem' },
+  progressionRelationRow: { display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.2rem 0.25rem', borderRadius: '4px', cursor: 'pointer' },
+  progressionHint: { color: 'var(--muted-text)', fontSize: '0.78rem' },
+  progressionEditBackdrop: { position: 'fixed', inset: 0, zIndex: 4000, display: 'grid', placeItems: 'center', padding: '1rem', background: 'rgb(0 0 0 / 70%)' },
+  progressionDialogError: { margin: 0, color: 'var(--danger-text)' },
   progressionRelationEditor: { display: 'grid', gap: '0.25rem', paddingBottom: '0.4rem', borderBottom: '1px solid var(--surface-border)' },
   progressionEdgeButton: { width: 28, height: 28, minWidth: 28, padding: 0, border: '1px solid var(--control-border)', borderRadius: '4px', fontSize: '1.2rem', lineHeight: 1 },
   progressionSaveButton: { position: 'absolute', zIndex: 5, top: 8, left: '50%', transform: 'translateX(-50%)' },
@@ -237,16 +264,20 @@ const styles: Record<string, React.CSSProperties> = {
 
 const ProgressionMap: React.FC<{
   championships: DatasetEditorChampionship[];
+  cars: DatasetEditorCar[];
+  races: DatasetEditorRace[];
   edges: DatasetEditorProgressionEdge[];
   initialLayout: DatasetEditorProgressionLayout[];
   onSaveLayout: (layouts: DatasetEditorProgressionLayout[]) => Promise<void>;
   onSaveEdges: (edges: DatasetEditorProgressionEdge[]) => Promise<void>;
   saveRequest: number;
-}> = ({ championships, edges, initialLayout, onSaveLayout, onSaveEdges, saveRequest }) => {
+}> = ({ championships, cars, races, edges, initialLayout, onSaveLayout, onSaveEdges, saveRequest }) => {
   const nodeWidth = 183;
   const nodeHeight = 104;
-  const columnWidth = 240;
-  const rowHeight = 150;
+  const columnGap = 86;
+  const rowGap = 69;
+  const columnWidth = nodeWidth + columnGap;
+  const rowHeight = nodeHeight + rowGap;
   const minimumStepCount = Math.max(5, ...championships.map((championship) => Math.max(1, championship.level || 1)));
   const minimumRowCount = Math.max(3, Math.ceil(championships.length / minimumStepCount)) + 1;
   const [stepCount, setStepCount] = useState(minimumStepCount);
@@ -267,11 +298,12 @@ const ProgressionMap: React.FC<{
   const [slots, setSlots] = useState<Record<string, { step: number; row: number }>>({ ...buildInitialSlots(), ...savedSlots });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredSlot, setHoveredSlot] = useState<{ step: number; row: number } | null>(null);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; championshipId: string } | null>(null);
-  const [relationsOpen, setRelationsOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ championshipId: string } | null>(null);
   const [workingEdges, setWorkingEdges] = useState(edges);
   const [relationTargetId, setRelationTargetId] = useState('');
-  const [relationType, setRelationType] = useState('promotion');
+  const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
+  const [editEdgeForm, setEditEdgeForm] = useState<ProgressionEdgeForm>(emptyProgressionEdgeForm);
+  const [edgeEditorError, setEdgeEditorError] = useState('');
   useEffect(() => setSlots({ ...buildInitialSlots(), ...savedSlots }), [championships, initialLayout]);
   useEffect(() => setWorkingEdges(edges), [edges]);
   useEffect(() => {
@@ -281,6 +313,75 @@ const ProgressionMap: React.FC<{
       onSaveEdges(workingEdges),
     ]);
   }, [saveRequest]);
+  const openEdgeEditor = (edge: DatasetEditorProgressionEdge) => {
+    setEditingEdgeId(edge.id);
+    setEditEdgeForm({
+      source_id: edge.source_id,
+      target_id: edge.target_id,
+      edge_type: edge.edge_type,
+      minimum_position: String(edge.minimum_position),
+      priority: String(edge.priority),
+      reason: edge.reason,
+      required_tags: edge.required_tags,
+      blocked_tags: edge.blocked_tags,
+      car_used: edge.car_used,
+    });
+    setEdgeEditorError('');
+    setContextMenu(null);
+  };
+  const closeEdgeEditor = () => {
+    setEditingEdgeId(null);
+    setEdgeEditorError('');
+  };
+  const saveEdgeEditor = () => {
+    if (!editingEdgeId) return;
+    const minimumPosition = Number(editEdgeForm.minimum_position);
+    const priority = Number(editEdgeForm.priority);
+    if (!editEdgeForm.source_id.trim()
+      || !editEdgeForm.target_id.trim()
+      || !editEdgeForm.edge_type.trim()
+      || !Number.isInteger(minimumPosition)
+      || minimumPosition < 0
+      || !Number.isInteger(priority)
+      || priority < 0) {
+      setEdgeEditorError('Enter source, target, type, and non-negative whole position/priority values.');
+      return;
+    }
+    setWorkingEdges((current) => current.map((edge) => edge.id === editingEdgeId ? {
+      ...edge,
+      source_id: editEdgeForm.source_id.trim(),
+      target_id: editEdgeForm.target_id.trim(),
+      edge_type: editEdgeForm.edge_type.trim(),
+      minimum_position: minimumPosition,
+      priority,
+      reason: editEdgeForm.reason.trim(),
+      required_tags: editEdgeForm.required_tags.trim(),
+      blocked_tags: editEdgeForm.blocked_tags.trim(),
+      car_used: editEdgeForm.car_used,
+    } : edge));
+    closeEdgeEditor();
+  };
+  const removeEdgeEditor = () => {
+    if (!editingEdgeId) return;
+    setWorkingEdges((current) => current.filter((edge) => edge.id !== editingEdgeId));
+    closeEdgeEditor();
+  };
+  const addRelation = (sourceId: string) => {
+    if (!relationTargetId) return;
+    const id = nextProgressionEdgeId(workingEdges, sourceId, relationTargetId);
+    setWorkingEdges((current) => [...current, {
+      id,
+      source_id: sourceId,
+      target_id: relationTargetId,
+      edge_type: 'promotion',
+      minimum_position: 0,
+      priority: 50,
+      reason: '',
+      required_tags: '',
+      blocked_tags: '',
+      car_used: '',
+    }]);
+  };
   const connectedIds = new Set<string>();
   if (selectedId) {
     const pending = [selectedId];
@@ -292,6 +393,14 @@ const ProgressionMap: React.FC<{
         if (edge.source_id === current && !connectedIds.has(edge.target_id)) pending.push(edge.target_id);
       });
     }
+  }
+  const relatedEdgeIds = new Set<string>();
+  if (selectedId) {
+    workingEdges.forEach((edge) => {
+      const connected = connectedIds.has(edge.source_id) && connectedIds.has(edge.target_id);
+      const incident = edge.source_id === selectedId || edge.target_id === selectedId;
+      if (connected || incident) relatedEdgeIds.add(edge.id);
+    });
   }
   const nodes = new Map(championships.map((championship) => {
     const slot = slots[championship.id] || { step: 1, row: 0 };
@@ -320,6 +429,23 @@ const ProgressionMap: React.FC<{
     const key = edgePairKey(edge);
     edgeBundles.set(key, [...(edgeBundles.get(key) || []), edge]);
   });
+  const edgeSourceGroups = new Map<string, DatasetEditorProgressionEdge[]>();
+  workingEdges.forEach((edge) => {
+    edgeSourceGroups.set(edge.source_id, [...(edgeSourceGroups.get(edge.source_id) || []), edge]);
+  });
+  const edgeSourceColors = new Map<string, { color: string; highlightColor: string }>();
+  edgeSourceGroups.forEach((group) => {
+    group.forEach((edge, index) => {
+      const base = edgeColor[edge.edge_type] || '#aeb4b9';
+      const highlightBase = edgeHighlightColor[edge.edge_type] || base;
+      edgeSourceColors.set(edge.id, {
+        color: group.length > 1 ? progressionBundleColor(base, index) : base,
+        highlightColor: group.length > 1
+          ? progressionBundleColor(highlightBase, index)
+          : highlightBase,
+      });
+    });
+  });
   const edgeRender = new Map<string, {
     index: number;
     count: number;
@@ -328,18 +454,57 @@ const ProgressionMap: React.FC<{
   }>();
   edgeBundles.forEach((bundle) => {
     bundle.forEach((edge, index) => {
-      const base = edgeColor[edge.edge_type] || '#aeb4b9';
-      const highlightBase = edgeHighlightColor[edge.edge_type] || base;
+      const colors = edgeSourceColors.get(edge.id);
       edgeRender.set(edge.id, {
         index,
         count: bundle.length,
-        color: bundle.length > 1 ? progressionBundleColor(base, index) : base,
-        highlightColor: bundle.length > 1
-          ? progressionBundleColor(highlightBase, index)
-          : highlightBase,
+        color: colors?.color || edgeColor[edge.edge_type] || '#aeb4b9',
+        highlightColor: colors?.highlightColor || edgeHighlightColor[edge.edge_type] || colors?.color || '#aeb4b9',
       });
     });
   });
+  const sameColumnGroups = new Map<number, DatasetEditorProgressionEdge[]>();
+  workingEdges.forEach((edge) => {
+    const source = nodes.get(edge.source_id);
+    const target = nodes.get(edge.target_id);
+    if (!source || !target || Math.abs(source.x - target.x) >= 1) return;
+    sameColumnGroups.set(source.x, [...(sameColumnGroups.get(source.x) || []), edge]);
+  });
+  const sameColumnLanes = new Map<string, { index: number; count: number }>();
+  sameColumnGroups.forEach((group) => {
+    group.forEach((edge, index) => {
+      sameColumnLanes.set(edge.id, { index, count: group.length });
+    });
+  });
+  const sourcePortGroups = new Map<string, DatasetEditorProgressionEdge[]>();
+  const targetPortGroups = new Map<string, DatasetEditorProgressionEdge[]>();
+  workingEdges.forEach((edge) => {
+    sourcePortGroups.set(edge.source_id, [...(sourcePortGroups.get(edge.source_id) || []), edge]);
+    targetPortGroups.set(edge.target_id, [...(targetPortGroups.get(edge.target_id) || []), edge]);
+  });
+  const portSpacing = 4;
+  const portGap = 4;
+  const portOffset = (index: number, count: number, hasOpposite: boolean, direction: 'in' | 'out') => {
+    if (!hasOpposite) return (index - (count - 1) / 2) * portSpacing;
+    if (direction === 'in') return -portGap / 2 + (index - (count - 1)) * portSpacing;
+    return portGap / 2 + index * portSpacing;
+  };
+  const sourcePortOffsets = new Map<string, number>();
+  sourcePortGroups.forEach((group, nodeId) => {
+    const hasIncoming = (targetPortGroups.get(nodeId)?.length || 0) > 0;
+    group.forEach((edge, index) => {
+      sourcePortOffsets.set(edge.id, portOffset(index, group.length, hasIncoming, 'out'));
+    });
+  });
+  const targetPortOffsets = new Map<string, number>();
+  targetPortGroups.forEach((group, nodeId) => {
+    const hasOutgoing = (sourcePortGroups.get(nodeId)?.length || 0) > 0;
+    group.forEach((edge, index) => {
+      targetPortOffsets.set(edge.id, portOffset(index, group.length, hasOutgoing, 'in'));
+    });
+  });
+  const editSourceChampionship = championships.find((championship) => championship.id === editEdgeForm.source_id);
+  const editCarOptions = championshipCarOptions(editSourceChampionship, cars, races);
   return (
     <div className="dataset-editor-progression-map" style={styles.progressionMapViewport} onClick={() => contextMenu && setContextMenu(null)}>
       <div style={styles.progressionRightControls}>
@@ -382,9 +547,10 @@ const ProgressionMap: React.FC<{
             />
           );
         })}
-        <svg style={styles.progressionLines} width={width} height={height} aria-hidden="true">
+        <svg style={styles.progressionLines} width={width} height={height}>
           <defs>
             {workingEdges.map((edge) => {
+              if (selectedId && !relatedEdgeIds.has(edge.id)) return null;
               const highlighted = Boolean(selectedId && connectedIds.has(edge.source_id) && connectedIds.has(edge.target_id));
               const render = edgeRender.get(edge.id);
               const color = render?.color || edgeColor[edge.edge_type] || '#aeb4b9';
@@ -400,14 +566,15 @@ const ProgressionMap: React.FC<{
             })}
           </defs>
           {workingEdges.map((edge) => {
+            if (selectedId && !relatedEdgeIds.has(edge.id)) return null;
             const source = nodes.get(edge.source_id);
             const target = nodes.get(edge.target_id);
             if (!source || !target) return null;
             const render = edgeRender.get(edge.id);
             const x1 = source.x + nodeWidth;
-            const y1 = source.y + nodeHeight / 2;
+            const y1 = source.y + nodeHeight / 2 + (sourcePortOffsets.get(edge.id) || 0);
             const x2 = target.x;
-            const y2 = target.y + nodeHeight / 2;
+            const y2 = target.y + nodeHeight / 2 + (targetPortOffsets.get(edge.id) || 0);
             const color = render?.color || edgeColor[edge.edge_type] || '#aeb4b9';
             const highlighted = Boolean(selectedId && connectedIds.has(edge.source_id) && connectedIds.has(edge.target_id));
             const stroke = highlighted
@@ -416,20 +583,50 @@ const ProgressionMap: React.FC<{
             const offset = render
               ? (render.index - (render.count - 1) / 2) * 9
               : 0;
+            const lane = sameColumnLanes.get(edge.id);
+            const laneCount = lane?.count || 1;
+            const laneSpacing = laneCount > 1
+              ? Math.min(14, (columnWidth - nodeWidth - 20) / (laneCount - 1))
+              : 0;
+            const laneOffset = lane
+              ? (lane.index - (lane.count - 1) / 2) * laneSpacing
+              : 0;
+            const carName = edge.car_used
+              ? cars.find((car) => car.id === edge.car_used)?.name || edge.car_used
+              : '';
+            const tooltip = `${edge.edge_type} · priority ${edge.priority}${edge.minimum_position ? ` · min pos ${edge.minimum_position}` : ''}${carName ? ` · car ${carName}` : ''}${edge.reason ? ` · ${edge.reason}` : ''}`;
             if (Math.abs(source.x - target.x) < 1) {
-              const routeX = source.x + nodeWidth + 24 + offset;
+              const routeX = source.x + nodeWidth + (columnWidth - nodeWidth) / 2 + laneOffset;
+              const path = `M ${x1} ${y1} H ${routeX} V ${y2} H ${x2 + nodeWidth}`;
               return (
-                <path
-                  key={edge.id}
-                  d={`M ${x1} ${y1} H ${routeX} V ${y2} H ${x2 + nodeWidth}`}
-                  fill="none"
-                  stroke={stroke}
-                  strokeWidth={highlighted ? '4' : '2'}
-                  strokeDasharray={edge.edge_type === 'stretch' ? '6 5' : undefined}
-                  markerEnd={`url(#progression-arrow-${edge.id.replace(/[^a-zA-Z0-9_-]/g, '-')})`}
-                >
-                  <title>{edge.reason || edge.edge_type}</title>
-                </path>
+                <g key={edge.id}>
+                  <path
+                    d={path}
+                    fill="none"
+                    stroke={stroke}
+                    strokeWidth={highlighted ? '4' : '2'}
+                    markerEnd={`url(#progression-arrow-${edge.id.replace(/[^a-zA-Z0-9_-]/g, '-')})`}
+                  >
+                    <title>{tooltip}</title>
+                  </path>
+                  <path
+                    d={path}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth="14"
+                    style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Edit ${edge.edge_type} progression relation`}
+                    onClick={() => openEdgeEditor(edge)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        openEdgeEditor(edge);
+                      }
+                    }}
+                  />
+                </g>
               );
             }
             const dx = x2 - x1;
@@ -438,19 +635,38 @@ const ProgressionMap: React.FC<{
             const offsetX = (-dy / length) * offset;
             const offsetY = (dx / length) * offset;
             return (
-              <line
-                key={edge.id}
-                x1={x1 + offsetX}
-                y1={y1 + offsetY}
-                x2={x2 + offsetX}
-                y2={y2 + offsetY}
-                stroke={stroke}
-                strokeWidth={highlighted ? '4' : '2'}
-                strokeDasharray={edge.edge_type === 'stretch' ? '6 5' : undefined}
-                markerEnd={`url(#progression-arrow-${edge.id.replace(/[^a-zA-Z0-9_-]/g, '-')})`}
-              >
-                <title>{edge.reason || edge.edge_type}</title>
+              <g key={edge.id}>
+                <line
+                  x1={x1 + offsetX}
+                  y1={y1 + offsetY}
+                  x2={x2 + offsetX}
+                  y2={y2 + offsetY}
+                  stroke={stroke}
+                  strokeWidth={highlighted ? '4' : '2'}
+                  markerEnd={`url(#progression-arrow-${edge.id.replace(/[^a-zA-Z0-9_-]/g, '-')})`}
+                >
+                  <title>{tooltip}</title>
                 </line>
+                <line
+                  x1={x1 + offsetX}
+                  y1={y1 + offsetY}
+                  x2={x2 + offsetX}
+                  y2={y2 + offsetY}
+                  stroke="transparent"
+                  strokeWidth="14"
+                  style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Edit ${edge.edge_type} progression relation`}
+                  onClick={() => openEdgeEditor(edge)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      openEdgeEditor(edge);
+                    }
+                  }}
+                />
+              </g>
             );
           })}
         </svg>
@@ -469,8 +685,7 @@ const ProgressionMap: React.FC<{
               event.stopPropagation();
               setSelectedId(championship.id);
               setRelationTargetId(championships.find((item) => item.id !== championship.id)?.id || '');
-              setContextMenu({ x: event.clientX, y: event.clientY, championshipId: championship.id });
-              setRelationsOpen(false);
+              setContextMenu({ championshipId: championship.id });
             }}
           >
             <strong>{championship.name}</strong>
@@ -485,57 +700,101 @@ const ProgressionMap: React.FC<{
         const relations = workingEdges.filter((edge) => edge.source_id === championship.id || edge.target_id === championship.id);
         return (
           <div
-            style={{ ...styles.progressionContextMenu, left: contextMenu.x, top: contextMenu.y }}
+            style={styles.progressionContextMenu}
             onClick={(event) => event.stopPropagation()}
           >
             <strong>{championship.name}</strong>
-            <button type="button" onClick={() => setRelationsOpen((current) => !current)}>
-              Relations {relationsOpen ? '▾' : '▸'}
-            </button>
-            {relationsOpen && (
-              <div style={styles.progressionRelationsSubmenu}>
-                <label style={styles.progressionRelationEditor}>
-                  Add relation to
-                  <select value={relationTargetId} onChange={(event) => setRelationTargetId(event.target.value)}>
-                    {championships.filter((item) => item.id !== championship.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                  </select>
-                  <select value={relationType} onChange={(event) => setRelationType(event.target.value)}>
-                    {['retry', 'lateral', 'promotion', 'brand', 'stretch'].map((type) => <option key={type} value={type}>{type}</option>)}
-                  </select>
-                  <button type="button" onClick={() => {
-                    if (!relationTargetId) return;
-                    const id = nextProgressionEdgeId(workingEdges, championship.id, relationTargetId);
-                    setWorkingEdges((current) => [...current, { id, source_id: championship.id, target_id: relationTargetId, edge_type: relationType, minimum_position: 0, requires_win: false, priority: 50, reason: '', required_tags: '', blocked_tags: '' }]);
-                  }}>Add</button>
-                </label>
-                {relations.length === 0 ? (
-                  <small>No configured relations.</small>
-                ) : relations.map((edge) => {
-                  const outgoing = edge.source_id === championship.id;
-                  const other = championships.find((item) => item.id === (outgoing ? edge.target_id : edge.source_id));
-                  return (
-                    <div key={edge.id} style={styles.progressionRelationItem}>
-                      <strong>
-                        <span style={{ display: 'inline-block', width: '0.7rem', height: '0.7rem', marginRight: '0.35rem', borderRadius: '2px', background: edgeRender.get(edge.id)?.color || '#aeb4b9' }} />
-                        {outgoing ? '→' : '←'} {other?.name || (outgoing ? edge.target_id : edge.source_id)}
-                      </strong>
-                      <small>{edge.edge_type}{edge.reason ? ` · ${edge.reason}` : ''}</small>
-                      <span>
-                        <button type="button" onClick={() => {
-                          const reason = window.prompt('Relationship reason:', edge.reason || '') ?? edge.reason;
-                          const type = window.prompt('Relationship type:', edge.edge_type) ?? edge.edge_type;
-                          setWorkingEdges((current) => current.map((item) => item.id === edge.id ? { ...item, reason, edge_type: type } : item));
-                        }}>Edit</button>
-                        <button type="button" onClick={() => setWorkingEdges((current) => current.filter((item) => item.id !== edge.id))}>Remove</button>
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <div style={styles.progressionRelationsSubmenu}>
+              {relations.length === 0 ? (
+                <small>No configured relations.</small>
+              ) : relations.map((edge) => {
+                const outgoing = edge.source_id === championship.id;
+                const other = championships.find((item) => item.id === (outgoing ? edge.target_id : edge.source_id));
+                return (
+                  <div
+                    key={edge.id}
+                    role="button"
+                    tabIndex={0}
+                    title="Edit relationship"
+                    style={styles.progressionRelationRow}
+                    onClick={() => openEdgeEditor(edge)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        openEdgeEditor(edge);
+                      }
+                    }}
+                  >
+                    <span style={{ display: 'inline-block', width: '0.7rem', height: '0.7rem', flex: '0 0 auto', borderRadius: '2px', background: edgeRender.get(edge.id)?.color || '#aeb4b9' }} />
+                    <span>{outgoing ? 'to' : 'from'}: {other?.name || (outgoing ? edge.target_id : edge.source_id)}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <label style={styles.progressionRelationEditor}>
+              Add relation to
+              <select value={relationTargetId} onChange={(event) => setRelationTargetId(event.target.value)}>
+                {championships.filter((item) => item.id !== championship.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+              <button type="button" onClick={() => addRelation(championship.id)}>Add</button>
+            </label>
+            <small style={styles.progressionHint}>Click a relation or line to edit its details.</small>
           </div>
         );
       })()}
+      {editingEdgeId && (
+        <div style={styles.progressionEditBackdrop} role="presentation">
+          <section className="dataset-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="progression-map-edge-title">
+            <h2 id="progression-map-edge-title">Edit progression relationship</h2>
+            <label>Source championship
+              <select
+                value={editEdgeForm.source_id}
+                onChange={(event) => {
+                  const sourceId = event.target.value;
+                  const nextOptions = championshipCarOptions(championships.find((championship) => championship.id === sourceId), cars, races);
+                  setEditEdgeForm((current) => ({
+                    ...current,
+                    source_id: sourceId,
+                    car_used: nextOptions.some((car) => car.id === current.car_used) ? current.car_used : '',
+                  }));
+                }}
+              >
+                <option value="">Select championship…</option>
+                {championships.map((championship) => <option key={championship.id} value={championship.id}>{championship.name}</option>)}
+              </select>
+            </label>
+            <label>Target championship
+              <select value={editEdgeForm.target_id} onChange={(event) => setEditEdgeForm({ ...editEdgeForm, target_id: event.target.value })}>
+                <option value="">Select championship…</option>
+                {championships.map((championship) => <option key={championship.id} value={championship.id}>{championship.name}</option>)}
+              </select>
+            </label>
+            <label>Relationship type
+              <select value={editEdgeForm.edge_type} onChange={(event) => setEditEdgeForm({ ...editEdgeForm, edge_type: event.target.value })}>
+                {PROGRESSION_EDGE_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+              </select>
+            </label>
+            <label>Minimum final position<input type="number" min="0" step="1" value={editEdgeForm.minimum_position} onChange={(event) => setEditEdgeForm({ ...editEdgeForm, minimum_position: event.target.value })} /></label>
+            <label>Car used
+              <select value={editEdgeForm.car_used} onChange={(event) => setEditEdgeForm({ ...editEdgeForm, car_used: event.target.value })}>
+                <option value="">No car requirement</option>
+                {editCarOptions.map((car) => <option key={car.id} value={car.id}>{car.name}</option>)}
+              </select>
+            </label>
+            <label>Priority<input type="number" min="0" step="1" value={editEdgeForm.priority} onChange={(event) => setEditEdgeForm({ ...editEdgeForm, priority: event.target.value })} /></label>
+            <label>Reason shown to the player<textarea value={editEdgeForm.reason} onChange={(event) => setEditEdgeForm({ ...editEdgeForm, reason: event.target.value })} /></label>
+            <label>Required tags<input value={editEdgeForm.required_tags} onChange={(event) => setEditEdgeForm({ ...editEdgeForm, required_tags: event.target.value })} placeholder="renault;professional_funding" /></label>
+            <label>Blocked tags<input value={editEdgeForm.blocked_tags} onChange={(event) => setEditEdgeForm({ ...editEdgeForm, blocked_tags: event.target.value })} /></label>
+            {edgeEditorError && <p style={styles.progressionDialogError}>{edgeEditorError}</p>}
+            <div className="dataset-editor-dialog-actions">
+              <button type="button" onClick={closeEdgeEditor}>Cancel</button>
+              <button type="button" className="danger-ghost" onClick={removeEdgeEditor}>Remove</button>
+              <button type="button" onClick={saveEdgeEditor}>Save relationship</button>
+            </div>
+            <small style={styles.progressionHint}>Saved to the draft when you use Save changes on the map.</small>
+          </section>
+        </div>
+      )}
     </div>
   );
 };
@@ -765,6 +1024,10 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
     () => catalog.progression_edges.find((edge) => edge.id === selectedProgressionEdgeId),
     [catalog.progression_edges, selectedProgressionEdgeId],
   );
+  const progressionSourceChampionship = catalog.championships.find(
+    (championship) => championship.id === progressionEdgeForm.source_id,
+  );
+  const progressionCarOptions = championshipCarOptions(progressionSourceChampionship, catalog.cars, catalog.races);
   const refresh = async (): Promise<DatasetEditorCatalog | null> => {
     try {
       const nextCatalog = await getDatasetEditorCatalog(datasetPath);
@@ -1088,11 +1351,11 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
       target_id: selectedProgressionEdge.target_id,
       edge_type: selectedProgressionEdge.edge_type,
       minimum_position: String(selectedProgressionEdge.minimum_position),
-      requires_win: selectedProgressionEdge.requires_win,
       priority: String(selectedProgressionEdge.priority),
       reason: selectedProgressionEdge.reason,
       required_tags: selectedProgressionEdge.required_tags,
       blocked_tags: selectedProgressionEdge.blocked_tags,
+      car_used: selectedProgressionEdge.car_used,
     });
     setProgressionEdgeDialogOpen(true);
     setError('');
@@ -1350,11 +1613,11 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
       target_id: progressionEdgeForm.target_id,
       edge_type: progressionEdgeForm.edge_type,
       minimum_position: Number(progressionEdgeForm.minimum_position),
-      requires_win: progressionEdgeForm.requires_win,
       priority: Number(progressionEdgeForm.priority),
       reason: progressionEdgeForm.reason,
       required_tags: progressionEdgeForm.required_tags,
       blocked_tags: progressionEdgeForm.blocked_tags,
+      car_used: progressionEdgeForm.car_used,
     };
     if (!request.source_id.trim() || !request.target_id.trim() || !request.edge_type.trim()
       || !Number.isInteger(request.minimum_position) || request.minimum_position < 0
@@ -1819,11 +2082,41 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
         <div className="dataset-editor-dialog-backdrop" role="presentation">
           <section className="dataset-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="progression-edge-dialog-title">
             <h2 id="progression-edge-dialog-title">{selectedProgressionEdgeId ? 'Edit progression relationship' : 'Add progression relationship'}</h2>
-            <label>Source championship ID<input value={progressionEdgeForm.source_id} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, source_id: event.target.value })} placeholder="Existing or expansion championship ID" /></label>
-            <label>Target championship ID<input value={progressionEdgeForm.target_id} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, target_id: event.target.value })} placeholder="Existing or expansion championship ID" /></label>
-            <label>Relationship type<input value={progressionEdgeForm.edge_type} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, edge_type: event.target.value })} placeholder="retry, lateral, promotion, brand, stretch" /></label>
+            <label>Source championship
+              <select
+                value={progressionEdgeForm.source_id}
+                onChange={(event) => {
+                  const sourceId = event.target.value;
+                  const nextOptions = championshipCarOptions(catalog.championships.find((championship) => championship.id === sourceId), catalog.cars, catalog.races);
+                  setProgressionEdgeForm((current) => ({
+                    ...current,
+                    source_id: sourceId,
+                    car_used: nextOptions.some((car) => car.id === current.car_used) ? current.car_used : '',
+                  }));
+                }}
+              >
+                <option value="">Select championship…</option>
+                {catalog.championships.map((championship) => <option key={championship.id} value={championship.id}>{championship.name}</option>)}
+              </select>
+            </label>
+            <label>Target championship
+              <select value={progressionEdgeForm.target_id} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, target_id: event.target.value })}>
+                <option value="">Select championship…</option>
+                {catalog.championships.map((championship) => <option key={championship.id} value={championship.id}>{championship.name}</option>)}
+              </select>
+            </label>
+            <label>Relationship type
+              <select value={progressionEdgeForm.edge_type} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, edge_type: event.target.value })}>
+                {PROGRESSION_EDGE_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+              </select>
+            </label>
             <label>Minimum final position<input type="number" min="0" step="1" value={progressionEdgeForm.minimum_position} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, minimum_position: event.target.value })} /></label>
-            <label><input type="checkbox" checked={progressionEdgeForm.requires_win} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, requires_win: event.target.checked })} /> Requires a championship win</label>
+            <label>Car used
+              <select value={progressionEdgeForm.car_used} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, car_used: event.target.value })}>
+                <option value="">No car requirement</option>
+                {progressionCarOptions.map((car) => <option key={car.id} value={car.id}>{car.name}</option>)}
+              </select>
+            </label>
             <label>Priority<input type="number" min="0" step="1" value={progressionEdgeForm.priority} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, priority: event.target.value })} /></label>
             <label>Reason shown to the player<textarea value={progressionEdgeForm.reason} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, reason: event.target.value })} /></label>
             <label>Required tags<input value={progressionEdgeForm.required_tags} onChange={(event) => setProgressionEdgeForm({ ...progressionEdgeForm, required_tags: event.target.value })} placeholder="renault;professional_funding" /></label>
@@ -1840,7 +2133,7 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
           <header style={styles.progressionMapHeader}>
             <div>
               <h2 id="progression-map-title">Championship progression map</h2>
-              <p>Read-only view of configured levels and progression relationships.</p>
+              <p>Right-click a championship to manage its relations. Click a relation line to edit it.</p>
             </div>
             <div style={styles.progressionMapHeaderActions}>
               <button type="button" onClick={() => setProgressionSaveRequest((current) => current + 1)} disabled={saving}>Save changes</button>
@@ -1850,6 +2143,8 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
           <div style={styles.progressionMapFullArea}>
             <ProgressionMap
               championships={catalog.championships}
+              cars={catalog.cars}
+              races={catalog.races}
               edges={catalog.progression_edges}
               initialLayout={catalog.progression_layout}
               onSaveLayout={saveProgressionLayout}

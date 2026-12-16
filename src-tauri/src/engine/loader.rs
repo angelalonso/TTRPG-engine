@@ -710,8 +710,6 @@ pub struct ProgressionEdgeData {
     #[serde(default)]
     pub minimum_position: u32,
     #[serde(default)]
-    pub requires_win: bool,
-    #[serde(default)]
     pub priority: i32,
     #[serde(default)]
     pub reason: String,
@@ -719,6 +717,8 @@ pub struct ProgressionEdgeData {
     pub required_tags: String,
     #[serde(default)]
     pub blocked_tags: String,
+    #[serde(default)]
+    pub car_used: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

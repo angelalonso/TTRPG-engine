@@ -291,11 +291,11 @@ export interface ProgressionEdgeData {
   target_id: string;
   edge_type: string;
   minimum_position: number;
-  requires_win: boolean;
   priority: number;
   reason: string;
   required_tags: string;
   blocked_tags: string;
+  car_used: string;
 }
 
 export interface AchievementRecord {

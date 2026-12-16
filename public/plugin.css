@@ -558,7 +558,14 @@ body:has(.dataset-editor-screen) {
   display: grid;
   gap: 0.5rem;
   max-width: 32rem;
+  min-width: 0;
   margin-top: 2rem;
+}
+
+.dataset-editor-selector select,
+.dataset-editor-selector input {
+  width: 100%;
+  min-width: 0;
 }
 
 .dataset-editor-error {

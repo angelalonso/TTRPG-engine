@@ -146,12 +146,12 @@ Expansion packs should be able to add explicit relationships without changing
 engine code. A separate dataset table could contain rows such as:
 
 ```text
-source_id,target_id,edge_type,minimum_position,requires_win,priority,reason
-hot_hatch_300_championship,formula_ford_championship,lateral,10,no,50,Build single-seater experience
-hot_hatch_300_championship,caterham_championship,promotion,5,no,70,Move into lightweight sports cars
-hot_hatch_300_championship,radical_championship,promotion,5,no,70,Move into prototype development
-hot_hatch_300_championship,btcc_1997,stretch,3,no,40,Professional touring-car route
-porsche_cup_championship,fia_n_gt_championship,promotion,5,yes,100,Porsche N-GT development route
+source_id,target_id,edge_type,minimum_position,priority,reason,car_used
+hot_hatch_300_championship,formula_ford_championship,lateral,10,50,Build single-seater experience,
+hot_hatch_300_championship,caterham_championship,promotion,5,70,Move into lightweight sports cars,hot_hatch_300_vw_golf_gti
+hot_hatch_300_championship,radical_championship,promotion,5,70,Move into prototype development,
+hot_hatch_300_championship,btcc_1997,stretch,3,40,Professional touring-car route,
+porsche_cup_championship,fia_n_gt_championship,promotion,1,100,Porsche N-GT development route,porsche_996_cup
 ```
 
 The table should not replace normal requirements. It explains why a candidate
