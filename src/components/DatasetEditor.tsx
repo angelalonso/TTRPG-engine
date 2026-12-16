@@ -11,6 +11,9 @@ import {
   saveDatasetVenture,
   saveDatasetSponsor,
   saveDatasetProgressionEdge,
+  saveDatasetProgressionLayout,
+  saveDatasetProgressionEdgesDraft,
+  applyDatasetProgressionDraft,
   saveDatasetRace,
   listDatasetAddons,
   importDatasetAddon,
@@ -21,13 +24,15 @@ import {
   type DatasetEditorCar,
   type DatasetEditorCatalog,
   type DatasetEditorRound,
+  type DatasetEditorProgressionEdge,
+  type DatasetEditorProgressionLayout,
+  type DatasetEditorChampionship,
   type DatasetEditorJob,
   type DatasetJobRequest,
   type DatasetVentureRequest,
   type DatasetEditorSponsor,
   type DatasetSponsorRequest,
   type DatasetProgressionEdgeRequest,
-  type DatasetEditorProgressionEdge,
   type DatasetRaceRequest,
 } from '../services/tauriApi';
 
@@ -168,6 +173,290 @@ const emptyProgressionEdgeForm: ProgressionEdgeForm = {
 };
 const PLACEHOLDER_PREVIEW = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"%3E%3Crect width="800" height="600" fill="%23263238"/%3E%3Ctext x="400" y="310" text-anchor="middle" fill="%23ECEFF1" font-family="sans-serif" font-size="32"%3EPLACEHOLDER IMAGE%3C/text%3E%3C/svg%3E';
 
+const styles: Record<string, React.CSSProperties> = {
+  progressionMapViewport: { position: 'relative', width: '100%', height: '100%', boxSizing: 'border-box', overflow: 'auto', border: '1px solid var(--surface-border)', background: 'var(--app-background)', padding: '0.5rem' },
+  progressionMap: { position: 'relative', minWidth: '900px' },
+  progressionLines: { position: 'absolute', inset: 0, pointerEvents: 'none' },
+  progressionMapOverlay: { position: 'fixed', inset: 0, zIndex: 3000, width: '100vw', height: '100vh', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', padding: '1.25rem', background: 'var(--app-background-gradient)', color: 'var(--primary-text)', overflow: 'hidden' },
+  progressionMapHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: '1rem', paddingBottom: '1rem', borderBottom: '1px solid var(--surface-border)' },
+  progressionMapHeaderActions: { display: 'flex', gap: '0.6rem', alignItems: 'center' },
+  progressionMapFullArea: { flex: 1, minHeight: 0, width: '100%', paddingTop: '1rem', overflow: 'hidden' },
+  progressionSlot: { position: 'absolute', width: 183, height: 104, border: '2px dashed #5f7894', borderRadius: '8px', background: 'rgb(86 132 180 / 14%)', zIndex: 0, cursor: 'pointer' },
+  progressionSlotHighlighted: { borderColor: '#f5d6a4', background: 'rgb(245 214 164 / 28%)', boxShadow: '0 0 0 2px rgb(245 214 164 / 45%)' },
+  progressionEdgeControls: { position: 'absolute', zIndex: 4, display: 'flex', gap: '0.2rem' },
+  progressionRightControls: { position: 'absolute', zIndex: 5, top: 8, right: 12, display: 'flex', gap: '0.2rem' },
+  progressionContextMenu: { position: 'fixed', zIndex: 20, minWidth: 220, maxWidth: 360, display: 'grid', gap: '0.45rem', padding: '0.7rem', border: '1px solid var(--control-border)', borderRadius: '6px', background: 'var(--surface-background)', color: 'var(--primary-text)', boxShadow: '0 12px 30px rgb(0 0 0 / 45%)', textAlign: 'left' },
+  progressionRelationsSubmenu: { display: 'grid', gap: '0.35rem', maxHeight: 240, overflowY: 'auto', padding: '0.45rem', borderLeft: '2px solid var(--link-text)', background: 'var(--app-background)' },
+  progressionRelationItem: { display: 'grid', gap: '0.1rem', fontSize: '0.8rem' },
+  progressionRelationEditor: { display: 'grid', gap: '0.25rem', paddingBottom: '0.4rem', borderBottom: '1px solid var(--surface-border)' },
+  progressionEdgeButton: { width: 28, height: 28, minWidth: 28, padding: 0, border: '1px solid var(--control-border)', borderRadius: '4px', fontSize: '1.2rem', lineHeight: 1 },
+  progressionSaveButton: { position: 'absolute', zIndex: 5, top: 8, left: '50%', transform: 'translateX(-50%)' },
+  progressionNode: { position: 'absolute', width: 183, minHeight: 104, padding: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', border: '1px solid var(--control-border)', borderRadius: '8px', background: 'var(--surface-background)', color: 'var(--primary-text)', zIndex: 1 },
+  progressionNodeSelected: { borderColor: '#f5d6a4', background: '#3b3021', boxShadow: '0 0 0 3px rgb(245 214 164 / 55%)' },
+  progressionNodeRelated: { borderColor: '#7eb7ff', background: 'rgb(126 183 255 / 14%)', boxShadow: '0 0 0 2px rgb(126 183 255 / 35%)' },
+};
+
+const ProgressionMap: React.FC<{
+  championships: DatasetEditorChampionship[];
+  edges: DatasetEditorProgressionEdge[];
+  initialLayout: DatasetEditorProgressionLayout[];
+  onSaveLayout: (layouts: DatasetEditorProgressionLayout[]) => Promise<void>;
+  onSaveEdges: (edges: DatasetEditorProgressionEdge[]) => Promise<void>;
+  saveRequest: number;
+}> = ({ championships, edges, initialLayout, onSaveLayout, onSaveEdges, saveRequest }) => {
+  const nodeWidth = 183;
+  const nodeHeight = 104;
+  const columnWidth = 240;
+  const rowHeight = 150;
+  const minimumStepCount = Math.max(5, ...championships.map((championship) => Math.max(1, championship.level || 1)));
+  const minimumRowCount = Math.max(3, Math.ceil(championships.length / minimumStepCount)) + 1;
+  const [stepCount, setStepCount] = useState(minimumStepCount);
+  const [rowCount, setRowCount] = useState(minimumRowCount);
+  const grouped = new Map<number, DatasetEditorChampionship[]>();
+  championships.forEach((championship) => {
+    const step = Math.max(1, championship.level || 1);
+    grouped.set(step, [...(grouped.get(step) || []), championship]);
+  });
+  const buildInitialSlots = () => Object.fromEntries(
+    championships.map((championship) => {
+      const step = Math.max(1, championship.level || 1);
+      const row = (grouped.get(step) || []).findIndex((item) => item.id === championship.id);
+    return [championship.id, { step: Math.min(step, stepCount), row }];
+    }),
+  ) as Record<string, { step: number; row: number }>;
+  const savedSlots = Object.fromEntries(initialLayout.map((layout) => [layout.id, { step: layout.step, row: layout.row }])) as Record<string, { step: number; row: number }>;
+  const [slots, setSlots] = useState<Record<string, { step: number; row: number }>>({ ...buildInitialSlots(), ...savedSlots });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoveredSlot, setHoveredSlot] = useState<{ step: number; row: number } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; championshipId: string } | null>(null);
+  const [relationsOpen, setRelationsOpen] = useState(false);
+  const [workingEdges, setWorkingEdges] = useState(edges);
+  const [relationTargetId, setRelationTargetId] = useState('');
+  const [relationType, setRelationType] = useState('promotion');
+  useEffect(() => setSlots({ ...buildInitialSlots(), ...savedSlots }), [championships, initialLayout]);
+  useEffect(() => setWorkingEdges(edges), [edges]);
+  useEffect(() => {
+    if (saveRequest <= 0) return;
+    void Promise.all([
+      onSaveLayout(Object.entries(slots).map(([id, slot]) => ({ id, step: slot.step, row: slot.row }))),
+      onSaveEdges(workingEdges),
+    ]);
+  }, [saveRequest]);
+  const connectedIds = new Set<string>();
+  if (selectedId) {
+    const pending = [selectedId];
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      if (connectedIds.has(current)) continue;
+      connectedIds.add(current);
+      workingEdges.forEach((edge) => {
+        if (edge.source_id === current && !connectedIds.has(edge.target_id)) pending.push(edge.target_id);
+      });
+    }
+  }
+  const nodes = new Map(championships.map((championship) => {
+    const slot = slots[championship.id] || { step: 1, row: 0 };
+    return [championship.id, { x: slot.step * columnWidth + 180, y: slot.row * rowHeight + 38, championship }];
+  }));
+  const width = Math.max(1500, (stepCount + 2) * columnWidth + 80);
+  const height = Math.max(520, rowCount * rowHeight + 90);
+  const edgeColor: Record<string, string> = {
+    promotion: '#8ed081',
+    lateral: '#7eb7ff',
+    brand: '#f5d6a4',
+    stretch: '#ff9fa9',
+    retry: '#c4b5fd',
+  };
+  const edgeHighlightColor: Record<string, string> = {
+    promotion: '#b9f0ab',
+    lateral: '#b4d7ff',
+    brand: '#fff0c4',
+    stretch: '#ffbfc6',
+    retry: '#ddd0ff',
+  };
+  return (
+    <div className="dataset-editor-progression-map" style={styles.progressionMapViewport} onClick={() => contextMenu && setContextMenu(null)}>
+      <div style={styles.progressionRightControls}>
+        <button type="button" style={styles.progressionEdgeButton} aria-label="Add progression column to the right" onClick={() => setStepCount((current) => current + 1)}>+</button>
+        <button type="button" style={styles.progressionEdgeButton} aria-label="Remove empty progression column from the right" disabled={stepCount <= minimumStepCount || Object.values(slots).some((slot) => slot.step === stepCount + 1)} onClick={() => setStepCount((current) => current - 1)}>−</button>
+      </div>
+      <div
+        style={{ ...styles.progressionMap, width, height }}
+      >
+        <div style={{ ...styles.progressionEdgeControls, left: 12, top: 8 }}>
+          <button type="button" style={styles.progressionEdgeButton} aria-label="Add progression column to the left" onClick={() => {
+            setStepCount((current) => current + 1);
+            setSlots((current) => Object.fromEntries(Object.entries(current).map(([id, slot]) => [id, { ...slot, step: slot.step + 1 }])));
+          }}>+</button>
+          <button type="button" style={styles.progressionEdgeButton} aria-label="Remove empty progression column from the left" disabled={stepCount <= minimumStepCount || Object.values(slots).some((slot) => slot.step === 0)} onClick={() => {
+            setStepCount((current) => current - 1);
+            setSlots((current) => Object.fromEntries(Object.entries(current).map(([id, slot]) => [id, { ...slot, step: Math.max(0, slot.step - 1) }])));
+          }}>−</button>
+        </div>
+        <div style={{ ...styles.progressionEdgeControls, left: 12, top: height - 48 }}>
+          <button type="button" style={styles.progressionEdgeButton} aria-label="Add progression row at the bottom" onClick={() => setRowCount((current) => current + 1)}>+</button>
+          <button type="button" style={styles.progressionEdgeButton} aria-label="Remove empty progression row from the bottom" disabled={rowCount <= minimumRowCount || Object.values(slots).some((slot) => slot.row === rowCount - 1)} onClick={() => setRowCount((current) => current - 1)}>−</button>
+        </div>
+        {Array.from({ length: stepCount * rowCount }, (_, index) => {
+          const step = Math.floor(index / rowCount);
+          const row = index % rowCount;
+          return (
+            <div
+              key={`slot-${step}-${row}`}
+               style={{ ...styles.progressionSlot, ...(selectedId && hoveredSlot?.step === step && hoveredSlot.row === row ? styles.progressionSlotHighlighted : {}), left: step * columnWidth + 180, top: row * rowHeight + 38 }}
+               onMouseEnter={() => selectedId && setHoveredSlot({ step, row })}
+               onMouseLeave={() => setHoveredSlot(null)}
+               onClick={() => {
+                 if (!selectedId) return;
+                 console.info('[progression-map] move championship', selectedId, 'to slot', { step, row });
+                 setSlots((current) => ({ ...current, [selectedId]: { step, row } }));
+                 setSelectedId(null);
+                 setHoveredSlot(null);
+               }}
+            />
+          );
+        })}
+        <svg style={styles.progressionLines} width={width} height={height} aria-hidden="true">
+          <defs>
+            {workingEdges.map((edge) => {
+              const highlighted = Boolean(selectedId && connectedIds.has(edge.source_id) && connectedIds.has(edge.target_id));
+              const color = edgeColor[edge.edge_type] || '#aeb4b9';
+              const markerColor = highlighted ? (edgeHighlightColor[edge.edge_type] || color) : color;
+              const markerId = `progression-arrow-${edge.id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+              return (
+                <marker key={markerId} id={markerId} markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto">
+                  <path d="M0,0 L10,5 L0,10 z" fill={markerColor} />
+                </marker>
+              );
+            })}
+          </defs>
+          {workingEdges.map((edge) => {
+            const source = nodes.get(edge.source_id);
+            const target = nodes.get(edge.target_id);
+            if (!source || !target) return null;
+            const x1 = source.x + nodeWidth;
+            const y1 = source.y + nodeHeight / 2;
+            const x2 = target.x;
+            const y2 = target.y + nodeHeight / 2;
+            const color = edgeColor[edge.edge_type] || '#aeb4b9';
+            const highlighted = Boolean(selectedId && connectedIds.has(edge.source_id) && connectedIds.has(edge.target_id));
+            if (Math.abs(source.x - target.x) < 1) {
+              const routeX = source.x + nodeWidth + 24;
+              return (
+                <path
+                  key={edge.id}
+                  d={`M ${x1} ${y1} H ${routeX} V ${y2} H ${x2 + nodeWidth}`}
+                  fill="none"
+                  stroke={highlighted ? (edgeHighlightColor[edge.edge_type] || color) : color}
+                  strokeWidth={highlighted ? '4' : '2'}
+                  strokeDasharray={edge.edge_type === 'stretch' ? '6 5' : undefined}
+                  markerEnd={`url(#progression-arrow-${edge.id.replace(/[^a-zA-Z0-9_-]/g, '-')})`}
+                >
+                  <title>{edge.reason || edge.edge_type}</title>
+                </path>
+              );
+            }
+            return (
+              <line
+                key={edge.id}
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                stroke={highlighted ? (edgeHighlightColor[edge.edge_type] || color) : color}
+                strokeWidth={highlighted ? '4' : '2'}
+                strokeDasharray={edge.edge_type === 'stretch' ? '6 5' : undefined}
+                markerEnd={`url(#progression-arrow-${edge.id.replace(/[^a-zA-Z0-9_-]/g, '-')})`}
+              >
+                <title>{edge.reason || edge.edge_type}</title>
+                </line>
+            );
+          })}
+        </svg>
+        {Array.from(nodes.values()).map(({ championship, x, y }) => (
+          <div
+            key={championship.id}
+             style={{ ...styles.progressionNode, ...(selectedId === championship.id ? styles.progressionNodeSelected : connectedIds.has(championship.id) ? styles.progressionNodeRelated : {}), left: x, top: y, cursor: 'pointer' }}
+            onClick={() => {
+              const next = selectedId === championship.id ? null : championship.id;
+              setSelectedId(next);
+              setHoveredSlot(null);
+              console.info('[progression-map] championship selection', next || 'cleared');
+            }}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setSelectedId(championship.id);
+              setRelationTargetId(championships.find((item) => item.id !== championship.id)?.id || '');
+              setContextMenu({ x: event.clientX, y: event.clientY, championshipId: championship.id });
+              setRelationsOpen(false);
+            }}
+          >
+            <strong>{championship.name}</strong>
+            <span>Level {championship.level}</span>
+            <small>{championship.required_license_id || 'No licence requirement'}</small>
+          </div>
+        ))}
+      </div>
+      {contextMenu && (() => {
+        const championship = championships.find((item) => item.id === contextMenu.championshipId);
+        if (!championship) return null;
+        const relations = workingEdges.filter((edge) => edge.source_id === championship.id || edge.target_id === championship.id);
+        return (
+          <div
+            style={{ ...styles.progressionContextMenu, left: contextMenu.x, top: contextMenu.y }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <strong>{championship.name}</strong>
+            <button type="button" onClick={() => setRelationsOpen((current) => !current)}>
+              Relations {relationsOpen ? '▾' : '▸'}
+            </button>
+            {relationsOpen && (
+              <div style={styles.progressionRelationsSubmenu}>
+                <label style={styles.progressionRelationEditor}>
+                  Add relation to
+                  <select value={relationTargetId} onChange={(event) => setRelationTargetId(event.target.value)}>
+                    {championships.filter((item) => item.id !== championship.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                  <select value={relationType} onChange={(event) => setRelationType(event.target.value)}>
+                    {['retry', 'lateral', 'promotion', 'brand', 'stretch'].map((type) => <option key={type} value={type}>{type}</option>)}
+                  </select>
+                  <button type="button" onClick={() => {
+                    if (!relationTargetId) return;
+                    const id = `${championship.id}_to_${relationTargetId}_${relationType}`;
+                    if (workingEdges.some((edge) => edge.id === id)) return;
+                    setWorkingEdges((current) => [...current, { id, source_id: championship.id, target_id: relationTargetId, edge_type: relationType, minimum_position: 0, requires_win: false, priority: 50, reason: '', required_tags: '', blocked_tags: '' }]);
+                  }}>Add</button>
+                </label>
+                {relations.length === 0 ? (
+                  <small>No configured relations.</small>
+                ) : relations.map((edge) => {
+                  const outgoing = edge.source_id === championship.id;
+                  const other = championships.find((item) => item.id === (outgoing ? edge.target_id : edge.source_id));
+                  return (
+                    <div key={edge.id} style={styles.progressionRelationItem}>
+                      <strong>{outgoing ? '→' : '←'} {other?.name || (outgoing ? edge.target_id : edge.source_id)}</strong>
+                      <small>{edge.edge_type}{edge.reason ? ` · ${edge.reason}` : ''}</small>
+                      <span>
+                        <button type="button" onClick={() => {
+                          const reason = window.prompt('Relationship reason:', edge.reason || '') ?? edge.reason;
+                          const type = window.prompt('Relationship type:', edge.edge_type) ?? edge.edge_type;
+                          setWorkingEdges((current) => current.map((item) => item.id === edge.id ? { ...item, reason, edge_type: type } : item));
+                        }}>Edit</button>
+                        <button type="button" onClick={() => setWorkingEdges((current) => current.filter((item) => item.id !== edge.id))}>Remove</button>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+    </div>
+  );
+};
+
 function parseRewards(value: string): RewardRow[] {
   return value.split(';').flatMap((entry) => {
     const [position, amount] = entry.split(':', 2);
@@ -266,7 +555,7 @@ interface DatasetEditorProps {
 
 export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps) => {
   const [catalog, setCatalog] = useState<DatasetEditorCatalog>({
-    cars: [], trailers: [], requirement_options: [], event_options: [], races: [], championships: [], jobs: [], ventures: [], sponsors: [], progression_edges: [],
+    cars: [], trailers: [], requirement_options: [], event_options: [], races: [], championships: [], jobs: [], ventures: [], sponsors: [], progression_edges: [], progression_layout: [],
   });
   const [selectedId, setSelectedId] = useState('');
   const [addons, setAddons] = useState<DatasetAddonInfo[]>([]);
@@ -293,6 +582,8 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
   const [selectedProgressionEdgeId, setSelectedProgressionEdgeId] = useState('');
   const [progressionEdgeForm, setProgressionEdgeForm] = useState<ProgressionEdgeForm>(emptyProgressionEdgeForm);
   const [progressionEdgeDialogOpen, setProgressionEdgeDialogOpen] = useState(false);
+  const [progressionMapOpen, setProgressionMapOpen] = useState(false);
+  const [progressionSaveRequest, setProgressionSaveRequest] = useState(0);
   const [sponsorLogoFile, setSponsorLogoFile] = useState<File>();
   const [sponsorLogoPreview, setSponsorLogoPreview] = useState('');
   const [racingDialog, setRacingDialog] = useState<'race' | 'championship' | null>(null);
@@ -313,13 +604,19 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
         setExitConfirmOpen(false);
         return;
       }
+       if (progressionMapOpen) {
+         event.preventDefault();
+         setProgressionMapOpen(false);
+         setProgressionSaveRequest(0);
+         return;
+       }
        if (dialogOpen || racingDialog || jobDialogOpen || ventureDialogOpen || sponsorDialogOpen || progressionEdgeDialogOpen) return;
       event.preventDefault();
       setExitConfirmOpen(true);
     };
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
-  }, [dialogOpen, exitConfirmOpen, jobDialogOpen, racingDialog, sponsorDialogOpen, progressionEdgeDialogOpen, ventureDialogOpen]);
+  }, [dialogOpen, exitConfirmOpen, jobDialogOpen, racingDialog, sponsorDialogOpen, progressionEdgeDialogOpen, progressionMapOpen, ventureDialogOpen]);
 
   const deleteEntry = async (kind: 'car' | 'race' | 'championship' | 'job' | 'venture' | 'sponsor' | 'progression_edge', id: string, label: string) => {
     if (!id || !window.confirm(`Delete ${label}? This cannot be undone.`)) return;
@@ -996,6 +1293,46 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
     }
   };
 
+  const saveProgressionLayout = async (layouts: DatasetEditorProgressionLayout[]) => {
+    setSaving(true);
+    try {
+      await saveDatasetProgressionLayout(datasetPath, layouts);
+      await refresh();
+      setError('Progression layout saved.');
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveProgressionEdgesDraft = async (edges: DatasetEditorProgressionEdge[]) => {
+    setSaving(true);
+    try {
+      await saveDatasetProgressionEdgesDraft(datasetPath, edges);
+      await refresh();
+      setError('Progression relationship draft saved.');
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const applyProgressionDraft = async () => {
+    if (!window.confirm('Apply the progression draft and overwrite progression_edges.csv?')) return;
+    setSaving(true);
+    try {
+      await applyDatasetProgressionDraft(datasetPath);
+      await refresh();
+      setError('Progression relationships applied to the dataset.');
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const save = async () => {
     const price = Number(form.price);
     const weight = Number(form.weight_kg);
@@ -1205,6 +1542,14 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
             <button type="button" onClick={openCreateProgressionEdge}>Add relationship</button>
             <button type="button" onClick={openEditProgressionEdge} disabled={!selectedProgressionEdge}>Edit relationship</button>
             <button className="dataset-editor-delete-button" type="button" onClick={() => void deleteEntry('progression_edge', selectedProgressionEdgeId, selectedProgressionEdge?.id || 'relationship')} disabled={!selectedProgressionEdge || saving}>Delete relationship</button>
+            <button type="button" onClick={() => void applyProgressionDraft()} disabled={saving || catalog.progression_edges.length === 0}>Apply progression changes</button>
+          </div>
+        </section>
+        <section className="dataset-editor-section dataset-editor-progression-map-section">
+          <h2>Progression map</h2>
+          <p>Open the temporary map to arrange championship boxes and inspect their live relationships. Layout changes are not saved.</p>
+          <div className="dataset-editor-section-actions">
+            <button type="button" onClick={() => { setProgressionSaveRequest(0); setProgressionMapOpen(true); }}>Open progression map</button>
           </div>
         </section>
         <section className="dataset-editor-section dataset-editor-addons-section">
@@ -1405,6 +1750,30 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
               <button type="button" onClick={() => void saveProgressionEdge()} disabled={saving}>{saving ? 'Saving…' : 'Save relationship'}</button>
             </div>
           </section>
+        </div>
+      )}
+      {progressionMapOpen && (
+        <div style={styles.progressionMapOverlay} role="dialog" aria-modal="true" aria-labelledby="progression-map-title">
+          <header style={styles.progressionMapHeader}>
+            <div>
+              <h2 id="progression-map-title">Championship progression map</h2>
+              <p>Read-only view of configured levels and progression relationships.</p>
+            </div>
+            <div style={styles.progressionMapHeaderActions}>
+              <button type="button" onClick={() => setProgressionSaveRequest((current) => current + 1)} disabled={saving}>Save changes</button>
+              <button type="button" onClick={() => { setProgressionMapOpen(false); setProgressionSaveRequest(0); }}>Close</button>
+            </div>
+          </header>
+          <div style={styles.progressionMapFullArea}>
+            <ProgressionMap
+              championships={catalog.championships}
+              edges={catalog.progression_edges}
+              initialLayout={catalog.progression_layout}
+              onSaveLayout={saveProgressionLayout}
+              onSaveEdges={saveProgressionEdgesDraft}
+              saveRequest={progressionSaveRequest}
+            />
+          </div>
         </div>
       )}
       {racingDialog && (

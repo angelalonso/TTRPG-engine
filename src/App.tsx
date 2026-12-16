@@ -461,7 +461,9 @@ export const App: React.FC = () => {
   ]);
 
   useEffect(() => {
-    if (!gameState || activityTab !== 'sponsor') return;
+    const needsSponsors = activityTab === 'sponsor'
+      || (tab === 'inventory' && inventoryTab === 'drivers_room');
+    if (!gameState || !needsSponsors) return;
     let cancelled = false;
     listSponsors()
       .then((entries) => {
@@ -473,7 +475,7 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activityTab, eligibilityStateKey, showMessage]);
+  }, [activityTab, eligibilityStateKey, inventoryTab, showMessage, tab]);
 
   useEffect(() => {
     if (!gameState || tab !== 'championships') return;
@@ -1760,10 +1762,18 @@ export const App: React.FC = () => {
                 <p style={styles.muted}>No active sponsor agreements.</p>
               ) : (
                 <div style={styles.grid}>
-                  {(gameState.sponsor_contracts || []).map((contract) => (
-                    <div key={contract.id} style={styles.card}>
-                      <h3>{contract.sponsor_name}</h3>
-                      <p style={styles.muted}>
+                    {(gameState.sponsor_contracts || []).map((contract) => (
+                      <div key={contract.id} style={styles.card}>
+                        <h3>{contract.sponsor_name}</h3>
+                        {sponsors.find((sponsor) => sponsor.id === contract.sponsor_id)?.logo_image_path && (
+                          <DatasetImage
+                            path={sponsors.find((sponsor) => sponsor.id === contract.sponsor_id)?.logo_image_path || ''}
+                            alt={`${contract.sponsor_name} logo`}
+                            style={styles.sponsorLogo}
+                            thumbnail={false}
+                          />
+                        )}
+                        <p style={styles.muted}>
                         {contract.sponsor_tier} · {contract.scope}
                         {contract.target_name ? ` · ${contract.target_name}` : ''}
                       </p>
@@ -2875,11 +2885,11 @@ export const App: React.FC = () => {
         <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
            <h2>Available sponsors</h2>
             <p style={styles.muted}>
-             Choose the opportunity first. Matching businesses are then shown for that race, championship, season, or career programme.
+              Select the sponsorship scope and target first. Matching businesses are then shown for the selected race, championship, season, or career programme.
             </p>
-            <div style={styles.subnav}>
+            <div style={styles.sponsorSetup}>
               <label style={styles.toolbarLabel}>
-                Opportunity
+                Sponsorship scope
                 <select
                   value={sponsorScope}
                   onChange={(event) => {
@@ -2887,7 +2897,7 @@ export const App: React.FC = () => {
                     setSponsorTargetId('');
                   }}
                 >
-                  <option value="race">Race</option>
+                  <option value="race">Single race</option>
                   <option value="championship">Championship</option>
                   <option value="year">Season</option>
                   <option value="career">Career / factory programme</option>
@@ -2895,7 +2905,7 @@ export const App: React.FC = () => {
               </label>
               {(sponsorScope === 'race' || sponsorScope === 'championship') && (
                 <label style={styles.toolbarLabel}>
-                  {sponsorScope === 'race' ? 'Race' : 'Championship'}
+                  {sponsorScope === 'race' ? 'Target race' : 'Target championship'}
                   <select value={selectedTargetId} onChange={(event) => setSponsorTargetId(event.target.value)}>
                     {sponsorTargets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}
                   </select>
@@ -4578,6 +4588,7 @@ const styles: Record<string, React.CSSProperties> = {
   nav: { flexShrink: 0, display: 'flex', gap: '0.5rem', margin: '1rem 0' },
   navTab: { border: '1px solid var(--control-border)', borderRadius: '6px', background: 'var(--surface-background)', color: 'var(--secondary-text)', padding: '0.65rem 0.9rem', cursor: 'pointer' },
   subnav: { display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' },
+  sponsorSetup: { display: 'flex', gap: '1.25rem', rowGap: '0.85rem', flexWrap: 'wrap', alignItems: 'end' },
   marketSubnav: { display: 'flex', gap: '0.4rem', flexWrap: 'nowrap', alignItems: 'center', flex: 1, minWidth: 0, overflowX: 'auto' },
   stickyControls: { position: 'sticky', top: 0, zIndex: 10, background: 'var(--surface-background)', paddingTop: '0.5rem', paddingBottom: '0.5rem' },
   raceFilterArea: { paddingTop: '0.85rem', paddingBottom: '0.85rem' },

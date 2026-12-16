@@ -1,14 +1,4 @@
 championship_id,championship_name,round,event_id,event_name,day_of_year,entry_fee,reward_pool,cars,points_awarded
-radical_championship,Radical SR3 Championship,1,radical_championship_test_day,Radical SR3 Championship Rd. 1 - Radical SR3 Championship Test Day,104,495,0,radical;helmet,no
-radical_championship,Radical SR3 Championship,2,radical_championship_prelude,Radical SR3 Championship Rd. 2 - Brands Hatch Indy,111,900,0,radical;helmet,no
-radical_championship,Radical SR3 Championship,3,radical_championship_round_1,Radical SR3 Championship Rd. 3 - Round 1: Silverstone International,153,900,6000,radical;helmet,yes
-radical_championship,Radical SR3 Championship,4,radical_championship_round_2,Radical SR3 Championship Rd. 4 - Round 2: Snetterton,167,900,6000,radical;helmet,yes
-radical_championship,Radical SR3 Championship,5,radical_championship_round_3,Radical SR3 Championship Rd. 5 - Round 3: Donington National,181,900,6000,radical;helmet,yes
-radical_championship,Radical SR3 Championship,6,radical_championship_round_4,Radical SR3 Championship Rd. 6 - Round 4: Cadwell Park,202,900,6000,radical;helmet,yes
-radical_championship,Radical SR3 Championship,7,radical_championship_round_5,Radical SR3 Championship Rd. 7 - Round 5: Oulton Park International,223,900,6000,radical;helmet,yes
-radical_championship,Radical SR3 Championship,8,radical_championship_round_6,Radical SR3 Championship Rd. 8 - Round 6: Croft,265,900,6000,radical;helmet,yes
-radical_championship,Radical SR3 Championship,9,radical_championship_round_7,Radical SR3 Championship Rd. 9 - Round 7: Castle Combe Modern,279,900,6000,radical;helmet,yes
-radical_championship,Radical SR3 Championship,10,radical_championship_round_8,Radical SR3 Championship Rd. 10 - Round 8: Bahrain,321,900,6000,radical;helmet,yes
 porsche_cup_championship,Porsche Cup Championship,1,porsche_cup_championship_test_day,Porsche Cup Championship Rd. 1 - Porsche Cup Championship Test Day,111,605,0,porsche_996_cup;helmet,no
 porsche_cup_championship,Porsche Cup Championship,2,porsche_cup_championship_prelude,Porsche Cup Championship Rd. 2 - Magny-Cours,118,1100,0,porsche_996_cup;helmet,no
 porsche_cup_championship,Porsche Cup Championship,3,porsche_cup_championship_round_1,Porsche Cup Championship Rd. 3 - Round 1: Snetterton,167,1100,8000,porsche_996_cup;helmet,yes
@@ -147,3 +137,13 @@ formula_ford_championship,Formula Ford Championship,8,formula_ford_championship_
 formula_ford_championship,Formula Ford Championship,9,formula_ford_championship_round_7,Formula Ford Championship Rd. 9 - Round 7: Croft,265,350,1500,formula_ford;helmet,yes
 formula_ford_championship,Formula Ford Championship,10,formula_ford_championship_round_8,Formula Ford Championship Rd. 10 - Round 8: Castle Combe Modern,279,350,1500,formula_ford;helmet,yes
 formula_ford_championship,Formula Ford Championship,11,formula_ford_championship_round_9,Formula Ford Championship Rd. 11 - Round 9: Donington National,293,350,1500,formula_ford;helmet,yes
+radical_sr3_championship,Radical SR3 Championship,1,radical_championship_test_day,Radical SR3 Championship Rd. 1 - Radical SR3 Championship Test Day,104,495,0,radical;helmet,no
+radical_sr3_championship,Radical SR3 Championship,2,radical_championship_prelude,Radical SR3 Championship Rd. 2 - Brands Hatch Indy,111,900,0,radical;helmet,no
+radical_sr3_championship,Radical SR3 Championship,3,radical_championship_round_1,Radical SR3 Championship Rd. 3 - Round 1: Silverstone International,153,900,6000,radical;helmet,yes
+radical_sr3_championship,Radical SR3 Championship,4,radical_championship_round_2,Radical SR3 Championship Rd. 4 - Round 2: Snetterton,167,900,6000,radical;helmet,yes
+radical_sr3_championship,Radical SR3 Championship,5,radical_championship_round_3,Radical SR3 Championship Rd. 5 - Round 3: Donington National,181,900,6000,radical;helmet,yes
+radical_sr3_championship,Radical SR3 Championship,6,radical_championship_round_4,Radical SR3 Championship Rd. 6 - Round 4: Cadwell Park,202,900,6000,radical;helmet,yes
+radical_sr3_championship,Radical SR3 Championship,7,radical_championship_round_5,Radical SR3 Championship Rd. 7 - Round 5: Oulton Park International,223,900,6000,radical;helmet,yes
+radical_sr3_championship,Radical SR3 Championship,8,radical_championship_round_6,Radical SR3 Championship Rd. 8 - Round 6: Croft,265,900,6000,radical;helmet,yes
+radical_sr3_championship,Radical SR3 Championship,9,radical_championship_round_7,Radical SR3 Championship Rd. 9 - Round 7: Castle Combe Modern,279,900,6000,radical;helmet,yes
+radical_sr3_championship,Radical SR3 Championship,10,radical_championship_round_8,Radical SR3 Championship Rd. 10 - Round 8: Bahrain,321,900,6000,radical;helmet,yes

@@ -42,6 +42,9 @@
   --blue-hover-background: var(--blue-light);
   --blue-hover-text: var(--blue-dark);
   --blue-ghost-text: var(--blue-dark);
+  --display-font: 'Rajdhani', 'Arial Narrow', sans-serif;
+  --body-font: 'Inter', 'Noto Sans', 'Segoe UI', sans-serif;
+  --numeric-font: 'IBM Plex Mono', 'Noto Sans Mono', 'Consolas', monospace;
 }
 
 * {
@@ -54,7 +57,7 @@ body {
   padding: 1rem;
   background: var(--app-background-gradient);
   color: var(--primary-text);
-  font: 16px/1.4 'Rajdhani', 'Arial Narrow', sans-serif;
+  font: 16px/1.4 var(--body-font);
 }
 
 h1,
@@ -187,7 +190,7 @@ button,
   border-color: var(--control-border) !important;
   background: var(--control-background) !important;
   color: var(--primary-text) !important;
-  font-family: 'Rajdhani', 'Arial Narrow', sans-serif !important;
+  font-family: var(--display-font) !important;
   font-weight: 600;
   letter-spacing: 0.055em;
   text-transform: uppercase;
@@ -331,7 +334,7 @@ textarea {
   border-color: #596168 !important;
   background: rgb(8 10 12 / 88%) !important;
   color: #f3f4f5 !important;
-  font-family: 'Rajdhani', 'Arial Narrow', sans-serif !important;
+  font-family: var(--body-font) !important;
 }
 
 h1,
@@ -340,7 +343,7 @@ h3,
 h4,
 th,
 label {
-  font-family: 'Rajdhani', 'Arial Narrow', sans-serif !important;
+  font-family: var(--display-font) !important;
   font-weight: 700;
   letter-spacing: 0.045em;
   text-transform: uppercase;
@@ -364,7 +367,7 @@ h2 { font-size: 1.35rem; }
 
 .app {
   padding: 3.4rem 2rem 2.4rem !important;
-  font-family: 'Rajdhani', 'Arial Narrow', sans-serif !important;
+  font-family: var(--body-font) !important;
 }
 
 .app > header {

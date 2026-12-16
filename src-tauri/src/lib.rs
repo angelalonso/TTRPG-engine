@@ -10702,9 +10702,17 @@ struct DatasetEditorCatalog {
     ventures: Vec<DatasetEditorVenture>,
     sponsors: Vec<DatasetEditorSponsor>,
     progression_edges: Vec<DatasetEditorProgressionEdge>,
+    progression_layout: Vec<DatasetEditorProgressionLayout>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DatasetEditorProgressionLayout {
+    id: String,
+    step: i64,
+    row: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct DatasetEditorProgressionEdge {
     id: String,
     source_id: String,
@@ -10954,6 +10962,18 @@ struct DatasetProgressionEdgeRequest {
     reason: String,
     required_tags: String,
     blocked_tags: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct DatasetProgressionLayoutRequest {
+    dataset_path: String,
+    layouts: Vec<DatasetEditorProgressionLayout>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DatasetProgressionEdgesDraftRequest {
+    dataset_path: String,
+    edges: Vec<DatasetEditorProgressionEdge>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -11611,7 +11631,16 @@ fn get_dataset_editor_catalog(dataset_path: String) -> Result<DatasetEditorCatal
         Ok(table) => table,
         Err(_) => (Vec::new(), Vec::new()),
     };
-    let (_, progression_rows) = match read_dataset_table(&root.join("progression_edges.csv")) {
+    let progression_path = if root.join("progression_edges_draft.csv").is_file() {
+        root.join("progression_edges_draft.csv")
+    } else {
+        root.join("progression_edges.csv")
+    };
+    let (_, progression_rows) = match read_dataset_table(&progression_path) {
+        Ok(table) => table,
+        Err(_) => (Vec::new(), Vec::new()),
+    };
+    let (_, layout_rows) = match read_dataset_table(&root.join("progression_layout.csv")) {
         Ok(table) => table,
         Err(_) => (Vec::new(), Vec::new()),
     };
@@ -11802,6 +11831,14 @@ fn get_dataset_editor_catalog(dataset_path: String) -> Result<DatasetEditorCatal
             blocked_tags: row_value(row, "blocked_tags").into(),
         })
         .collect();
+    let progression_layout = layout_rows
+        .iter()
+        .map(|row| DatasetEditorProgressionLayout {
+            id: row_value(row, "id").into(),
+            step: row_value(row, "step").parse().unwrap_or(1),
+            row: row_value(row, "row").parse().unwrap_or(0),
+        })
+        .collect();
     for row in objects {
         let object_type = row_value(&row, "type");
         if object_type == "vehicle" {
@@ -11853,6 +11890,7 @@ fn get_dataset_editor_catalog(dataset_path: String) -> Result<DatasetEditorCatal
         ventures,
         sponsors,
         progression_edges,
+        progression_layout,
     })
 }
 
@@ -11984,7 +12022,7 @@ fn save_dataset_progression_edge(
         return Err("Progression source, target, type, and non-negative values are required".into());
     }
     let root = dataset_editor_root(&request.dataset_path)?;
-    let path = root.join("progression_edges.csv");
+    let path = root.join("progression_edges_draft.csv");
     let (mut headers, mut rows) = match read_dataset_table(&path) {
         Ok(table) => table,
         Err(_) => (Vec::new(), Vec::new()),
@@ -12017,6 +12055,67 @@ fn save_dataset_progression_edge(
     rows.push(edge);
     write_dataset_table(&path, &headers, &rows)?;
     Ok(DatasetEditorProgressionEdge { id, source_id: request.source_id, target_id: request.target_id, edge_type: request.edge_type, minimum_position: request.minimum_position, requires_win: request.requires_win, priority: request.priority, reason: request.reason, required_tags: request.required_tags, blocked_tags: request.blocked_tags })
+}
+
+#[tauri::command]
+fn apply_dataset_progression_draft(dataset_path: String) -> Result<(), String> {
+    let root = dataset_editor_root(&dataset_path)?;
+    let draft = root.join("progression_edges_draft.csv");
+    let target = root.join("progression_edges.csv");
+    if !draft.is_file() {
+        return Err("No progression draft exists to apply".into());
+    }
+    let (headers, rows) = read_dataset_table(&draft)?;
+    write_dataset_table(&target, &headers, &rows)?;
+    std::fs::remove_file(&draft).map_err(|error| format!("Cannot remove progression draft: {error}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+fn save_dataset_progression_layout(
+    request: DatasetProgressionLayoutRequest,
+) -> Result<(), String> {
+    let root = dataset_editor_root(&request.dataset_path)?;
+    let path = root.join("progression_layout.csv");
+    let headers = vec!["id".into(), "step".into(), "row".into()];
+    let rows = request
+        .layouts
+        .into_iter()
+        .filter(|layout| !layout.id.trim().is_empty() && layout.step >= 0 && layout.row >= 0)
+        .map(|layout| {
+            let mut row = DatasetCsvRow::new();
+            row.insert("id".into(), layout.id);
+            row.insert("step".into(), layout.step.to_string());
+            row.insert("row".into(), layout.row.to_string());
+            row
+        })
+        .collect::<Vec<_>>();
+    write_dataset_table(&path, &headers, &rows)
+}
+
+#[tauri::command]
+fn save_dataset_progression_edges_draft(
+    request: DatasetProgressionEdgesDraftRequest,
+) -> Result<(), String> {
+    let root = dataset_editor_root(&request.dataset_path)?;
+    let path = root.join("progression_edges_draft.csv");
+    let headers = vec!["id", "source_id", "target_id", "edge_type", "minimum_position", "requires_win", "priority", "reason", "required_tags", "blocked_tags"]
+        .into_iter().map(String::from).collect::<Vec<_>>();
+    let rows = request.edges.into_iter().map(|edge| {
+        let mut row = DatasetCsvRow::new();
+        row.insert("id".into(), edge.id);
+        row.insert("source_id".into(), edge.source_id);
+        row.insert("target_id".into(), edge.target_id);
+        row.insert("edge_type".into(), edge.edge_type);
+        row.insert("minimum_position".into(), edge.minimum_position.to_string());
+        row.insert("requires_win".into(), if edge.requires_win { "true" } else { "false" }.into());
+        row.insert("priority".into(), edge.priority.to_string());
+        row.insert("reason".into(), edge.reason);
+        row.insert("required_tags".into(), edge.required_tags);
+        row.insert("blocked_tags".into(), edge.blocked_tags);
+        row
+    }).collect::<Vec<_>>();
+    write_dataset_table(&path, &headers, &rows)
 }
 
 #[tauri::command]
@@ -12165,7 +12264,11 @@ fn delete_dataset_entry(request: DatasetDeleteRequest) -> Result<(), String> {
             write_dataset_table(&path, &headers, &rows)?;
         }
         "progression_edge" => {
-            let path = root.join("progression_edges.csv");
+            let path = if root.join("progression_edges_draft.csv").is_file() {
+                root.join("progression_edges_draft.csv")
+            } else {
+                root.join("progression_edges.csv")
+            };
             let (headers, mut rows) = read_dataset_table(&path)?;
             if !rows.iter().any(|row| row_value(row, "id") == id) { return Err(format!("Progression edge not found: {id}")); }
             rows.retain(|row| row_value(row, "id") != id);
@@ -14514,6 +14617,9 @@ pub fn run() {
             save_dataset_venture,
             save_dataset_sponsor,
             save_dataset_progression_edge,
+            save_dataset_progression_layout,
+            save_dataset_progression_edges_draft,
+            apply_dataset_progression_draft,
             dismiss_alert,
             toggle_alarm,
             set_popup_categories,

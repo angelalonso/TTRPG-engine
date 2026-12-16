@@ -107,6 +107,13 @@ The welcome/requirements/disclaimer text card uses the application background
 gradient (`--app-background-gradient`) rather than a separate flat overlay
 colour.
 
+The visual typography uses Rajdhani for display/UI elements such as headings,
+tabs, labels, buttons, and table headers. Body text, descriptions, forms, and
+explanatory content use the readable `--body-font` stack (`Inter`, then Noto
+Sans or Segoe UI fallbacks). Numeric values may use the `--numeric-font` stack
+with IBM Plex Mono, Noto Sans Mono, or Consolas fallbacks. These font stacks are
+offline-safe and remain usable when the preferred fonts are not installed.
+
 ## 3. Main layout
 
 The main screen contains:
@@ -717,6 +724,28 @@ as a manager requirement, previous championship-win requirement, maximum feeder
 championship level, target championship, target car, and renewal top-position
 condition, in addition to the regular sponsor tier, race interests, financial
 support, brand, XP, and licence fields.
+
+### Testing progression
+
+The Dataset Editor provides a read-only **Open progression map** action after
+the Progression Relationships section. The map opens as a full-window surface
+and displays championship boxes in a left-to-right matrix of progression slots.
+Championship boxes can be dragged between slots; relationship lines update live
+to reflect the temporary layout. Small plus/minus controls can add or remove
+left, right, and bottom edge capacity; minus controls are disabled when the
+edge contains an item or the minimum matrix size would be breached. These
+movements are visual testing only and
+must not overwrite the dataset or progression-edge source files. Drag activity
+is logged in the browser developer console with the `[progression-map]` prefix.
+Closing the map or pressing Escape discards temporary positions. A visible map
+error panel must replace the map if rendering fails rather than leaving only a
+blank background.
+
+Progression relationship edits are written to the temporary
+`progression_edges_draft.csv` file. The editor and map load that draft when it
+exists. An explicit **Apply progression changes** action is required before the
+draft overwrites the active `progression_edges.csv` source; cancelling or
+closing the editor must not apply the draft automatically.
 
 ### 12.1 Add-on packs
 
