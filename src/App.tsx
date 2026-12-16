@@ -1219,9 +1219,15 @@ export const App: React.FC = () => {
     const baselineFirstPrize = goalBaselineQuest ? questFirstPrize(goalBaselineQuest.id) : 0;
     const baselinePaddockCred = goalBaselineQuest ? questPaddockCred(goalBaselineQuest.id) : 0;
     const progressionEdges = catalog.progression_edges || [];
-    const edgeTargets = new Map(progressionEdges
+    const edgeTargets = new Map<string, (typeof progressionEdges)[number]>();
+    progressionEdges
       .filter((edge) => edge.source_id === goalBaselineQuest?.id)
-      .map((edge) => [edge.target_id, edge]));
+      .forEach((edge) => {
+        const existing = edgeTargets.get(edge.target_id);
+        if (!existing || edge.priority > existing.priority) {
+          edgeTargets.set(edge.target_id, edge);
+        }
+      });
     const nextGoals = catalog.quests
       .filter((quest) => quest.type === 'championship' && quest.id !== goalBaselineQuest?.id)
       .map((quest) => {

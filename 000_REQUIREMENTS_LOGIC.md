@@ -140,6 +140,14 @@ display name, price, or licence requirement. The GUI and planning views may
 use the field for ordering and recommendations, while commitment and
 eligibility decisions continue to evaluate the configured requirements.
 
+### 4.2 Multiple progression relationships
+
+Multiple explicit progression edges may connect the same source and target
+championship. Each edge is an independent dataset row with its own type,
+conditions, priority, reason, and stable ID. When recommending career goals,
+the highest-priority applicable edge for that source/target pair is used; a
+later row must not silently replace another edge.
+
 ## 5. Objects and transactions
 
 The generic object model supports:

@@ -12009,6 +12009,30 @@ fn save_dataset_sponsor(
     })
 }
 
+fn progression_edges_source_path(root: &Path) -> PathBuf {
+    let draft = root.join("progression_edges_draft.csv");
+    if draft.is_file() {
+        draft
+    } else {
+        root.join("progression_edges.csv")
+    }
+}
+
+fn unique_progression_edge_id(rows: &[DatasetCsvRow], source: &str, target: &str) -> String {
+    let base = dataset_car_id(&format!("{source}_to_{target}"))
+        .unwrap_or_else(|_| "progression_edge".into());
+    if !rows.iter().any(|row| row_value(row, "id") == base) {
+        return base;
+    }
+    for index in 2.. {
+        let candidate = format!("{base}_{index}");
+        if !rows.iter().any(|row| row_value(row, "id") == candidate) {
+            return candidate;
+        }
+    }
+    unreachable!()
+}
+
 #[tauri::command]
 fn save_dataset_progression_edge(
     request: DatasetProgressionEdgeRequest,
@@ -12022,8 +12046,9 @@ fn save_dataset_progression_edge(
         return Err("Progression source, target, type, and non-negative values are required".into());
     }
     let root = dataset_editor_root(&request.dataset_path)?;
+    let source_path = progression_edges_source_path(&root);
     let path = root.join("progression_edges_draft.csv");
-    let (mut headers, mut rows) = match read_dataset_table(&path) {
+    let (mut headers, mut rows) = match read_dataset_table(&source_path) {
         Ok(table) => table,
         Err(_) => (Vec::new(), Vec::new()),
     };
@@ -12031,16 +12056,25 @@ fn save_dataset_progression_edge(
     for header in required {
         if !headers.iter().any(|existing| existing == header) { headers.push(header.into()); }
     }
-    let id = dataset_car_id(&format!("{}_{}", request.source_id, request.target_id))?;
-    let old_id = request.edit_id.clone().unwrap_or_else(|| id.clone());
-    if request.edit_id.is_some() && !rows.iter().any(|row| row_value(row, "id") == old_id) {
-        return Err(format!("Progression edge not found: {old_id}"));
+    let edit_id = request.edit_id.as_deref().map(str::trim).filter(|id| !id.is_empty());
+    let (id, old_id) = if let Some(edit_id) = edit_id {
+        if !rows.iter().any(|row| row_value(row, "id") == edit_id) {
+            return Err(format!("Progression edge not found: {edit_id}"));
+        }
+        (edit_id.to_string(), Some(edit_id.to_string()))
+    } else {
+        (
+            unique_progression_edge_id(&rows, request.source_id.trim(), request.target_id.trim()),
+            None,
+        )
+    };
+    let mut edge = old_id
+        .as_deref()
+        .and_then(|old_id| rows.iter().find(|row| row_value(row, "id") == old_id).cloned())
+        .unwrap_or_else(|| empty_dataset_row(&headers));
+    if let Some(old_id) = &old_id {
+        rows.retain(|row| row_value(row, "id") != old_id);
     }
-    if rows.iter().any(|row| row_value(row, "id") == id && row_value(row, "id") != old_id) {
-        return Err(format!("Progression edge ID already exists: {id}"));
-    }
-    rows.retain(|row| row_value(row, "id") != old_id);
-    let mut edge = rows.iter().find(|row| row_value(row, "id") == old_id).cloned().unwrap_or_else(|| empty_dataset_row(&headers));
     for header in &headers { edge.entry(header.clone()).or_default(); }
     set_row_value(&mut edge, "id", &id);
     set_row_value(&mut edge, "source_id", request.source_id.trim());

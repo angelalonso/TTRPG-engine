@@ -15,3 +15,5 @@ porsche_to_ngt,porsche_cup_championship,fia_n_gt_championship,brand,1,true,100,C
 ngt_to_gt,fia_n_gt_championship,fia_gt_championship,promotion,3,true,100,Progress to top-level GT racing,professional_funding,
 honda_to_btcc,honda_civic_championship,btcc_1997,brand,3,false,85,Progress through Honda touring cars,honda,
 btcc_to_ngt,btcc_1997,fia_n_gt_championship,stretch,3,true,45,Use touring-car success to seek a GT development seat,professional_funding,
+amateur_championship_to_formula_ford_championship,amateur_championship,formula_ford_championship,brand,0,false,50,,,
+fiesta_st_cup_to_formula_ford_championship,fiesta_st_cup,formula_ford_championship,brand,0,false,50,,,

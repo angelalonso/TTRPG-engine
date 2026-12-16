@@ -173,6 +173,45 @@ const emptyProgressionEdgeForm: ProgressionEdgeForm = {
 };
 const PLACEHOLDER_PREVIEW = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"%3E%3Crect width="800" height="600" fill="%23263238"/%3E%3Ctext x="400" y="310" text-anchor="middle" fill="%23ECEFF1" font-family="sans-serif" font-size="32"%3EPLACEHOLDER IMAGE%3C/text%3E%3C/svg%3E';
 
+const progressionEdgeBaseId = (sourceId: string, targetId: string) =>
+  `${sourceId}_to_${targetId}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
+const nextProgressionEdgeId = (
+  edges: DatasetEditorProgressionEdge[],
+  sourceId: string,
+  targetId: string,
+) => {
+  const base = progressionEdgeBaseId(sourceId, targetId) || 'progression_edge';
+  if (!edges.some((edge) => edge.id === base)) return base;
+  let suffix = 2;
+  while (edges.some((edge) => edge.id === `${base}_${suffix}`)) suffix += 1;
+  return `${base}_${suffix}`;
+};
+
+const mixHexColor = (hex: string, amount: number) => {
+  const normalized = hex.replace('#', '');
+  if (!/^[0-9a-f]{6}$/i.test(normalized)) return hex;
+  const value = Number.parseInt(normalized, 16);
+  const mix = (channel: number) => Math.round(
+    amount >= 0
+      ? channel + (255 - channel) * amount
+      : channel + channel * amount,
+  );
+  const red = mix((value >> 16) & 255);
+  const green = mix((value >> 8) & 255);
+  const blue = mix(value & 255);
+  return `#${[red, green, blue].map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+};
+
+const progressionBundleColor = (base: string, index: number) => {
+  const variants = [0, 0.28, -0.22, 0.5, -0.38, 0.68, -0.52, 0.8];
+  return mixHexColor(base, variants[index % variants.length]);
+};
+
+
 const styles: Record<string, React.CSSProperties> = {
   progressionMapViewport: { position: 'relative', width: '100%', height: '100%', boxSizing: 'border-box', overflow: 'auto', border: '1px solid var(--surface-border)', background: 'var(--app-background)', padding: '0.5rem' },
   progressionMap: { position: 'relative', minWidth: '900px' },
@@ -274,6 +313,33 @@ const ProgressionMap: React.FC<{
     stretch: '#ffbfc6',
     retry: '#ddd0ff',
   };
+  const edgePairKey = (edge: DatasetEditorProgressionEdge) =>
+    [edge.source_id, edge.target_id].sort().join('|');
+  const edgeBundles = new Map<string, DatasetEditorProgressionEdge[]>();
+  workingEdges.forEach((edge) => {
+    const key = edgePairKey(edge);
+    edgeBundles.set(key, [...(edgeBundles.get(key) || []), edge]);
+  });
+  const edgeRender = new Map<string, {
+    index: number;
+    count: number;
+    color: string;
+    highlightColor: string;
+  }>();
+  edgeBundles.forEach((bundle) => {
+    bundle.forEach((edge, index) => {
+      const base = edgeColor[edge.edge_type] || '#aeb4b9';
+      const highlightBase = edgeHighlightColor[edge.edge_type] || base;
+      edgeRender.set(edge.id, {
+        index,
+        count: bundle.length,
+        color: bundle.length > 1 ? progressionBundleColor(base, index) : base,
+        highlightColor: bundle.length > 1
+          ? progressionBundleColor(highlightBase, index)
+          : highlightBase,
+      });
+    });
+  });
   return (
     <div className="dataset-editor-progression-map" style={styles.progressionMapViewport} onClick={() => contextMenu && setContextMenu(null)}>
       <div style={styles.progressionRightControls}>
@@ -320,8 +386,11 @@ const ProgressionMap: React.FC<{
           <defs>
             {workingEdges.map((edge) => {
               const highlighted = Boolean(selectedId && connectedIds.has(edge.source_id) && connectedIds.has(edge.target_id));
-              const color = edgeColor[edge.edge_type] || '#aeb4b9';
-              const markerColor = highlighted ? (edgeHighlightColor[edge.edge_type] || color) : color;
+              const render = edgeRender.get(edge.id);
+              const color = render?.color || edgeColor[edge.edge_type] || '#aeb4b9';
+              const markerColor = highlighted
+                ? (render?.highlightColor || edgeHighlightColor[edge.edge_type] || color)
+                : color;
               const markerId = `progression-arrow-${edge.id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
               return (
                 <marker key={markerId} id={markerId} markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto">
@@ -334,20 +403,27 @@ const ProgressionMap: React.FC<{
             const source = nodes.get(edge.source_id);
             const target = nodes.get(edge.target_id);
             if (!source || !target) return null;
+            const render = edgeRender.get(edge.id);
             const x1 = source.x + nodeWidth;
             const y1 = source.y + nodeHeight / 2;
             const x2 = target.x;
             const y2 = target.y + nodeHeight / 2;
-            const color = edgeColor[edge.edge_type] || '#aeb4b9';
+            const color = render?.color || edgeColor[edge.edge_type] || '#aeb4b9';
             const highlighted = Boolean(selectedId && connectedIds.has(edge.source_id) && connectedIds.has(edge.target_id));
+            const stroke = highlighted
+              ? (render?.highlightColor || edgeHighlightColor[edge.edge_type] || color)
+              : color;
+            const offset = render
+              ? (render.index - (render.count - 1) / 2) * 9
+              : 0;
             if (Math.abs(source.x - target.x) < 1) {
-              const routeX = source.x + nodeWidth + 24;
+              const routeX = source.x + nodeWidth + 24 + offset;
               return (
                 <path
                   key={edge.id}
                   d={`M ${x1} ${y1} H ${routeX} V ${y2} H ${x2 + nodeWidth}`}
                   fill="none"
-                  stroke={highlighted ? (edgeHighlightColor[edge.edge_type] || color) : color}
+                  stroke={stroke}
                   strokeWidth={highlighted ? '4' : '2'}
                   strokeDasharray={edge.edge_type === 'stretch' ? '6 5' : undefined}
                   markerEnd={`url(#progression-arrow-${edge.id.replace(/[^a-zA-Z0-9_-]/g, '-')})`}
@@ -356,14 +432,19 @@ const ProgressionMap: React.FC<{
                 </path>
               );
             }
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const length = Math.hypot(dx, dy) || 1;
+            const offsetX = (-dy / length) * offset;
+            const offsetY = (dx / length) * offset;
             return (
               <line
                 key={edge.id}
-                x1={x1}
-                y1={y1}
-                x2={x2}
-                y2={y2}
-                stroke={highlighted ? (edgeHighlightColor[edge.edge_type] || color) : color}
+                x1={x1 + offsetX}
+                y1={y1 + offsetY}
+                x2={x2 + offsetX}
+                y2={y2 + offsetY}
+                stroke={stroke}
                 strokeWidth={highlighted ? '4' : '2'}
                 strokeDasharray={edge.edge_type === 'stretch' ? '6 5' : undefined}
                 markerEnd={`url(#progression-arrow-${edge.id.replace(/[^a-zA-Z0-9_-]/g, '-')})`}
@@ -423,8 +504,7 @@ const ProgressionMap: React.FC<{
                   </select>
                   <button type="button" onClick={() => {
                     if (!relationTargetId) return;
-                    const id = `${championship.id}_to_${relationTargetId}_${relationType}`;
-                    if (workingEdges.some((edge) => edge.id === id)) return;
+                    const id = nextProgressionEdgeId(workingEdges, championship.id, relationTargetId);
                     setWorkingEdges((current) => [...current, { id, source_id: championship.id, target_id: relationTargetId, edge_type: relationType, minimum_position: 0, requires_win: false, priority: 50, reason: '', required_tags: '', blocked_tags: '' }]);
                   }}>Add</button>
                 </label>
@@ -435,7 +515,10 @@ const ProgressionMap: React.FC<{
                   const other = championships.find((item) => item.id === (outgoing ? edge.target_id : edge.source_id));
                   return (
                     <div key={edge.id} style={styles.progressionRelationItem}>
-                      <strong>{outgoing ? '→' : '←'} {other?.name || (outgoing ? edge.target_id : edge.source_id)}</strong>
+                      <strong>
+                        <span style={{ display: 'inline-block', width: '0.7rem', height: '0.7rem', marginRight: '0.35rem', borderRadius: '2px', background: edgeRender.get(edge.id)?.color || '#aeb4b9' }} />
+                        {outgoing ? '→' : '←'} {other?.name || (outgoing ? edge.target_id : edge.source_id)}
+                      </strong>
                       <small>{edge.edge_type}{edge.reason ? ` · ${edge.reason}` : ''}</small>
                       <span>
                         <button type="button" onClick={() => {

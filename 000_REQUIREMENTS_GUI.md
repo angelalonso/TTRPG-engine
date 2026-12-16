@@ -747,6 +747,11 @@ exists. An explicit **Apply progression changes** action is required before the
 draft overwrites the active `progression_edges.csv` source; cancelling or
 closing the editor must not apply the draft automatically.
 
+A source and target championship may have more than one progression
+relationship. The map must render each connection as a separate parallel line
+with its own colour, and each edge must remain an independently editable draft
+row.
+
 ### 12.1 Add-on packs
 
 The Dataset Editor provides an **Add-on packs** section with an
