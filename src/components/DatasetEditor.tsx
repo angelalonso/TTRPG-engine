@@ -278,8 +278,16 @@ const ProgressionMap: React.FC<{
   const rowGap = 69;
   const columnWidth = nodeWidth + columnGap;
   const rowHeight = nodeHeight + rowGap;
-  const minimumStepCount = Math.max(5, ...championships.map((championship) => Math.max(1, championship.level || 1)));
-  const minimumRowCount = Math.max(3, Math.ceil(championships.length / minimumStepCount)) + 1;
+  const minimumStepCount = Math.max(
+    5,
+    ...championships.map((championship) => Math.max(1, championship.level || 1)),
+    ...initialLayout.map((layout) => Math.max(1, layout.step)),
+  );
+  const minimumRowCount = Math.max(
+    3,
+    Math.ceil(championships.length / minimumStepCount),
+    ...initialLayout.map((layout) => Math.max(0, layout.row) + 1),
+  ) + 1;
   const [stepCount, setStepCount] = useState(minimumStepCount);
   const [rowCount, setRowCount] = useState(minimumRowCount);
   const grouped = new Map<number, DatasetEditorChampionship[]>();
@@ -528,7 +536,7 @@ const ProgressionMap: React.FC<{
           <button type="button" style={styles.progressionEdgeButton} aria-label="Add progression row at the bottom" onClick={() => setRowCount((current) => current + 1)}>+</button>
           <button type="button" style={styles.progressionEdgeButton} aria-label="Remove empty progression row from the bottom" disabled={rowCount <= minimumRowCount || Object.values(slots).some((slot) => slot.row === rowCount - 1)} onClick={() => setRowCount((current) => current - 1)}>−</button>
         </div>
-        {Array.from({ length: stepCount * rowCount }, (_, index) => {
+        {Array.from({ length: (stepCount + 2) * rowCount }, (_, index) => {
           const step = Math.floor(index / rowCount);
           const row = index % rowCount;
           return (
@@ -834,23 +842,23 @@ function costsFor(price: string): CostValues {
   );
 }
 
-function imagePair(file: File | undefined): Promise<{ image_base64: string; thumbnail_base64: string }> {
+function imagePair(file: File | undefined, contain = false, outputWidth = 800, outputHeight = 600): Promise<{ image_base64: string; thumbnail_base64: string }> {
   return new Promise((resolve, reject) => {
     const canvas = document.createElement('canvas');
-    canvas.width = 800;
-    canvas.height = 600;
+     canvas.width = outputWidth;
+     canvas.height = outputHeight;
     const context = canvas.getContext('2d');
     if (!context) {
       reject(new Error('Image processing is unavailable'));
       return;
     }
     const draw = (image: HTMLImageElement) => {
-      const scale = Math.max(800 / image.naturalWidth, 600 / image.naturalHeight);
+       const scale = (contain ? Math.min : Math.max)(outputWidth / image.naturalWidth, outputHeight / image.naturalHeight);
       const width = image.naturalWidth * scale;
       const height = image.naturalHeight * scale;
       context.fillStyle = '#263238';
-      context.fillRect(0, 0, 800, 600);
-      context.drawImage(image, (800 - width) / 2, (600 - height) / 2, width, height);
+       context.fillRect(0, 0, outputWidth, outputHeight);
+       context.drawImage(image, (outputWidth - width) / 2, (outputHeight - height) / 2, width, height);
       const imageBase64 = canvas.toDataURL('image/jpeg', 0.92).split(',', 2)[1];
       const thumbnail = document.createElement('canvas');
       thumbnail.width = 400;
@@ -1381,9 +1389,11 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
   const saveRaceOrChampionship = async () => {
     setSaving(true);
     try {
-      const image = racingImageFile ? (await imagePair(racingImageFile)).image_base64 : undefined;
+       const image = racingImageFile
+         ? (await imagePair(racingImageFile, racingDialog === 'championship')).image_base64
+         : undefined;
       const organizerImage = organizerImageFile
-        ? (await imagePair(organizerImageFile)).image_base64
+         ? (await imagePair(organizerImageFile, true)).image_base64
         : undefined;
       if (racingDialog === 'race') {
         if (!rewardsAreValid(raceForm.position_rewards)) {
@@ -1501,7 +1511,7 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
         const pair = await imagePair(jobImageFile);
         request.image_base64 = pair.image_base64;
       }
-      if (jobLogoFile) request.logo_image_base64 = (await imagePair(jobLogoFile)).image_base64;
+      if (jobLogoFile) request.logo_image_base64 = (await imagePair(jobLogoFile, true)).image_base64;
       const saved = await saveDatasetJob(request);
       await refresh();
       setSelectedJobId(saved.id);
@@ -1592,7 +1602,7 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
     }
     setSaving(true);
     try {
-      if (sponsorLogoFile) request.logo_image_base64 = (await imagePair(sponsorLogoFile)).image_base64;
+      if (sponsorLogoFile) request.logo_image_base64 = (await imagePair(sponsorLogoFile, true, 512, 144)).image_base64;
       const saved = await saveDatasetSponsor(request);
       await refresh();
       setSelectedSponsorId(saved.id);
