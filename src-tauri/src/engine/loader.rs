@@ -710,8 +710,6 @@ pub struct ProgressionEdgeData {
     #[serde(default)]
     pub minimum_position: u32,
     #[serde(default)]
-    pub requires_win: bool,
-    #[serde(default)]
     pub priority: i32,
     #[serde(default)]
     pub reason: String,
@@ -1007,6 +1005,7 @@ impl PluginManifestData {
                 "normalize_result" => Ok(PluginCapability::NormalizeResult),
                 "evaluate_custom_fact" => Ok(PluginCapability::EvaluateCustomFact),
                 "provide_result" => Ok(PluginCapability::ProvideResult),
+                "provide_companion_detail" => Ok(PluginCapability::ProvideCompanionDetail),
                 _ => Err(format!("unknown capability '{value}'")),
             })
             .collect::<Result<Vec<_>, _>>()?;

@@ -641,6 +641,15 @@ The program provides generic plugin integration points for:
 - sponsor/manager extensions;
 - other dataset-defined external behavior.
 
+The generic `provide_companion_detail` capability lets a dataset-configured
+plugin provide a read-only companion detail view. For managers, the host supplies
+the authoritative current route, eligible progression edges, offers, promises,
+player status/results, progressions, and sponsor/scope data. The plugin returns a
+self-contained HTML/JS view; the engine validates the plugin envelope and rejects
+malformed output. The plugin may not mutate game state. Manager offers and
+progression eligibility remain engine-authoritative. If the plugin is missing or
+fails, the host falls back to the companion HTML and reports the error.
+
 The race-results integration supports selecting a result file, selecting the
 player, reviewing imported racers and standings, pole position, resetting or
 retrying imported data, re-reading the currently detected result file, editing

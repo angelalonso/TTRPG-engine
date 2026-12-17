@@ -288,6 +288,19 @@ input.new-game-name:focus-visible {
   border-color: var(--link-text) !important;
 }
 
+.load-screen button.load-ready {
+  background: var(--interaction-hover-background) !important;
+  border-color: var(--interaction-hover-background) !important;
+  color: var(--interaction-hover-text) !important;
+}
+
+.load-screen button.load-ready:hover:not(:disabled),
+.load-screen button.load-ready:focus-visible {
+  background: var(--interaction-hover-danger-background) !important;
+  border-color: transparent !important;
+  color: var(--interaction-hover-danger-text) !important;
+}
+
 .load-screen button.load-delete {
   color: var(--error-text) !important;
 }

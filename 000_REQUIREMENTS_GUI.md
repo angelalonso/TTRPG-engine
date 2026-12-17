@@ -367,6 +367,15 @@ sellable and do not open a catalog HTML detail view when no trophy detail is
 configured. Other dataset-defined achievement objects retain their normal
 detail behavior.
 
+When the dataset configures `manager_view_plugin_id`, the manager card's
+**View details** action opens a read-only progression path from that plugin
+instead of the static manager HTML. The engine supplies the authoritative
+current route, eligible edges, offers, promises, player status/results, and
+sponsor scope data. The plugin returns a self-contained offline HTML/JS graph
+with automatic layout. The view must not change campaign state. If the plugin is
+unavailable or fails, the current manager HTML is shown and the failure is
+reported.
+
 The program supplies the rendering and action flow. Object names, object
 types, service slots, descriptions, images, costs, and dataset-specific
 inventory tabs are supplied by the dataset.

@@ -547,8 +547,9 @@ cookbook,plugins/cookbook.py,1,provide_result;evaluate_custom_fact,generic_resul
 `entrypoint` is relative to the selected dataset and must not be absolute or
 escape it with `..`. Supported protocol and result-schema versions are
 currently both `1`. `capability` values are `normalize_result`,
-`evaluate_custom_fact`, and `provide_result`. A required plugin must have a
-valid entrypoint; missing optional entrypoints are reported as warnings.
+`evaluate_custom_fact`, `provide_result`, and `provide_companion_detail`. A
+required plugin must have a valid entrypoint; missing optional entrypoints are
+reported as warnings.
 Events may select a manifest with their optional `plugin_id` column. Unknown
 plugin references, capabilities, protocol versions, schema versions, and
 malformed paths are validation errors.

@@ -14,6 +14,7 @@ import {
   getGameState,
   getCommitmentPreview,
   getQuestJoinEligibility,
+  getManagerView,
   getEventEligibility,
   getObjectTransactionEligibility,
   getAppConfig,
@@ -1270,7 +1271,7 @@ export const App: React.FC = () => {
         const eligibility = questEligibility[quest.id];
         const metrics = `Level ${level} · 1st reward ${currency}${firstPrize.toLocaleString()} · ${paddockCred.toLocaleString()} paddock cred`;
         const edgeRequirement = edge
-          ? `${edge.requires_win ? 'Requires a win' : edge.minimum_position > 0 ? `Requires top-${edge.minimum_position}` : ''}${edge.reason ? `${edge.requires_win || edge.minimum_position > 0 ? ' · ' : ''}${edge.reason}` : ''}`
+          ? `${edge.minimum_position === 1 ? 'Requires a win' : edge.minimum_position > 0 ? `Requires top-${edge.minimum_position}` : ''}${edge.reason ? `${edge.minimum_position > 0 ? ' · ' : ''}${edge.reason}` : ''}`
           : '';
         if (joined) {
           return {
@@ -1514,6 +1515,43 @@ export const App: React.FC = () => {
       .map((activity) => catalog.events.find((event) => event.id === activity.id))
       .filter((event): event is (typeof catalog.events)[number] => Boolean(event))
       .filter((event) => event.type.toLowerCase() === 'sponsor');
+    const openCompanionHtml = (companion: (typeof companionObjects)[number]) => {
+      setSelectedDetail({
+        title: companion.name,
+        descriptionPath: companion.description_html,
+        imagePath: companion.image_path,
+        footer: null,
+      });
+    };
+    const openCompanionDetails = (companion: (typeof companionObjects)[number]) => {
+      const managerPluginConfigured = objectMatchesId(companion, managerObjectId)
+        && Boolean(getLabel(catalog, 'manager_view_plugin_id', '').trim());
+      if (!managerPluginConfigured) {
+        openCompanionHtml(companion);
+        return;
+      }
+      void getManagerView(companion.id)
+        .then((view) => {
+          setSelectedDetail({
+            title: companion.name,
+            descriptionPath: '',
+            hideDescription: true,
+            footer: null,
+            body: (
+              <iframe
+                title={`${companion.name} progression`}
+                srcDoc={view.html}
+                sandbox="allow-scripts"
+                style={{ width: '100%', height: '100%', border: 0, background: 'var(--surface-background)' }}
+              />
+            ),
+          });
+        })
+        .catch((error) => {
+          showMessage(`Unable to load manager progression: ${String(error)}`);
+          openCompanionHtml(companion);
+        });
+    };
     return (
       <div style={styles.grid}>
         <section style={{ ...styles.card, ...styles.stickyControls, gridColumn: '1 / -1' }}>
@@ -1534,12 +1572,7 @@ export const App: React.FC = () => {
             )}
             <button
               style={styles.linkButton}
-              onClick={() => setSelectedDetail({
-                title: companion.name,
-                descriptionPath: companion.description_html,
-                imagePath: companion.image_path,
-                footer: null,
-              })}
+              onClick={() => openCompanionDetails(companion)}
             >
               View details
             </button>
@@ -1556,7 +1589,7 @@ export const App: React.FC = () => {
                   return (
                     <p key={promise.id}>
                       <strong>{source?.name || promise.source_id} → {target?.name || promise.target_id}</strong>
-                      {' · '}{promise.requires_win ? 'Win required' : promise.minimum_position > 0 ? `Top ${promise.minimum_position} required` : 'Result review'}
+                      {' · '}{promise.requires_win || promise.minimum_position === 1 ? 'Win required' : promise.minimum_position > 0 ? `Top ${promise.minimum_position} required` : 'Result review'}
                       {' · Expires '}{formatHeaderDay(promise.expires_day)}
                     </p>
                   );

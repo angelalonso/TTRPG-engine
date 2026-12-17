@@ -22,7 +22,6 @@ import {
   updatePlayerProfile,
 } from '../services/tauriApi';
 import type { GameState } from '../types/game';
-import ConfirmModal from './ConfirmModal';
 import { SaveSlotsModal } from './SaveSlotsModal';
 
 interface StartupScreenProps {
@@ -42,16 +41,10 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
   const [loading, setLoading] = useState(false);
   const [loadSlots, setLoadSlots] = useState<SaveSlot[]>([]);
   const [loadModalOpen, setLoadModalOpen] = useState(false);
-  const [quitConfirmOpen, setQuitConfirmOpen] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      if (quitConfirmOpen) {
-        event.preventDefault();
-        setQuitConfirmOpen(false);
-        return;
-      }
       if (mode === 'new' || mode === 'editor') {
         event.preventDefault();
         setMode('menu');
@@ -60,7 +53,7 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mode, quitConfirmOpen]);
+  }, [mode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -179,7 +172,7 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
             <button className="startup-choice" style={styles.choice} onClick={() => { setMode('editor'); setError(''); }} disabled={loading}>
               Dataset Editor
             </button>
-            <button className="startup-choice startup-choice-exit danger-ghost" style={styles.choice} onClick={() => setQuitConfirmOpen(true)} disabled={loading}>
+            <button className="startup-choice startup-choice-exit danger-ghost" style={styles.choice} onClick={() => void getCurrentWindow().close()} disabled={loading}>
               Quit Game
             </button>
           </div>
@@ -316,17 +309,6 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
         {loading && <p>Loading...</p>}
         {error && <p role="alert" style={styles.error}>{error}</p>}
       </div>
-      {quitConfirmOpen && (
-        <ConfirmModal
-          title="Exit game?"
-          message="Are you sure you want to exit the game?"
-          secondaryLabel="Back to main"
-          confirmLabel="Exit"
-          onSecondary={() => setQuitConfirmOpen(false)}
-          onConfirm={() => void getCurrentWindow().close()}
-          onCancel={() => setQuitConfirmOpen(false)}
-        />
-      )}
       {loadModalOpen && datasets[0] && (
         <SaveSlotsModal
           mode="load"

@@ -19,6 +19,7 @@ pub enum PluginCapability {
     NormalizeResult,
     EvaluateCustomFact,
     ProvideResult,
+    ProvideCompanionDetail,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +28,7 @@ pub enum PluginOperation {
     NormalizeResult,
     EvaluateCustomFact,
     ProvideResult,
+    ProvideCompanionDetail,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -227,6 +229,7 @@ impl PluginManifest {
             PluginOperation::NormalizeResult => PluginCapability::NormalizeResult,
             PluginOperation::EvaluateCustomFact => PluginCapability::EvaluateCustomFact,
             PluginOperation::ProvideResult => PluginCapability::ProvideResult,
+            PluginOperation::ProvideCompanionDetail => PluginCapability::ProvideCompanionDetail,
         };
         if !self.supports(&capability) {
             return Err(PluginExecutionError::InvalidResponse(format!(

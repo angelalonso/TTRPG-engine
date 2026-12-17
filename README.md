@@ -479,6 +479,14 @@ through `gtr2career/plugins.csv`; it returns the initial matchmaking state using
 the standard plugin response envelope. Standalone execution opens the
 compatibility Tk window.
 
+The dataset also includes `gtr2career/plugins/manager_advisor.py`, a read-only
+manager progression view. The host invokes it through the generic
+`provide_companion_detail` capability and supplies the authoritative current
+route, eligible progression edges, offers, promises, player status/results, and
+sponsor scope data. The plugin returns a self-contained offline HTML/SVG/JS graph
+with automatic layout. It does not change the campaign state; if it is missing or
+fails, the host falls back to the manager HTML page.
+
 For standalone manual and bulk testing, see
 [`SPONSOR_PLUGIN_TESTING.md`](SPONSOR_PLUGIN_TESTING.md). The accompanying
 `tools/sponsor_test.py` command runs the fast end-to-end smoke suite, while

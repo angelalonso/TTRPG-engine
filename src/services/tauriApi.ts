@@ -104,6 +104,11 @@ export const getQuestEntryPlan = (questId: string) =>
   invoke<QuestEntryPlan>('get_quest_entry_plan', { questId });
 export const getQuestJoinEligibility = () =>
   invoke<QuestJoinEligibility[]>('get_quest_join_eligibility');
+export interface ManagerView {
+  html: string;
+}
+export const getManagerView = (companionId: string) =>
+  invoke<ManagerView>('get_manager_view', { companionId });
 export const getAppConfig = () => invoke<AppConfig>('get_app_config');
 export const saveAppConfig = (config: AppConfig) => invoke<AppConfig>('save_app_config', { config });
 export const getThemeColors = () => invoke<ThemeColors>('get_theme_colors');

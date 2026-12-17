@@ -81,7 +81,7 @@ export const SaveSlotsModal: React.FC<SaveSlotsModalProps> = ({
           {mode === 'load' && (
             <button
               type="button"
-              className="load-accent"
+              className={`load-accent${selectedSlot ? ' load-ready' : ''}`}
               style={selectedSlot ? styles.loadButton : undefined}
               disabled={busy || !selectedSlot}
               onClick={() => {
@@ -231,7 +231,7 @@ const styles: Record<string, React.CSSProperties> = {
   cellButton: { minHeight: '2.5rem', padding: '0.55rem 0.75rem', border: '1px solid var(--control-border)', borderRadius: '4px', cursor: 'pointer', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
   slotButton: { width: '100%', textAlign: 'left' },
   selectedSlotButton: { borderColor: 'var(--link-text)', boxShadow: '0 0 0 1px var(--link-text)' },
-  loadButton: { borderColor: 'var(--primary-accent)', background: 'var(--primary-accent)', color: 'var(--white-text)', fontWeight: 'bold' },
+  loadButton: { borderColor: 'var(--interaction-hover-background)', background: 'var(--interaction-hover-background)', color: 'var(--interaction-hover-text)', fontWeight: 'bold' },
   migrateButton: { borderColor: 'var(--link-text)', color: 'var(--link-text)' },
   riskButton: { borderColor: 'var(--warning-text)', color: 'var(--warning-text)' },
   deleteButton: { borderColor: 'var(--error-text)', color: 'var(--error-text)' },
