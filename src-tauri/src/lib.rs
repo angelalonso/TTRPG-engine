@@ -743,6 +743,8 @@ pub struct GameState {
     #[serde(default)]
     pub manager_sponsor_offer_expires_day: u32,
     #[serde(default)]
+    pub manager_promises: Vec<ManagerPromise>,
+    #[serde(default)]
     pub rng_state: u64,
     #[serde(default)]
     pub alarm_event_ids: Vec<String>,
@@ -1212,6 +1214,27 @@ pub struct SponsorContract {
     pub renewal_top_position: u32,
     #[serde(default)]
     pub last_review_day: u32,
+    #[serde(default)]
+    pub progression_edge_id: String,
+    #[serde(default)]
+    pub manager_promise_id: String,
+    #[serde(default)]
+    pub evaluation_races_completed: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ManagerPromise {
+    pub id: String,
+    pub edge_id: String,
+    pub source_id: String,
+    pub target_id: String,
+    pub sponsor_event_id: String,
+    pub offered_day: u32,
+    pub expires_day: u32,
+    pub status: String,
+    pub minimum_position: u32,
+    pub requires_win: bool,
+    pub fallback_route_id: String,
 }
 
 fn run_race_results_plugin(
@@ -1916,10 +1939,15 @@ fn refresh_manager_sponsor_offers(game: &mut GameState) {
                     .unwrap_or(player_step);
                 let explicit_edge = player_quest_id.is_some_and(|source_id| {
                     game.catalog.progression_edges.iter().any(|edge| {
-                        edge.source_id == source_id && edge.target_id == target_quest_id
+                        edge.source_id == source_id
+                            && edge.target_id == target_quest_id
+                            && progression_edge_result_allows(game, edge, source_id)
                     })
                 });
                 if target_step > player_step.saturating_add(1) && !explicit_edge {
+                    return None;
+                }
+                if target_step < player_step && !explicit_edge {
                     return None;
                 }
             }
@@ -1944,6 +1972,54 @@ fn refresh_manager_sponsor_offers(game: &mut GameState) {
     candidates.sort_by(|left, right| right.1.total_cmp(&left.1));
     game.manager_sponsor_offer_ids = candidates.into_iter().take(2).map(|(id, _)| id).collect();
     game.manager_sponsor_offer_expires_day = game.current_day.saturating_add(30);
+    game.manager_promises.retain(|promise| {
+        promise.expires_day > game.current_day
+            && game.manager_sponsor_offer_ids.iter().any(|id| id == &promise.sponsor_event_id)
+    });
+    let source_id = game
+        .quest_memberships
+        .iter()
+        .max_by_key(|membership| membership.joined_day)
+        .map(|membership| membership.quest_id.as_str())
+        .or_else(|| game.achievement_history.iter().max_by_key(|record| record.achieved_day).map(|record| record.championship_id.as_str()));
+    for offer_id in &game.manager_sponsor_offer_ids {
+        let Some(event) = game.catalog.events.iter().find(|event| event.id == *offer_id) else { continue; };
+        let target_id = event.sponsor_quest_id.trim();
+        let Some(edge) = source_id.and_then(|source| game.catalog.progression_edges.iter().find(|edge| edge.source_id == source && edge.target_id == target_id)) else { continue; };
+        let promise_id = format!("manager_promise_{}_{}", game.current_day, offer_id);
+        if game.manager_promises.iter().any(|promise| promise.id == promise_id) { continue; }
+        game.manager_promises.push(ManagerPromise {
+            id: promise_id,
+            edge_id: edge.id.clone(),
+            source_id: edge.source_id.clone(),
+            target_id: edge.target_id.clone(),
+            sponsor_event_id: offer_id.clone(),
+            offered_day: game.current_day,
+            expires_day: game.manager_sponsor_offer_expires_day,
+            status: "offered".into(),
+            minimum_position: edge.minimum_position,
+            requires_win: edge.requires_win,
+            fallback_route_id: String::new(),
+        });
+    }
+}
+
+fn progression_edge_result_allows(
+    game: &GameState,
+    edge: &crate::engine::loader::ProgressionEdgeData,
+    source_id: &str,
+) -> bool {
+    if !edge.requires_win && edge.minimum_position == 0 {
+        return true;
+    }
+    let result = game
+        .achievement_history
+        .iter()
+        .filter(|record| record.championship_id == source_id)
+        .min_by_key(|record| record.position);
+    let Some(result) = result else { return false; };
+    (!edge.requires_win || result.win)
+        && (edge.minimum_position == 0 || result.position <= edge.minimum_position)
 }
 
 fn consume_manager_sponsor_offer(game: &mut GameState, event_id: &str) {
@@ -4299,6 +4375,7 @@ fn create_initial_state() -> GameState {
         manager_sponsor_offer_ids: vec![],
         manager_sponsor_offer_cooldown_until_day: 0,
         manager_sponsor_offer_expires_day: 0,
+        manager_promises: vec![],
         rng_state: rand::rng().random(),
         alarm_event_ids: vec![],
         popup_categories: vec![
@@ -4367,6 +4444,7 @@ pub fn new_game_seeded(dataset_path: impl Into<String>, seed: u64) -> GameState 
         manager_sponsor_offer_ids: vec![],
         manager_sponsor_offer_cooldown_until_day: 0,
         manager_sponsor_offer_expires_day: 0,
+        manager_promises: vec![],
         rng_state: if seed == 0 { 1 } else { seed },
         alarm_event_ids: vec![],
         popup_categories: vec![
@@ -9116,6 +9194,17 @@ fn apply_sponsor_agreement(
         evaluation_races,
         renewal_top_position,
         last_review_day: 0,
+        progression_edge_id: agreement
+            .get("progression_edge_id")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        manager_promise_id: agreement
+            .get("manager_promise_id")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        evaluation_races_completed: 0,
     };
     game.sponsor_contracts.push(contract);
     game.pending_alerts.push(GameAlert {
@@ -9744,6 +9833,18 @@ fn sponsor_negotiation_action(
                 "car".into(),
                 serde_json::Value::Bool(!process.car_object_id.is_empty()),
             );
+            if let Some(promise) = game.manager_promises.iter().find(|promise| {
+                promise.sponsor_event_id == process.event_id && promise.target_id == process.target_id
+            }) {
+                agreement_object.insert(
+                    "progression_edge_id".into(),
+                    serde_json::Value::String(promise.edge_id.clone()),
+                );
+                agreement_object.insert(
+                    "manager_promise_id".into(),
+                    serde_json::Value::String(promise.id.clone()),
+                );
+            }
         }
         let stamina_cost = process.stamina_cost;
         apply_sponsor_agreement(&mut game, &agreement, stamina_cost)?;
@@ -10401,6 +10502,30 @@ fn resolve_event_result_in_place(
         player_position: player_position.unwrap_or(0),
         pole_position,
     });
+    if event.tags.split(';').any(|tag| normalized(tag) == "race") {
+        let mut evaluation_alerts = Vec::new();
+        for contract in &mut game.sponsor_contracts {
+            if contract.evaluation_races == 0
+                || !((contract.starts_day == 0 || current_day >= contract.starts_day)
+                    && (contract.expires_day == 0 || current_day < contract.expires_day))
+                || !sponsor_contract_matches_event(contract, &event)
+            {
+                continue;
+            }
+            contract.evaluation_races_completed = contract.evaluation_races_completed.saturating_add(1);
+            if contract.evaluation_races_completed >= contract.evaluation_races {
+                evaluation_alerts.push(GameAlert {
+                    id: format!("sponsor_evaluation_complete_{}_{}", contract.id, current_day),
+                    title: "Sponsor evaluation complete".into(),
+                    message: format!(
+                        "{} evaluation period complete after {} race(s). Review the partnership for renewal, promotion, or termination.",
+                        contract.sponsor_name, contract.evaluation_races_completed
+                    ),
+                });
+            }
+        }
+        game.pending_alerts.extend(evaluation_alerts);
+    }
     log_event(
         game,
         format!(

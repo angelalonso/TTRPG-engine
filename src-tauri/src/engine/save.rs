@@ -2,7 +2,7 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 
 pub const CURRENT_SAVE_VERSION: u32 = 3;
-pub const CURRENT_SCHEMA_VERSION: u32 = 10;
+pub const CURRENT_SCHEMA_VERSION: u32 = 11;
 const LEGACY_SAVE_VERSION: u32 = 1;
 const FULL_STATE_SAVE_VERSION: u32 = 2;
 
@@ -253,6 +253,10 @@ pub fn migrate_payload(mut payload: Value) -> Result<Value, String> {
                 }
             }
         }
+    }
+    if schema_version < 11 {
+        root.entry("manager_promises")
+            .or_insert_with(|| Value::Array(Vec::new()));
     }
 
     if save_version == SaveVersion::Legacy {

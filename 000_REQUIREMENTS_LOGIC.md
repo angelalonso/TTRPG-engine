@@ -153,6 +153,16 @@ recommendation layer must treat that as an applicable-result condition using the
 player's recorded event history for the source championship. A minimum final
 position of 1 represents a championship win.
 
+### 4.3 Shared progression evaluation
+
+The generic progression evaluator uses the player's active or latest completed
+route, progression step, achievement result, and configured edge requirements to
+classify a route as available, preparation, stretch, retry, or blocked. Career
+Goals and manager-arranged sponsor offers use the same progression boundary and
+explicit-edge relationships; high prize value alone must not expose a distant
+championship. Edge result requirements remain dataset data rather than
+championship-specific engine branches.
+
 ## 5. Objects and transactions
 
 The generic object model supports:

@@ -301,15 +301,14 @@ The dashboard also provides an engagement-oriented action layer:
   opportunity exists;
 - **Momentum** surfaces the latest result, reward change, and compact resource
   forecast;
-- **Career goals** lists up to three championships that are better than the
-  player's current championship. The current championship is the most recently
-  joined membership; if the player is not enrolled, it is the most recently
-  completed championship, tracked independently from later one-off events.
-  A candidate qualifies when it has a higher level, a higher first-place prize,
-  or higher paddock-cred reward. Goals are ranked by level, first-place prize,
-  and paddock cred, and the current/last championship is not repeated. Goal
-  buttons and their text use a compact size so that three goals fit without
-  increasing the section height.
+- **Career goals** prioritizes the active championship as the current objective,
+  then uses dataset-defined progression relationships and nearby progression
+  steps for next and stretch routes. If no active championship exists, the
+  latest completed achievement is used as the baseline. Edge requirements such
+  as a required win or minimum final position are shown in the goal explanation;
+  unrelated distant championships must not be promoted merely because they have
+  larger prizes. Goal buttons and their text use a compact size so that three
+  goals fit without increasing the section height.
 
 These are presentation of existing dataset and campaign state. They do not
 add separate persisted goal fields.

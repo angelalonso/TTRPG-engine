@@ -710,6 +710,8 @@ pub struct ProgressionEdgeData {
     #[serde(default)]
     pub minimum_position: u32,
     #[serde(default)]
+    pub requires_win: bool,
+    #[serde(default)]
     pub priority: i32,
     #[serde(default)]
     pub reason: String,

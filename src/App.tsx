@@ -1269,6 +1269,9 @@ export const App: React.FC = () => {
         const completed = gameState.event_history.filter((history) => events.some((event) => event.id === history.event_id)).length;
         const eligibility = questEligibility[quest.id];
         const metrics = `Level ${level} · 1st reward ${currency}${firstPrize.toLocaleString()} · ${paddockCred.toLocaleString()} paddock cred`;
+        const edgeRequirement = edge
+          ? `${edge.requires_win ? 'Requires a win' : edge.minimum_position > 0 ? `Requires top-${edge.minimum_position}` : ''}${edge.reason ? `${edge.requires_win || edge.minimum_position > 0 ? ' · ' : ''}${edge.reason}` : ''}`
+          : '';
         if (joined) {
           return {
             id: `progress:${quest.id}`,
@@ -1280,13 +1283,13 @@ export const App: React.FC = () => {
           return {
             id: `join:${quest.id}`,
             title: `Enter ${quest.name}`,
-             detail: `${edge?.reason ? `${edge.reason} · ` : ''}${metrics}`,
+             detail: `${edgeRequirement ? `${edgeRequirement} · ` : ''}${metrics}`,
           };
         }
         return {
           id: `prepare:${quest.id}`,
           title: `Prepare for ${quest.name}`,
-           detail: `${edge?.reason ? `${edge.reason} · ` : ''}${metrics}`,
+           detail: `${edgeRequirement ? `${edgeRequirement} · ` : ''}${metrics}`,
         };
       });
     const careerGoals = currentMembership && goalBaselineQuest
@@ -1544,6 +1547,22 @@ export const App: React.FC = () => {
         ))}
         {hasManager && (
           <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
+            {(gameState.manager_promises || []).length > 0 && (
+              <div style={{ ...styles.card, marginBottom: '1rem' }}>
+                <h2>Manager route promises</h2>
+                {(gameState.manager_promises || []).map((promise) => {
+                  const target = catalog.quests.find((quest) => quest.id === promise.target_id);
+                  const source = catalog.quests.find((quest) => quest.id === promise.source_id);
+                  return (
+                    <p key={promise.id}>
+                      <strong>{source?.name || promise.source_id} → {target?.name || promise.target_id}</strong>
+                      {' · '}{promise.requires_win ? 'Win required' : promise.minimum_position > 0 ? `Top ${promise.minimum_position} required` : 'Result review'}
+                      {' · Expires '}{formatHeaderDay(promise.expires_day)}
+                    </p>
+                  );
+                })}
+              </div>
+            )}
             <h2>{getLabel(catalog, 'manager_offers_name', 'Sponsor offers')}</h2>
             <p style={styles.muted}>
               {getLabel(catalog, 'manager_offer_message', 'Your manager has arranged these offers.')}

@@ -17,7 +17,7 @@ The loader also recognizes the configured historical baseline-reset range and
 adopts matching saves automatically after verifying the dataset family. Future
 revision numbers outside that explicit range remain rejected as unsupported.
 
-The current serialized format is save version **3**, schema version **10**.
+The current serialized format is save version **3**, schema version **11**.
 Version 3 adds dataset-family identity, captured purchase price, and targeted
 definition snapshots. Schema version 8 adds the persisted `dataset_addons`
 collection. Pre-v8 saves migrate with an empty add-on set. Schema version 9
@@ -25,6 +25,7 @@ adds persisted sponsor evaluation and renewal-review fields to sponsor
 contracts; older contracts migrate with no evaluation or renewal threshold.
 Schema version 10 adds repeat counts to championship achievements so repeated
 top-three finishes can display multiple stars.
+Schema version 11 adds persisted manager promise records.
 Schema version 8
 adds `achievement_history`; pre-v7 saves migrate with an empty collection and
 on-load repair backfills missing records.

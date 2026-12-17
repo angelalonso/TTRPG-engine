@@ -291,6 +291,7 @@ export interface ProgressionEdgeData {
   target_id: string;
   edge_type: string;
   minimum_position: number;
+  requires_win: boolean;
   priority: number;
   reason: string;
   required_tags: string;
@@ -501,6 +502,7 @@ export interface GameState {
   manager_sponsor_offer_ids?: string[];
   manager_sponsor_offer_cooldown_until_day?: number;
   manager_sponsor_offer_expires_day?: number;
+  manager_promises?: ManagerPromise[];
   active_encounter?: EncounterState | null;
   last_encounter_result?: EncounterResult | null;
   pending_sponsor_event_id?: string | null;
@@ -530,6 +532,25 @@ export interface SponsorContract {
   result_bonus: number;
   dnf_penalty: number;
   last_payment_day?: number;
+  evaluation_races?: number;
+  evaluation_races_completed?: number;
+  renewal_top_position?: number;
+  progression_edge_id?: string;
+  manager_promise_id?: string;
+}
+
+export interface ManagerPromise {
+  id: string;
+  edge_id: string;
+  source_id: string;
+  target_id: string;
+  sponsor_event_id: string;
+  offered_day: number;
+  expires_day: number;
+  status: string;
+  minimum_position: number;
+  requires_win: boolean;
+  fallback_route_id: string;
 }
 
 export interface EventLogEntry {
