@@ -41,6 +41,20 @@ class Gtr2CareerProgressionRequirementTests(unittest.TestCase):
             with self.subTest(kind="sponsor", id=row["id"]):
                 if row["required_license_id"]:
                     self.assertIn(row["required_license_id"], objects)
+                if row["target_championship_id"]:
+                    self.assertIn(row["target_championship_id"], quests)
+                if row["target_car_object_id"]:
+                    self.assertIn(row["target_car_object_id"], objects)
+                if row["feeder_championship_id"]:
+                    self.assertIn(row["feeder_championship_id"], quests)
+                if row["feeder_car_object_id"]:
+                    self.assertIn(row["feeder_car_object_id"], objects)
+                for item in filter(
+                    None, row["feeder_position_car_object_ids"].split(";")
+                ):
+                    _, _, car_id = item.partition(":")
+                    self.assertTrue(car_id)
+                    self.assertIn(car_id, objects)
 
     def test_licences_form_a_staged_chain_without_skipping_levels(self):
         licences = {
@@ -81,9 +95,12 @@ class Gtr2CareerProgressionRequirementTests(unittest.TestCase):
     def test_professional_sponsor_activities_require_manager_progression(self):
         events = {row["id"]: row for row in rows("events.csv")}
         self.assertEqual(events["act_sponsor_fia_ngt"]["required_license_id"], "license_international_c")
-        self.assertEqual(events["act_sponsor_fia_ngt"]["required_object_ids"], "manager_level_4")
+        self.assertEqual(events["act_sponsor_fia_ngt"]["required_object_ids"], "manager_international")
         self.assertEqual(events["act_sponsor_fia_gt"]["required_license_id"], "license_international_c")
-        self.assertEqual(events["act_sponsor_fia_gt"]["required_object_ids"], "manager_level_5")
+        self.assertEqual(events["act_sponsor_fia_gt"]["required_object_ids"], "manager_international")
+        self.assertEqual(events["act_sponsor_porsche_cup"]["required_object_ids"], "manager_national_uk")
+        self.assertEqual(events["act_sponsor_btcc"]["required_object_ids"], "manager_national_uk")
+        self.assertEqual(events["act_sponsor_hot_hatch_club"]["required_object_ids"], "manager_regional")
 
     def test_event_csv_rows_have_no_unmapped_columns(self):
         with (DATASET / "events.csv").open(encoding="utf-8", newline="") as handle:

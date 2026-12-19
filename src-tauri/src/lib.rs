@@ -107,6 +107,8 @@ pub struct AppConfig {
     pub popup_categories: Vec<String>,
     #[serde(default = "default_true")]
     pub show_hints: bool,
+    #[serde(default)]
+    pub debug_mode: bool,
 }
 
 fn default_popup_categories() -> Vec<String> {
@@ -130,6 +132,7 @@ impl Default for AppConfig {
             driver_names: Vec::new(),
             popup_categories: default_popup_categories(),
             show_hints: true,
+            debug_mode: false,
         }
     }
 }
@@ -189,6 +192,7 @@ fn read_app_config_file() -> AppConfig {
                     .collect();
             }
             "show_hints" => config.show_hints = value.eq_ignore_ascii_case("true"),
+            "debug_mode" => config.debug_mode = value.eq_ignore_ascii_case("true"),
             _ => {}
         }
     }
@@ -209,7 +213,7 @@ fn write_app_config_file(config: &AppConfig) -> Result<(), String> {
         .replace('\\', "\\\\")
         .replace('"', "\\\"");
     let contents = format!(
-        "dataset_path: \"{}\"\nfullscreen: {}\nwindow_width: {}\nwindow_height: {}\ngame_directory: \"{}\"\nresults_directory: \"{}\"\ndriver_names: [{}]\npopup_categories: [{}]\nshow_hints: {}\n",
+        "dataset_path: \"{}\"\nfullscreen: {}\nwindow_width: {}\nwindow_height: {}\ngame_directory: \"{}\"\nresults_directory: \"{}\"\ndriver_names: [{}]\npopup_categories: [{}]\nshow_hints: {}\ndebug_mode: {}\n",
         dataset_path,
         config.fullscreen,
         config.window_width,
@@ -219,6 +223,7 @@ fn write_app_config_file(config: &AppConfig) -> Result<(), String> {
         config.driver_names.iter().map(|name| format!("\"{}\"", name.replace('"', "\\\""))).collect::<Vec<_>>().join(", "),
         config.popup_categories.iter().map(|category| format!("\"{}\"", category.replace('"', "\\\""))).collect::<Vec<_>>().join(", "),
         config.show_hints,
+        config.debug_mode,
     );
     std::fs::write(app_config_path(), contents)
         .map_err(|error| format!("Cannot save cfg.yml: {error}"))
@@ -1855,20 +1860,126 @@ fn dataset_identity(dataset_path: &str, catalog: &GameCatalog) -> String {
         .to_string()
 }
 
+fn manager_rank(definition_id: &str) -> u32 {
+    match definition_id {
+        "manager_regional" | "manager" => 1,
+        "manager_national_uk" | "manager_level_2" | "manager_level_3" => 2,
+        "manager_international" | "manager_level_4" | "manager_level_5" => 3,
+        _ => 0,
+    }
+}
+
 fn manager_level(game: &GameState) -> u32 {
     game.player
         .inventory
         .iter()
-        .filter(|object| {
-            object.object_type.eq_ignore_ascii_case("companion")
-                && (object.definition_id == "manager"
-                    || object.definition_id.starts_with("manager_level_")
-                    || object.id == "manager"
-                    || object.id.starts_with("manager_level_"))
-        })
-        .map(|object| object.level.max(1))
+        .filter(|object| object.object_type.eq_ignore_ascii_case("companion"))
+        .map(|object| manager_rank(&object.definition_id).max(manager_rank(&object.id)))
         .max()
         .unwrap_or(0)
+}
+
+#[derive(Clone, Debug)]
+struct ManagerTypeRule {
+    id: String,
+    name: String,
+    min_level: u32,
+    max_level: u32,
+    sponsor_tier: String,
+    reach_above: u32,
+    penalty_per_level: f64,
+    factory_access: bool,
+}
+
+impl ManagerTypeRule {
+    fn scope_max_level(&self) -> u32 {
+        self.max_level.saturating_add(self.reach_above)
+    }
+
+    fn scope_penalty(&self, championship_level: u32) -> Option<f64> {
+        if championship_level <= self.max_level {
+            return Some(0.0);
+        }
+        if championship_level > self.scope_max_level() {
+            return None;
+        }
+        Some(
+            (championship_level - self.max_level) as f64
+                * self.penalty_per_level.max(0.0),
+        )
+    }
+}
+
+fn manager_type_for(game: &GameState, definition_id: &str) -> Option<ManagerTypeRule> {
+    let path = PathBuf::from(&game.dataset_path).join("manager_types.csv");
+    let mut reader = csv::ReaderBuilder::new()
+        .trim(csv::Trim::All)
+        .from_path(path)
+        .ok()?;
+    let headers = reader.headers().ok()?.clone();
+    reader.records().filter_map(Result::ok).find_map(|record| {
+        let value = |key: &str| {
+            headers
+                .iter()
+                .position(|header| header == key)
+                .and_then(|index| record.get(index))
+                .unwrap_or("")
+                .trim()
+        };
+        (value("manager_object_id").eq_ignore_ascii_case(definition_id)
+            || value("id").eq_ignore_ascii_case(definition_id))
+        .then(|| ManagerTypeRule {
+            id: value("id").to_string(),
+            name: value("name").to_string(),
+            min_level: value("min_level").parse().unwrap_or(1),
+            max_level: value("max_level").parse().unwrap_or(1),
+            sponsor_tier: value("sponsor_tier").to_string(),
+            reach_above: value("reach_above").parse().unwrap_or(0),
+            penalty_per_level: value("penalty_per_level").parse().unwrap_or(0.0),
+            factory_access: parse_bool(value("factory_access")),
+        })
+    })
+}
+
+fn active_manager_type(game: &GameState) -> Option<ManagerTypeRule> {
+    game.player
+        .inventory
+        .iter()
+        .filter(|object| object.object_type.eq_ignore_ascii_case("companion"))
+        .filter_map(|object| manager_type_for(game, &object.definition_id))
+        .max_by_key(|rule| (rule.max_level, rule.id.clone()))
+}
+
+fn manager_scope_penalty_for_target(
+    game: &GameState,
+    scope: &str,
+    target_id: &str,
+) -> Option<f64> {
+    let rule = active_manager_type(game)?;
+    let level = if scope.eq_ignore_ascii_case("championship") {
+        game.catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == target_id)
+            .map(|quest| quest.progression_step.unwrap_or(quest.level))
+            .unwrap_or(0)
+    } else if scope.eq_ignore_ascii_case("race") {
+        game.catalog
+            .events
+            .iter()
+            .find(|event| event.id == target_id)
+            .and_then(|event| {
+                game.catalog
+                    .quests
+                    .iter()
+                    .find(|quest| quest.id == event.quest_id)
+                    .map(|quest| quest.progression_step.unwrap_or(quest.level))
+            })
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    rule.scope_penalty(level)
 }
 
 fn latest_route_id(game: &GameState) -> Option<&str> {
@@ -1884,13 +1995,304 @@ fn latest_route_id(game: &GameState) -> Option<&str> {
         })
 }
 
+fn catalog_object<'a>(game: &'a GameState, object_id: &str) -> Option<&'a ObjectData> {
+    game.catalog
+        .objects
+        .iter()
+        .find(|object| object.id == object_id.trim())
+}
+
+fn catalog_cost_amount(game: &GameState, cost_id: &str) -> f64 {
+    let cost_id = cost_id.trim();
+    if cost_id.is_empty() {
+        return 0.0;
+    }
+    game.catalog
+        .costs
+        .iter()
+        .find(|cost| cost.id == cost_id)
+        .map(|cost| cost.amount)
+        .unwrap_or(0.0)
+}
+
+fn sponsor_net_asset_cost(game: &GameState, object_id: &str) -> f64 {
+    let Some(object) = catalog_object(game, object_id) else {
+        return 0.0;
+    };
+    let resale_initial = object.resale_initial_percent.clamp(0.0, 1.0);
+    round_up_to_five(object.price.max(0.0) * (1.0 - resale_initial))
+}
+
+fn championship_trailer_id(game: &GameState, car_id: &str) -> String {
+    let Some(car) = catalog_object(game, car_id) else {
+        return String::new();
+    };
+    car.requires_object_ids
+        .split(';')
+        .map(str::trim)
+        .find(|object_id| {
+            !object_id.is_empty()
+                && catalog_object(game, object_id).is_some_and(|object| {
+                    object.object_type.eq_ignore_ascii_case("trailer")
+                })
+        })
+        .unwrap_or("")
+        .to_string()
+}
+
+fn championship_car_id(
+    game: &GameState,
+    championship_id: &str,
+    car_id_override: Option<&str>,
+) -> String {
+    if let Some(car_id) = car_id_override.map(str::trim).filter(|value| !value.is_empty()) {
+        return car_id.to_string();
+    }
+    let mut best: Option<(f64, &str)> = None;
+    for event in game
+        .catalog
+        .events
+        .iter()
+        .filter(|event| event.quest_id == championship_id)
+    {
+        for object_id in event
+            .required_object_ids
+            .split(';')
+            .map(str::trim)
+            .filter(|object_id| !object_id.is_empty())
+        {
+            let Some(object) = catalog_object(game, object_id) else {
+                continue;
+            };
+            if !object.object_type.eq_ignore_ascii_case("vehicle") {
+                continue;
+            }
+            let candidate = (object.price, object.id.as_str());
+            if best.is_none_or(|current| {
+                candidate
+                    .0
+                    .total_cmp(&current.0)
+                    .then_with(|| candidate.1.cmp(current.1))
+                    .is_lt()
+            }) {
+                best = Some(candidate);
+            }
+        }
+    }
+    best.map(|(_, object_id)| object_id.to_string())
+        .unwrap_or_default()
+}
+
+fn championship_maintenance_cost(game: &GameState, car_id: &str) -> f64 {
+    let Some(car) = catalog_object(game, car_id) else {
+        return 0.0;
+    };
+    let slots = [
+        &car.cost_1, &car.cost_2, &car.cost_3, &car.cost_4, &car.cost_5,
+        &car.cost_6, &car.cost_7, &car.cost_8, &car.cost_9, &car.cost_10,
+        &car.cost_11, &car.cost_12, &car.cost_13, &car.cost_14, &car.cost_15,
+    ];
+    let costs: Vec<f64> = slots
+        .iter()
+        .map(|cost_id| cost_id.trim())
+        .filter(|cost_id| !cost_id.is_empty())
+        .map(|cost_id| catalog_cost_amount(game, cost_id))
+        .collect();
+    if costs.is_empty() {
+        return 0.0;
+    }
+    let tire_cost = catalog_cost_amount(game, car.cost_1.trim());
+    let oil_cost = catalog_cost_amount(game, car.cost_2.trim());
+    let brake_cost = catalog_cost_amount(game, car.cost_6.trim());
+    if tire_cost != 0.0 || oil_cost != 0.0 || brake_cost != 0.0 {
+        let tire_sets = config_f64(&game.catalog, "season_maintenance_tire_sets", 2.0).max(1.0);
+        return round_up_to_five(tire_cost * tire_sets + oil_cost + brake_cost);
+    }
+    round_up_to_five(costs.iter().sum::<f64>() * 0.25)
+}
+
+fn championship_season_cost(
+    game: &GameState,
+    championship_id: &str,
+    car_id_override: Option<&str>,
+) -> f64 {
+    let Some(quest) = game
+        .catalog
+        .quests
+        .iter()
+        .find(|quest| quest.id == championship_id)
+    else {
+        return 0.0;
+    };
+    let selected_car = championship_car_id(game, championship_id, car_id_override);
+    let trailer = if selected_car.is_empty() {
+        String::new()
+    } else {
+        championship_trailer_id(game, &selected_car)
+    };
+    let join_fee = round_up_to_five(quest.join_fee);
+    let entry_fees = round_up_to_five(
+        game.catalog
+            .events
+            .iter()
+            .filter(|event| event.quest_id == championship_id)
+            .map(|event| event.entry_fee)
+            .sum::<f64>(),
+    );
+    let car_cost = if selected_car.is_empty() {
+        0.0
+    } else {
+        sponsor_net_asset_cost(game, &selected_car)
+    };
+    let trailer_cost = if trailer.is_empty() {
+        0.0
+    } else {
+        sponsor_net_asset_cost(game, &trailer)
+    };
+    let gear_cost = round_up_to_five(
+        label(&game.catalog, "sponsor_gear_package", "")
+            .split(';')
+            .map(str::trim)
+            .filter(|object_id| !object_id.is_empty())
+            .map(|object_id| sponsor_net_asset_cost(game, object_id))
+            .sum::<f64>(),
+    );
+    let maintenance = if selected_car.is_empty() {
+        0.0
+    } else {
+        championship_maintenance_cost(game, &selected_car)
+    };
+    let living = round_up_to_five(config_f64(&game.catalog, "season_living_cost", 0.0));
+    round_up_to_five(
+        join_fee + entry_fees + car_cost + trailer_cost + gear_cost + maintenance + living,
+    )
+}
+
+fn sponsor_event_max_payout(event: &EventData) -> f64 {
+    event
+        .sponsor_payouts
+        .split(';')
+        .filter_map(|entry| entry.split_once(':'))
+        .filter_map(|(_, value)| value.trim().parse::<f64>().ok())
+        .fold(0.0, f64::max)
+}
+
+fn sponsor_event_support_value(game: &GameState, event: &EventData) -> f64 {
+    let car_id = event.sponsor_object_id.trim();
+    let mut object_ids: Vec<String> = Vec::new();
+    if !car_id.is_empty() {
+        object_ids.push(car_id.to_string());
+        let trailer = championship_trailer_id(game, car_id);
+        if !trailer.is_empty() {
+            object_ids.push(trailer);
+        }
+    }
+    object_ids.extend(
+        event
+            .sponsor_equipment_ids
+            .split(';')
+            .map(str::trim)
+            .filter(|object_id| !object_id.is_empty())
+            .map(str::to_string),
+    );
+    object_ids.sort();
+    object_ids.dedup();
+    let assets = object_ids
+        .iter()
+        .map(|object_id| sponsor_net_asset_cost(game, object_id))
+        .sum::<f64>();
+    round_up_to_five(sponsor_event_max_payout(event) + assets)
+}
+
+#[derive(Clone, Debug)]
+struct ManagerOfferMetrics {
+    route_rank: u8,
+    next_step: bool,
+    next_step_edge_id: String,
+    next_step_edge_type: String,
+    next_step_reason: String,
+    next_step_priority: i32,
+    next_step_minimum_position: u32,
+    target_level: u32,
+    season_cost: f64,
+    support_value: f64,
+    coverage: f64,
+    manager_penalty: f64,
+    effective_coverage: f64,
+}
+
+fn manager_offer_metrics(game: &GameState, event: &EventData) -> ManagerOfferMetrics {
+    let target_id = event.sponsor_quest_id.trim();
+    let source_id = latest_route_id(game).map(str::to_string);
+    let quest_step = |quest_id: &str| {
+        game.catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == quest_id)
+            .map(|quest| quest.progression_step.unwrap_or(quest.level))
+            .unwrap_or(0)
+    };
+    let target_level = quest_step(target_id);
+    let best_edge = source_id.as_deref().and_then(|source| {
+        game.catalog
+            .progression_edges
+            .iter()
+            .filter(|edge| edge.source_id == source && edge.target_id == target_id)
+            .max_by_key(|edge| (edge.priority, edge.id.clone()))
+    });
+    let next_step = best_edge.is_some();
+    let current_target = !target_id.is_empty() && source_id.as_deref() == Some(target_id);
+    let route_rank = if next_step {
+        2
+    } else if current_target {
+        1
+    } else {
+        0
+    };
+    let car_override = Some(event.sponsor_object_id.trim()).filter(|value| !value.is_empty());
+    let season_cost = if target_id.is_empty() {
+        0.0
+    } else {
+        championship_season_cost(game, target_id, car_override)
+    };
+    let support_value = sponsor_event_support_value(game, event);
+    let coverage = if season_cost > 0.0 {
+        support_value / season_cost
+    } else {
+        0.0
+    };
+    let manager_penalty = if target_id.is_empty() {
+        0.0
+    } else {
+        manager_scope_penalty_for_target(game, "championship", target_id).unwrap_or(0.0)
+    };
+    let effective_coverage = coverage * (1.0 - manager_penalty).max(0.0);
+    ManagerOfferMetrics {
+        route_rank,
+        next_step,
+        next_step_edge_id: best_edge.map(|edge| edge.id.clone()).unwrap_or_default(),
+        next_step_edge_type: best_edge.map(|edge| edge.edge_type.clone()).unwrap_or_default(),
+        next_step_reason: best_edge.map(|edge| edge.reason.clone()).unwrap_or_default(),
+        next_step_priority: best_edge.map(|edge| edge.priority).unwrap_or(0),
+        next_step_minimum_position: best_edge.map(|edge| edge.minimum_position).unwrap_or(0),
+        target_level,
+        season_cost,
+        support_value,
+        coverage,
+        manager_penalty,
+        effective_coverage,
+    }
+}
+
 fn refresh_manager_sponsor_offers(game: &mut GameState) {
     let active_manager_level = manager_level(game);
-    if active_manager_level == 0 {
+    let manager_rule = active_manager_type(game);
+    if active_manager_level == 0 || manager_rule.is_none() {
         game.manager_sponsor_offer_ids.clear();
         game.manager_sponsor_offer_expires_day = 0;
         return;
     }
+    let manager_rule = manager_rule.expect("manager rule checked above");
     if game.manager_sponsor_offer_expires_day > 0
         && game.current_day >= game.manager_sponsor_offer_expires_day
     {
@@ -1914,7 +2316,9 @@ fn refresh_manager_sponsor_offers(game: &mut GameState) {
     {
         return;
     }
-    let mut candidates: Vec<(String, f64)> = game
+    let legal_ids: HashSet<String> = legal_event_ids(game).into_iter().collect();
+    let has_current_route = latest_route_id(game).is_some();
+    let mut candidates: Vec<(String, ManagerOfferMetrics)> = game
         .catalog
         .activities
         .iter()
@@ -1923,57 +2327,49 @@ fn refresh_manager_sponsor_offers(game: &mut GameState) {
             let event = game.catalog.events.iter().find(|event| {
                 event.id == activity.id && event.event_type.eq_ignore_ascii_case("sponsor")
             })?;
-            if !legal_event_ids(game).iter().any(|id| id == &activity.id) {
+            if !legal_ids.contains(&activity.id) {
                 return None;
             }
             let target_quest_id = event.sponsor_quest_id.trim();
             if !target_quest_id.is_empty() {
-                let player_quest_id = latest_route_id(game);
-                let player_step = player_quest_id
-                    .and_then(|id| game.catalog.quests.iter().find(|quest| quest.id == id))
-                    .map(|quest| quest.progression_step.unwrap_or(quest.level))
-                    .unwrap_or(0);
+                let band_min = manager_rule.min_level;
+                let band_max = manager_rule.scope_max_level();
                 let target_step = game
                     .catalog
                     .quests
                     .iter()
                     .find(|quest| quest.id == target_quest_id)
                     .map(|quest| quest.progression_step.unwrap_or(quest.level))
-                    .unwrap_or(player_step);
-                let explicit_edge = player_quest_id.is_some_and(|source_id| {
-                    game.catalog.progression_edges.iter().any(|edge| {
-                        edge.source_id == source_id
-                            && edge.target_id == target_quest_id
-                            && progression_edge_result_allows(game, edge, source_id)
-                    })
-                });
-                if target_step > player_step.saturating_add(1) && !explicit_edge {
-                    return None;
-                }
-                if target_step < player_step && !explicit_edge {
+                    .unwrap_or(0);
+                if target_step < band_min || target_step > band_max {
                     return None;
                 }
             }
-            let max_payout = event
-                .sponsor_payouts
-                .split(';')
-                .filter_map(|entry| entry.split_once(':')?.1.trim().parse::<f64>().ok())
-                .fold(0.0, f64::max);
-            let car_value = game
-                .catalog
-                .objects
-                .iter()
-                .find(|object| object.id == event.sponsor_object_id)
-                .map(|object| object.price)
-                .unwrap_or(0.0);
-            Some((
-                activity.id.clone(),
-                max_payout + car_value + f64::from(active_manager_level) * 1_000.0,
-            ))
+            let metrics = manager_offer_metrics(game, event);
+            if has_current_route && metrics.route_rank == 0 {
+                return None;
+            }
+            Some((activity.id.clone(), metrics))
         })
         .collect();
-    candidates.sort_by(|left, right| right.1.total_cmp(&left.1));
-    game.manager_sponsor_offer_ids = candidates.into_iter().take(2).map(|(id, _)| id).collect();
+    candidates.sort_by(|(left_id, left), (right_id, right)| {
+        right
+            .route_rank
+            .cmp(&left.route_rank)
+            .then_with(|| {
+                right
+                    .effective_coverage
+                    .total_cmp(&left.effective_coverage)
+            })
+            .then_with(|| right.next_step_priority.cmp(&left.next_step_priority))
+            .then_with(|| right.coverage.total_cmp(&left.coverage))
+            .then_with(|| left_id.cmp(right_id))
+    });
+    game.manager_sponsor_offer_ids = candidates
+        .into_iter()
+        .take(2)
+        .map(|(id, _)| id)
+        .collect();
     game.manager_sponsor_offer_expires_day = game.current_day.saturating_add(30);
     game.manager_promises.retain(|promise| {
         promise.expires_day > game.current_day
@@ -2013,6 +2409,9 @@ fn refresh_manager_sponsor_offers(game: &mut GameState) {
 fn history_definition_id(game: &GameState, object_id: &str) -> String {
     if let Some(owned) = game.player.inventory.iter().find(|object| object.id == object_id) {
         return owned.definition_id.clone();
+    }
+    if game.catalog.object(object_id).is_some() {
+        return object_id.to_string();
     }
     if let Some((prefix, suffix)) = object_id.rsplit_once('_') {
         if !suffix.is_empty() && suffix.chars().all(|character| character.is_ascii_digit()) {
@@ -2059,7 +2458,83 @@ fn progression_edge_result_allows(
     result.position <= edge.minimum_position
 }
 
-fn manager_view_payload(game: &GameState, companion: &OwnedObject) -> serde_json::Value {
+fn winning_car_results(game: &GameState) -> Vec<serde_json::Value> {
+    let event_championships: HashMap<&str, &str> = game
+        .catalog
+        .events
+        .iter()
+        .filter(|event| !event.quest_id.trim().is_empty())
+        .map(|event| (event.id.as_str(), event.quest_id.as_str()))
+        .collect();
+    let mut entries = Vec::new();
+    let mut seen = HashSet::<(String, u32, String, &'static str)>::new();
+    for record in &game.achievement_history {
+        let mut cars = game
+            .event_history
+            .iter()
+            .filter(|history| {
+                event_championships.get(history.event_id.as_str()).copied()
+                    == Some(record.championship_id.as_str())
+                    && !history.object_id.trim().is_empty()
+            })
+            .map(|history| history_definition_id(game, &history.object_id))
+            .collect::<Vec<_>>();
+        cars.sort();
+        cars.dedup();
+        for car in cars {
+            if !seen.insert((
+                record.championship_id.clone(),
+                record.position,
+                car.clone(),
+                "championship",
+            )) {
+                continue;
+            }
+            entries.push(serde_json::json!({
+                "event_id": "",
+                "championship_id": &record.championship_id,
+                "car_object_id": car,
+                "position": record.position,
+                "win": record.position == 1,
+                "race_day": record.achieved_day,
+                "source": "championship",
+            }));
+        }
+    }
+    for history in &game.event_history {
+        if history.player_position != 1 || history.object_id.trim().is_empty() {
+            continue;
+        }
+        let Some(championship_id) = event_championships.get(history.event_id.as_str()) else {
+            continue;
+        };
+        let car = history_definition_id(game, &history.object_id);
+        if !seen.insert((
+            (*championship_id).to_string(),
+            1,
+            car.clone(),
+            "race",
+        )) {
+            continue;
+        }
+        entries.push(serde_json::json!({
+            "event_id": &history.event_id,
+            "championship_id": championship_id,
+            "car_object_id": car,
+            "position": 1,
+            "win": true,
+            "race_day": history.entered_day,
+            "source": "race",
+        }));
+    }
+    entries
+}
+
+fn manager_view_payload(
+    game: &GameState,
+    companion: &OwnedObject,
+    debug_mode: bool,
+) -> serde_json::Value {
     let current_route_id = latest_route_id(game);
     let current_quest = current_route_id
         .and_then(|id| game.catalog.quests.iter().find(|quest| quest.id == id));
@@ -2160,15 +2635,29 @@ fn manager_view_payload(game: &GameState, companion: &OwnedObject) -> serde_json
         .filter_map(|offer_id| {
             let event = game.catalog.events.iter().find(|event| &event.id == offer_id)?;
             let target_id = event.sponsor_quest_id.trim();
+            let metrics = manager_offer_metrics(game, event);
             Some(serde_json::json!({
                 "event_id": &event.id,
                 "name": &event.name,
                 "target_championship_id": target_id,
                 "target_name": if target_id.is_empty() { String::new() } else { quest_name(target_id) },
+                "target_level": metrics.target_level,
                 "description_html": &event.description_html,
                 "image_path": &event.image_path,
                 "sponsor_object_id": &event.sponsor_object_id,
                 "sponsor_payouts": &event.sponsor_payouts,
+                "route_rank": metrics.route_rank,
+                "next_step": metrics.next_step,
+                "next_step_edge_id": metrics.next_step_edge_id,
+                "next_step_edge_type": metrics.next_step_edge_type,
+                "next_step_reason": metrics.next_step_reason,
+                "next_step_priority": metrics.next_step_priority,
+                "next_step_minimum_position": metrics.next_step_minimum_position,
+                "season_cost": metrics.season_cost,
+                "support_value": metrics.support_value,
+                "coverage": metrics.coverage,
+                "manager_penalty": metrics.manager_penalty,
+                "effective_coverage": metrics.effective_coverage,
             }))
         })
         .collect::<Vec<_>>();
@@ -2297,6 +2786,18 @@ fn manager_view_payload(game: &GameState, companion: &OwnedObject) -> serde_json
         .find(|object| object.id == companion.definition_id)
         .map(|object| object.image_path.clone())
         .unwrap_or_default();
+    let manager_type = manager_type_for(game, &companion.definition_id).map(|rule| {
+        serde_json::json!({
+            "id": rule.id,
+            "name": rule.name,
+            "min_level": rule.min_level,
+            "max_level": rule.max_level,
+            "sponsor_tier": rule.sponsor_tier,
+            "reach_above": rule.reach_above,
+            "penalty_per_level": rule.penalty_per_level,
+            "factory_access": rule.factory_access,
+        })
+    });
     serde_json::json!({
         "companion": {
             "id": &companion.id,
@@ -2306,6 +2807,8 @@ fn manager_view_payload(game: &GameState, companion: &OwnedObject) -> serde_json
             "image_path": companion_image_path,
         },
         "dataset_path": &game.dataset_path,
+        "debug_mode": debug_mode,
+        "manager_type": manager_type,
         "player": player,
         "current": current,
         "championships": championships,
@@ -2316,12 +2819,45 @@ fn manager_view_payload(game: &GameState, companion: &OwnedObject) -> serde_json
         "sponsor_contracts": sponsor_contracts,
         "achievements": achievements,
         "results": results,
+        "winning_cars": winning_car_results(game),
     })
 }
 
 #[derive(Debug, Serialize)]
 struct ManagerView {
     html: String,
+}
+
+fn manager_view_companion(
+    game: &GameState,
+    companion_id: &str,
+) -> Result<(OwnedObject, bool), String> {
+    if let Some(owned) = game
+        .player
+        .inventory
+        .iter()
+        .find(|object| object.id == companion_id)
+        .cloned()
+    {
+        return Ok((owned, false));
+    }
+    let definition = game
+        .catalog
+        .objects
+        .iter()
+        .find(|object| object.id == companion_id)
+        .cloned()
+        .ok_or_else(|| format!("Companion not found: {companion_id}"))?;
+    if !definition.object_type.eq_ignore_ascii_case("companion")
+        || manager_rank(&definition.id) == 0
+    {
+        return Err(format!("Object is not a manager: {companion_id}"));
+    }
+    let mut preview_game = game.clone();
+    Ok((
+        build_owned_object(&definition, &mut preview_game, false, 0),
+        true,
+    ))
 }
 
 #[tauri::command]
@@ -2341,13 +2877,19 @@ fn get_manager_view(companion_id: String, state: State<'_, AppState>) -> Result<
             plugin_id
         ));
     }
-    let companion = game
-        .player
-        .inventory
-        .iter()
-        .find(|object| object.id == companion_id)
-        .ok_or_else(|| format!("Companion not found: {companion_id}"))?;
-    let payload = manager_view_payload(&game, companion);
+    let (companion, preview) = manager_view_companion(&game, &companion_id)?;
+    let mut payload = manager_view_payload(&game, &companion, read_app_config_file().debug_mode);
+    if let Some(root) = payload.as_object_mut() {
+        root.insert("preview".into(), serde_json::json!(preview));
+    }
+    if preview {
+        if let Some(player) = payload.get_mut("player").and_then(serde_json::Value::as_object_mut) {
+            player.insert(
+                "manager_level".into(),
+                serde_json::json!(companion.level.max(manager_rank(&companion.definition_id))),
+            );
+        }
+    }
     let response = manifest
         .execute_operation(
             Path::new(&game.dataset_path),
@@ -3519,19 +4061,7 @@ fn dynamic_cost_amount(game: &GameState, cost_id: &str, base: f64, source_id: &s
     }
     let id = normalized(cost_id);
     if id == "manager_monthly_fee" {
-        let manager_level = game
-            .player
-            .inventory
-            .iter()
-            .filter(|object| {
-                object.object_type.eq_ignore_ascii_case("companion")
-                    && (object.definition_id == "manager"
-                        || object.definition_id.starts_with("manager_level_"))
-            })
-            .map(|object| object.level.max(1))
-            .max()
-            .unwrap_or(1);
-        return round_calculated_value(game, base * manager_level as f64);
+        return round_calculated_value(game, base * manager_level(game).max(1) as f64);
     }
     if matches!(
         id.as_str(),
@@ -4963,11 +5493,35 @@ fn validate_player_started_event(game: &GameState, event: &EventData) -> Result<
                 event.name, required_id
             ));
         };
-        let satisfied = game
-            .player
-            .inventory
-            .iter()
-            .any(|owned| owned_satisfies_object_requirement(game, owned, definition));
+        let required_is_manager = definition.object_type.eq_ignore_ascii_case("companion")
+            && manager_rank(&definition.id) > 0;
+        let satisfied = if required_is_manager {
+            let target_quest_id = if event.sponsor_quest_id.trim().is_empty() {
+                event.quest_id.trim()
+            } else {
+                event.sponsor_quest_id.trim()
+            };
+            let target_level = game
+                .catalog
+                .quests
+                .iter()
+                .find(|quest| quest.id == target_quest_id)
+                .map(|quest| quest.progression_step.unwrap_or(quest.level))
+                .unwrap_or(0);
+            active_manager_type(game)
+                .and_then(|rule| rule.scope_penalty(target_level))
+                .is_some()
+                || game
+                    .player
+                    .inventory
+                    .iter()
+                    .any(|owned| owned_satisfies_object_requirement(game, owned, definition))
+        } else {
+            game.player
+                .inventory
+                .iter()
+                .any(|owned| owned_satisfies_object_requirement(game, owned, definition))
+        };
         if !satisfied {
             return Err(format!(
                 "Cannot start '{}': required equipment '{}' is missing.",
@@ -9590,8 +10144,18 @@ fn enrich_sponsor_negotiation_state(
     state: &mut serde_json::Value,
     game: &GameState,
     selected_target: &str,
-    selected_car: &str,
+    selected_car_id: &str,
 ) {
+    let selected_car = if selected_car_id.trim().is_empty() {
+        "No car included".to_string()
+    } else {
+        game.catalog
+            .objects
+            .iter()
+            .find(|object| object.id == selected_car_id)
+            .map(|object| object.name.clone())
+            .unwrap_or_else(|| "No car included".to_string())
+    };
     let scope = state
         .get("scope")
         .and_then(serde_json::Value::as_str)
@@ -9665,6 +10229,23 @@ fn enrich_sponsor_negotiation_state(
                 })
                 .collect()
         };
+    let supplied_car_id = state
+        .get("supplied_car_object_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let vehicle_options = if supplied_car_id.is_empty() {
+        vehicle_options
+    } else {
+        vehicle_options
+            .into_iter()
+            .filter(|option| {
+                option.get("id").and_then(serde_json::Value::as_str)
+                    == Some(supplied_car_id.as_str())
+            })
+            .collect()
+    };
     let applies_next_year = scope.eq_ignore_ascii_case("year") || scope.eq_ignore_ascii_case("career")
         || (scope.eq_ignore_ascii_case("championship")
             && target_id.is_some_and(|id| {
@@ -9696,7 +10277,7 @@ fn enrich_sponsor_negotiation_state(
         );
         object.insert(
             "selected_car".into(),
-            serde_json::Value::String(selected_car.to_string()),
+            serde_json::Value::String(selected_car),
         );
         object.insert(
             "applies_next_year".into(),
@@ -9893,8 +10474,10 @@ fn open_sponsor_negotiation(
                 .iter()
                 .find(|quest| quest.id == event.quest_id)
                 .map(|quest| match quest.level {
-                    0 | 1 => "regional",
-                    2 => "national",
+                    0 | 1 => "local",
+                    2 => "regional",
+                    3 => "national",
+                    4 => "continental",
                     _ => "world",
                 })
         })
@@ -9988,15 +10571,23 @@ fn open_sponsor_negotiation(
             "--poles",
             &poles.to_string(),
         ]);
+    let feeder_results = serde_json::to_string(&winning_car_results(&game))
+        .unwrap_or_else(|_| "[]".to_string());
+    command.args(["--feeder-results", &feeder_results]);
     if let Some(sponsor_id) = sponsor_id.filter(|value| !value.trim().is_empty()) {
         command.args(["--sponsor", sponsor_id.as_str()]);
     }
     let active_manager_level = manager_level(&game);
-    if active_manager_level > 0 {
+    if let (true, Some(scope_penalty)) = (
+        active_manager_level > 0,
+        manager_scope_penalty_for_target(&game, scope, &target_id),
+    ) {
         command.args([
             "--has-agent",
             "--agent-level",
             &active_manager_level.to_string(),
+            "--scope-penalty",
+            &scope_penalty.to_string(),
         ]);
     }
     let mut child = match command
@@ -10060,7 +10651,18 @@ fn open_sponsor_negotiation(
             .unwrap_or("Sponsor negotiation plugin failed")
             .to_string());
     }
-    enrich_sponsor_negotiation_state(&mut initial_state, &game, &target_name, "No car included");
+    if let Some(car_id) = initial_state
+        .get("supplied_car_object_id")
+        .and_then(serde_json::Value::as_str)
+    {
+        process.car_object_id = car_id.trim().to_string();
+    }
+    enrich_sponsor_negotiation_state(
+        &mut initial_state,
+        &game,
+        &target_name,
+        &process.car_object_id,
+    );
     consume_manager_sponsor_offer(&mut game, &process.event_id);
     *active_process = Some(process);
     eprintln!(
@@ -10108,7 +10710,7 @@ fn sponsor_negotiation_action(
         process.car_object_id = car_object_id.to_string();
     }
     if !action_name.is_empty() {
-        plugin_action["action_id"] = serde_json::Value::String(action_name);
+        plugin_action["action_id"] = serde_json::Value::String(action_name.clone());
     }
     let request = serde_json::to_string(&plugin_action)
         .map_err(|error| format!("Invalid sponsor negotiation action: {error}"))?;
@@ -10147,16 +10749,25 @@ fn sponsor_negotiation_action(
             .and_then(serde_json::Value::as_str)
             .unwrap_or("")
     );
+    if matches!(
+        action_name.as_str(),
+        "new_session" | "select_target" | "select_sponsor"
+    ) {
+        process.car_object_id = response
+            .get("supplied_car_object_id")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+    }
     let mut game = state.0.lock().map_err(|e| e.to_string())?;
     let selected_target = process.target_name.clone();
-    let selected_car = game
-        .catalog
-        .objects
-        .iter()
-        .find(|object| object.id == process.car_object_id)
-        .map(|object| object.name.as_str())
-        .unwrap_or("No car included");
-    enrich_sponsor_negotiation_state(&mut response, &game, &selected_target, selected_car);
+    enrich_sponsor_negotiation_state(
+        &mut response,
+        &game,
+        &selected_target,
+        &process.car_object_id,
+    );
     if response.get("status").and_then(serde_json::Value::as_str) == Some("SIGNED") {
         let mut agreement = response
             .get("agreement")
@@ -10235,6 +10846,9 @@ struct SponsorListItem {
     requires_manager: bool,
     feeder_win_required: bool,
     maximum_feeder_level: i64,
+    feeder_championship_id: String,
+    feeder_car_object_id: String,
+    feeder_position_car_object_ids: String,
     target_championship_id: String,
     target_car_object_id: String,
     renewal_top_position: i64,
@@ -10288,6 +10902,9 @@ fn list_sponsors(state: State<'_, AppState>) -> Result<Vec<SponsorListItem>, Str
             requires_manager: parse_bool(&value("requires_manager")),
             feeder_win_required: parse_bool(&value("feeder_win_required")),
             maximum_feeder_level: value("maximum_feeder_level").parse().unwrap_or_default(),
+            feeder_championship_id: value("feeder_championship_id"),
+            feeder_car_object_id: value("feeder_car_object_id"),
+            feeder_position_car_object_ids: value("feeder_position_car_object_ids"),
             target_championship_id: value("target_championship_id"),
             target_car_object_id: value("target_car_object_id"),
             renewal_top_position: value("renewal_top_position").parse().unwrap_or_default(),
@@ -11213,6 +11830,9 @@ struct DatasetEditorSponsor {
     requires_manager: bool,
     feeder_win_required: bool,
     maximum_feeder_level: i64,
+    feeder_championship_id: String,
+    feeder_car_object_id: String,
+    feeder_position_car_object_ids: String,
     target_championship_id: String,
     target_car_object_id: String,
     renewal_top_position: i64,
@@ -11464,6 +12084,9 @@ struct DatasetSponsorRequest {
     requires_manager: bool,
     feeder_win_required: bool,
     maximum_feeder_level: i64,
+    feeder_championship_id: String,
+    feeder_car_object_id: String,
+    feeder_position_car_object_ids: String,
     target_championship_id: String,
     target_car_object_id: String,
     renewal_top_position: i64,
@@ -12281,6 +12904,9 @@ fn get_dataset_editor_catalog(dataset_path: String) -> Result<DatasetEditorCatal
             requires_manager: parse_bool(row_value(row, "requires_manager")),
             feeder_win_required: parse_bool(row_value(row, "feeder_win_required")),
             maximum_feeder_level: row_value(row, "maximum_feeder_level").parse().unwrap_or_default(),
+            feeder_championship_id: row_value(row, "feeder_championship_id").into(),
+            feeder_car_object_id: row_value(row, "feeder_car_object_id").into(),
+            feeder_position_car_object_ids: row_value(row, "feeder_position_car_object_ids").into(),
             target_championship_id: row_value(row, "target_championship_id").into(),
             target_car_object_id: row_value(row, "target_car_object_id").into(),
             renewal_top_position: row_value(row, "renewal_top_position").parse().unwrap_or_default(),
@@ -12394,8 +13020,10 @@ fn save_dataset_sponsor(
         "id", "name", "tier", "interested_race_tiers", "preferred_categories",
         "base_cash", "monthly_payment", "repair_value", "brand", "minimum_xp",
         "required_license_id", "requires_manager",
-        "feeder_win_required", "maximum_feeder_level", "target_championship_id",
-        "target_car_object_id", "renewal_top_position", "logo_image_path",
+        "feeder_win_required", "maximum_feeder_level",
+        "feeder_championship_id", "feeder_car_object_id", "feeder_position_car_object_ids",
+        "target_championship_id", "target_car_object_id", "renewal_top_position",
+        "logo_image_path",
     ];
     for header in required_headers {
         if !headers.iter().any(|existing| existing == header) {
@@ -12431,6 +13059,9 @@ fn save_dataset_sponsor(
     set_row_value(&mut sponsor, "requires_manager", if request.requires_manager { "true" } else { "false" });
     set_row_value(&mut sponsor, "feeder_win_required", if request.feeder_win_required { "true" } else { "false" });
     set_row_value(&mut sponsor, "maximum_feeder_level", request.maximum_feeder_level.to_string());
+    set_row_value(&mut sponsor, "feeder_championship_id", request.feeder_championship_id.trim());
+    set_row_value(&mut sponsor, "feeder_car_object_id", request.feeder_car_object_id.trim());
+    set_row_value(&mut sponsor, "feeder_position_car_object_ids", request.feeder_position_car_object_ids.trim());
     set_row_value(&mut sponsor, "target_championship_id", request.target_championship_id.trim());
     set_row_value(&mut sponsor, "target_car_object_id", request.target_car_object_id.trim());
     set_row_value(&mut sponsor, "renewal_top_position", request.renewal_top_position.to_string());
@@ -12473,6 +13104,9 @@ fn save_dataset_sponsor(
         requires_manager: request.requires_manager,
         feeder_win_required: request.feeder_win_required,
         maximum_feeder_level: request.maximum_feeder_level,
+        feeder_championship_id: request.feeder_championship_id,
+        feeder_car_object_id: request.feeder_car_object_id,
+        feeder_position_car_object_ids: request.feeder_position_car_object_ids,
         target_championship_id: request.target_championship_id,
         target_car_object_id: request.target_car_object_id,
         renewal_top_position: request.renewal_top_position,
@@ -15209,12 +15843,12 @@ mod tests {
     }
 
     #[test]
-    fn manager_level_one_does_not_receive_professional_sponsor_offers() {
+    fn regional_manager_does_not_receive_professional_sponsor_offers() {
         let mut game = new_game_seeded(dataset_path(), 1);
         game.player
             .characteristics
             .insert("budget".into(), 100_000.0);
-        buy_object_for_sim(&mut game, "manager").expect("manager should be affordable");
+        buy_object_for_sim(&mut game, "manager_regional").expect("manager should be affordable");
 
         refresh_manager_sponsor_offers(&mut game);
 
@@ -15345,17 +15979,17 @@ mod tests {
         let mut game = new_game_seeded(dataset_path(), 1);
         assert!(!championship_round_awards_points(
             &game,
-            "hh300_championship",
+            "hot_hatch_300_championship",
             "hh300_championship_test_day"
         ));
         assert!(!championship_round_awards_points(
             &game,
-            "hh300_championship",
+            "hot_hatch_300_championship",
             "hh300_championship_prelude"
         ));
         assert!(championship_round_awards_points(
             &game,
-            "hh300_championship",
+            "hot_hatch_300_championship",
             "hh300_championship_round_1"
         ));
 
@@ -15371,7 +16005,7 @@ mod tests {
         }];
         let standings = calculate_championship_standings(
             &game,
-            "hh300_championship",
+            "hot_hatch_300_championship",
             "hh300_championship_prelude",
             Some(1),
             &[],
@@ -15386,7 +16020,7 @@ mod tests {
         game.player
             .characteristics
             .insert("budget".into(), 10_000.0);
-        buy_object_for_sim(&mut game, "manager").expect("manager should be affordable");
+        buy_object_for_sim(&mut game, "manager_regional").expect("manager should be affordable");
         game.current_day = 30;
         game.manager_sponsor_offer_ids = vec!["act_sponsor_fia_gt".into()];
         game.manager_sponsor_offer_expires_day = 30;
@@ -15403,12 +16037,12 @@ mod tests {
         let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 1);
         game.player.characteristics.insert("budget".into(), 1.0);
 
-        let error = buy_object_for_sim(&mut game, "manager")
+        let error = buy_object_for_sim(&mut game, "manager_regional")
             .expect_err("manager purchase should be blocked by budget");
 
         assert_eq!(
             error,
-            "Cannot acquire 'Manager - Level 1': you don't have enough money"
+            "Cannot acquire 'Regional Manager': you don't have enough money"
         );
     }
 
@@ -15454,6 +16088,13 @@ mod tests {
             quest_id: "fiesta_st_cup".into(),
             joined_day: game.current_day,
         });
+        let manager = game
+            .catalog
+            .object("manager_regional")
+            .cloned()
+            .expect("Regional Manager should exist");
+        let owned_manager = build_owned_object(&manager, &mut game, false, 0);
+        game.player.inventory.push(owned_manager);
         let sponsor = game
             .catalog
             .events
@@ -15481,6 +16122,13 @@ mod tests {
             quest_id: "fiesta_st_cup".into(),
             joined_day: game.current_day,
         });
+        let manager = game
+            .catalog
+            .object("manager_regional")
+            .cloned()
+            .expect("Regional Manager should exist");
+        let owned_manager = build_owned_object(&manager, &mut game, false, 0);
+        game.player.inventory.push(owned_manager);
         let license = game
             .catalog
             .objects
@@ -17096,7 +17744,7 @@ mod tests {
         let record = game
             .achievement_history
             .iter()
-            .find(|record| record.championship_id == "hh200_championship")
+            .find(|record| record.championship_id == "hot_hatch_200_championship")
             .expect("completed championship should be backfilled");
         assert_eq!(record.position, 1);
         assert_eq!(record.achieved_day, 1009);
@@ -17104,13 +17752,13 @@ mod tests {
             .player
             .inventory
             .iter()
-            .any(|object| object.definition_id == "trophy_hh200_championship_1_level_1"));
+            .any(|object| object.definition_id == "trophy_hot_hatch_200_championship_1_level_1"));
 
         let duplicate = game
             .player
             .inventory
             .iter()
-            .find(|object| object.definition_id == "trophy_hh200_championship_1_level_1")
+            .find(|object| object.definition_id == "trophy_hot_hatch_200_championship_1_level_1")
             .cloned()
             .expect("trophy should exist");
         game.player.inventory.push(duplicate);
@@ -17119,7 +17767,7 @@ mod tests {
             game.player
                 .inventory
                 .iter()
-                .filter(|object| object.definition_id == "trophy_hh200_championship_1_level_1")
+                .filter(|object| object.definition_id == "trophy_hot_hatch_200_championship_1_level_1")
                 .count(),
             1
         );
@@ -17138,7 +17786,7 @@ mod tests {
             .state
             .achievement_history
             .iter()
-            .find(|record| record.championship_id == "hh200_championship")
+            .find(|record| record.championship_id == "hot_hatch_200_championship")
             .expect("HH200 achievement should be repaired");
         assert_eq!(record.position, 1);
         assert_eq!(
@@ -17177,7 +17825,7 @@ mod tests {
                 .player
                 .inventory
                 .iter()
-                .filter(|object| object.definition_id == "trophy_hh200_championship_1_level_1")
+                .filter(|object| object.definition_id == "trophy_hot_hatch_200_championship_1_level_1")
                 .count(),
             1
         );
@@ -17628,7 +18276,7 @@ mod artificial_saves {
             add_object(&mut game, "sparco_prime_r", 1_520);
             add_object(&mut game, "alpinestars_tech1_race_v3", 1_520);
             add_object(&mut game, "sparco_rg7", 1_520);
-            add_object(&mut game, "manager", 1_520);
+            add_object(&mut game, "manager_national_uk", 1_520);
             add_object(&mut game, "porsche_cup_996", 1_520);
 
             let (xp_a, day_a) = record_season(
@@ -17711,7 +18359,7 @@ mod artificial_saves {
             add_object(&mut game, "sparco_prime_r", 1_894);
             add_object(&mut game, "alpinestars_tech1_race_v3", 1_894);
             add_object(&mut game, "sparco_rg7", 1_894);
-            add_object(&mut game, "manager_level_2", 1_894);
+            add_object(&mut game, "manager_international", 1_894);
             add_object(&mut game, "motorhome", 1_894);
             add_object(&mut game, "porsche_911_rsr", 1_894);
 
@@ -17761,19 +18409,19 @@ mod artificial_saves {
             join(&mut game, "fia_n_gt_championship", 1_860);
             add_sponsor(
                 &mut game,
-                "porsche_motorsport",
-                "Porsche Motorsport",
+                "european_meridian",
+                "Meridian Mobile",
                 "continental",
                 "continental",
                 "fia_n_gt_championship",
                 "FIA N-GT Championship",
                 1_894,
                 2_259,
-                12_000.0,
-                2_000.0,
-                0.40,
-                9_000.0,
-                3_500.0,
+                18_000.0,
+                1_800.0,
+                0.25,
+                6_000.0,
+                2_500.0,
             );
             finish(
                 game,
@@ -17804,7 +18452,7 @@ mod artificial_saves {
             add_object(&mut game, "sparco_prime_r", 2_259);
             add_object(&mut game, "alpinestars_tech1_race_v3", 2_259);
             add_object(&mut game, "sparco_rg7", 2_259);
-            add_object(&mut game, "manager_level_3", 2_259);
+            add_object(&mut game, "manager_international", 2_259);
             add_object(&mut game, "porsche_911_gt2_993", 2_259);
 
             let (xp_a, day_a) = record_season(
@@ -17914,8 +18562,7 @@ mod manager_view_plugin_tests {
                 .iter()
                 .find(|object| {
                     object.object_type.eq_ignore_ascii_case("companion")
-                        && (object.definition_id == "manager"
-                            || object.definition_id.starts_with("manager_level_"))
+                        && object.definition_id.starts_with("manager")
                 })
                 .unwrap_or_else(|| panic!("{file} has no manager"));
             let plugin_id = label(&state.catalog, "manager_view_plugin_id", "").trim().to_string();
@@ -17929,25 +18576,395 @@ mod manager_view_plugin_tests {
                 manifest.supports(&engine::plugin::PluginCapability::ProvideCompanionDetail),
                 "{file}: capability missing"
             );
-            let payload = manager_view_payload(&state, companion);
-            let response = manifest
-                .execute_operation(
-                    Path::new(&state.dataset_path),
-                    engine::plugin::PluginOperation::ProvideCompanionDetail,
-                    payload,
-                    engine::plugin::PluginExecutionLimits::default(),
-                )
-                .unwrap_or_else(|error| panic!("{file}: {error}"));
-            let html = response
-                .results
-                .iter()
-                .find(|result| result.id == "manager_path")
-                .and_then(|result| result.value.get("html"))
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_else(|| panic!("{file}: no manager_path html"));
-            assert!(html.contains("Manager progression"));
-            assert!(html.contains("class=\"node"), "{file}: no progression nodes");
-            assert!(html.contains("class=\"edge"), "{file}: no progression edges");
+            for debug_mode in [true, false] {
+                let payload = manager_view_payload(&state, companion, debug_mode);
+                assert_eq!(
+                    payload.get("debug_mode").and_then(serde_json::Value::as_bool),
+                    Some(debug_mode)
+                );
+                let response = manifest
+                    .execute_operation(
+                        Path::new(&state.dataset_path),
+                        engine::plugin::PluginOperation::ProvideCompanionDetail,
+                        payload.clone(),
+                        engine::plugin::PluginExecutionLimits::default(),
+                    )
+                    .unwrap_or_else(|error| panic!("{file}: {error}"));
+                let html = response
+                    .results
+                    .iter()
+                    .find(|result| result.id == "manager_path")
+                    .and_then(|result| result.value.get("html"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_else(|| panic!("{file}: no manager_path html"));
+                if debug_mode {
+                    assert!(html.contains("Manager progression"));
+                    assert!(html.contains("manager-coverage"), "{file}: no coverage section");
+                    assert!(html.contains("class=\"node"), "{file}: no progression nodes");
+                    assert!(html.contains("class=\"edge"), "{file}: no progression edges");
+                } else {
+                    assert!(html.contains("Next step"), "{file}: no next step panel");
+                    assert!(html.contains("If it does not succeed"), "{file}: no side moves panel");
+                    assert!(!html.contains("class=\"node"), "{file}: debug graph leaked into focus view");
+                    assert!(html.contains("manager-coverage"), "{file}: no coverage section");
+                    if file == "career_02_radical.db" {
+                        assert!(html.contains("Formula Ford Championship"), "{file}: missing level 2 championship");
+                        assert!(html.contains("Porsche Cup Championship"), "{file}: missing level 3 championship");
+                        assert!(html.contains("Apex Dynamics Motorsport"), "{file}: missing national sponsor");
+                        assert!(html.contains("British Racing Fuels"), "{file}: missing national fuel sponsor");
+                        assert!(!html.contains("World Apex Lubricants"), "{file}: world sponsor leaked into national coverage");
+                        assert!(!html.contains("Porsche Motorsport — N-GT"), "{file}: factory deal leaked before feeder win");
+                    } else {
+                        assert!(html.contains("FIA GT Championship"), "{file}: missing level 5 championship");
+                        assert!(html.contains("World Apex Lubricants"), "{file}: missing world sponsor");
+                        assert!(!html.contains("Local Repairmen Group"), "{file}: local sponsor leaked into international coverage");
+                        if file == "career_03_porsche_cup.db" {
+                            assert!(html.contains("Meridian Mobile"), "{file}: missing continental sponsor");
+                            assert!(html.contains("Porsche Motorsport — N-GT"), "{file}: missing Porsche N-GT factory deal");
+                            assert!(html.contains("supplies Porsche 911 RSR"), "{file}: missing supplied N-GT car");
+                        }
+                        if file == "career_04_ngt.db" {
+                            assert!(html.contains("World Apex Lubricants"), "{file}: missing world sponsor");
+                            assert!(html.contains("Porsche Motorsport — GT"), "{file}: missing Porsche GT factory deal");
+                            assert!(html.contains("supplies Porsche 911 GT2 (993)"), "{file}: missing supplied GT car");
+                        }
+                    }
+                    if file == "career_02_radical.db" {
+                        let mut regional_payload = payload.clone();
+                        regional_payload["player"]["manager_level"] = serde_json::json!(1);
+                        regional_payload["companion"]["level"] = serde_json::json!(1);
+                        regional_payload["manager_type"] = serde_json::json!({
+                            "id": "regional",
+                            "name": "Regional Manager",
+                            "min_level": 1,
+                            "max_level": 1,
+                            "sponsor_tier": "regional",
+                            "reach_above": 1,
+                            "penalty_per_level": 0.20,
+                            "factory_access": false
+                        });
+                        let regional_response = manifest
+                            .execute_operation(
+                                Path::new(&state.dataset_path),
+                                engine::plugin::PluginOperation::ProvideCompanionDetail,
+                                regional_payload,
+                                engine::plugin::PluginExecutionLimits::default(),
+                            )
+                            .unwrap_or_else(|error| panic!("{file}: regional: {error}"));
+                        let regional_html = regional_response
+                            .results
+                            .iter()
+                            .find(|result| result.id == "manager_path")
+                            .and_then(|result| result.value.get("html"))
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or_default();
+                        assert!(regional_html.contains("Amateur Championship"));
+                        assert!(regional_html.contains("Formula Ford Championship"));
+                        assert!(regional_html.contains("Local Repairmen Group"));
+                        assert!(!regional_html.contains("BTCC 1997"));
+                        assert!(!regional_html.contains("Apex Dynamics Motorsport"));
+                    }
+                }
+            }
         }
+    }
+
+    #[test]
+    fn manager_view_porsche_ngt_uses_second_to_fifth_placed_car() {
+        let path = Path::new(DATASET).join("saves").join("career_03_porsche_cup.db");
+        let connection = Connection::open(&path).expect("save opens");
+        let raw: String = connection
+            .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| row.get(0))
+            .expect("payload");
+        let mut state = migrate_save_payload_to_state(&raw, DATASET).expect("save loads");
+        for record in &mut state.achievement_history {
+            if record.championship_id == "porsche_cup_championship" {
+                record.position = 3;
+                record.win = false;
+            }
+        }
+        let companion = state
+            .player
+            .inventory
+            .iter()
+            .find(|object| {
+                object.object_type.eq_ignore_ascii_case("companion")
+                    && object.definition_id.starts_with("manager")
+            })
+            .expect("manager companion");
+        let payload = manager_view_payload(&state, companion, false);
+        let plugin_id = label(&state.catalog, "manager_view_plugin_id", "").trim().to_string();
+        let manifest = state
+            .catalog
+            .plugin_manifest(&plugin_id)
+            .expect("plugin manifest parses")
+            .expect("plugin manifest exists");
+        let response = manifest
+            .execute_operation(
+                Path::new(&state.dataset_path),
+                engine::plugin::PluginOperation::ProvideCompanionDetail,
+                payload,
+                engine::plugin::PluginExecutionLimits::default(),
+            )
+            .expect("plugin run");
+        let html = response
+            .results
+            .iter()
+            .find(|result| result.id == "manager_path")
+            .and_then(|result| result.value.get("html"))
+            .and_then(serde_json::Value::as_str)
+            .expect("manager html");
+        assert!(html.contains("Porsche Motorsport — N-GT"));
+        assert!(html.contains("supplies Porsche 911 RS<"), "third place should supply the RS");
+        assert!(!html.contains("supplies Porsche 911 RSR"), "third place should not supply the RSR");
+    }
+}
+
+#[cfg(test)]
+mod manager_band_tests {
+    use super::*;
+
+    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+
+    #[test]
+    fn national_manager_offers_prioritize_configured_next_steps() {
+        let path = Path::new(DATASET).join("saves").join("Angel.db");
+        let connection = Connection::open(&path).expect("save opens");
+        let raw: String = connection
+            .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| row.get(0))
+            .expect("payload");
+        let mut game = migrate_save_payload_to_state(&raw, DATASET).expect("save loads");
+        game.player
+            .characteristics
+            .insert("budget".into(), 1_000_000.0);
+        if !game
+            .player
+            .inventory
+            .iter()
+            .any(|object| object.definition_id == "manager_national_uk")
+        {
+            buy_object_for_sim(&mut game, "manager_national_uk").expect("national manager");
+        }
+        game.manager_sponsor_offer_ids.clear();
+        game.manager_sponsor_offer_expires_day = 0;
+        game.manager_sponsor_offer_cooldown_until_day = 0;
+
+        refresh_manager_sponsor_offers(&mut game);
+
+        assert_eq!(
+            game.manager_sponsor_offer_ids,
+            vec!["act_sponsor_btcc", "act_sponsor_porsche_cup"],
+            "next-step offers should exclude distant championships and rank by season-cost coverage"
+        );
+        assert!(!game.manager_sponsor_offer_ids.iter().any(|id| {
+            matches!(
+                id.as_str(),
+                "act_sponsor_fia_ngt" | "act_sponsor_british_gto" | "act_sponsor_hot_hatch_300"
+            )
+        }));
+    }
+
+    #[test]
+    fn manager_offers_without_a_route_rank_by_season_cost_coverage() {
+        let mut game = new_game_seeded(DATASET, 1);
+        game.player
+            .characteristics
+            .insert("budget".into(), 100_000.0);
+        buy_object_for_sim(&mut game, "manager_regional").expect("regional manager");
+        game.manager_sponsor_offer_ids.clear();
+        game.manager_sponsor_offer_cooldown_until_day = 0;
+
+        refresh_manager_sponsor_offers(&mut game);
+
+        assert_eq!(
+            game.manager_sponsor_offer_ids,
+            vec![
+                "act_sponsor_ford_fiesta_national",
+                "act_sponsor_honda_civic_national"
+            ],
+            "without a baseline route the best-covered eligible offers are selected first"
+        );
+    }
+
+    #[test]
+    fn manager_offers_fall_back_to_the_current_championship() {
+        let mut game = new_game_seeded(DATASET, 1);
+        game.player
+            .characteristics
+            .insert("budget".into(), 100_000.0);
+        buy_object_for_sim(&mut game, "manager_regional").expect("regional manager");
+        game.quest_memberships.push(QuestMembership {
+            quest_id: "fiesta_st_cup".into(),
+            joined_day: 1,
+        });
+        game.manager_sponsor_offer_ids.clear();
+        game.manager_sponsor_offer_cooldown_until_day = 0;
+
+        refresh_manager_sponsor_offers(&mut game);
+
+        assert_eq!(
+            game.manager_sponsor_offer_ids,
+            vec![
+                "act_sponsor_ford_fiesta_national",
+                "act_sponsor_ford_fiesta_club"
+            ]
+        );
+    }
+
+    #[test]
+    fn manager_offer_metrics_match_the_shared_season_cost_model() {
+        let game = new_game_seeded(DATASET, 1);
+        let porsche_cup = game
+            .catalog
+            .events
+            .iter()
+            .find(|event| event.id == "act_sponsor_porsche_cup")
+            .expect("Porsche Cup sponsor event");
+        let metrics = manager_offer_metrics(&game, porsche_cup);
+        assert_eq!(metrics.season_cost, 46_620.0);
+        assert_eq!(metrics.support_value, 45_535.0);
+        assert!((metrics.coverage - (45_535.0 / 46_620.0)).abs() < 1e-9);
+        assert_eq!(
+            championship_season_cost(
+                &game,
+                "fia_n_gt_championship",
+                Some("porsche_911_rs")
+            ),
+            113_580.0
+        );
+        assert_eq!(
+            championship_season_cost(
+                &game,
+                "fia_n_gt_championship",
+                Some("porsche_911_rsr")
+            ),
+            114_830.0
+        );
+    }
+
+    #[test]
+    fn manager_offers_stay_inside_the_manager_band() {
+        for (file, min_level, max_level) in [
+            ("career_02_radical.db", 2, 4),
+            ("career_03_porsche_cup.db", 4, 5),
+            ("career_04_ngt.db", 4, 5),
+        ] {
+            let path = Path::new(DATASET).join("saves").join(file);
+            let connection = Connection::open(&path).expect("save opens");
+            let raw: String = connection
+                .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| row.get(0))
+                .expect("payload");
+            let mut game = migrate_save_payload_to_state(&raw, DATASET).expect("save loads");
+            refresh_manager_sponsor_offers(&mut game);
+            assert!(
+                !game.manager_sponsor_offer_ids.is_empty(),
+                "{file}: no manager offers"
+            );
+            for offer_id in &game.manager_sponsor_offer_ids {
+                let target_id = game
+                    .catalog
+                    .events
+                    .iter()
+                    .find(|event| &event.id == offer_id)
+                    .map(|event| event.sponsor_quest_id.trim())
+                    .expect("offer event exists");
+                let level = game
+                    .catalog
+                    .quests
+                    .iter()
+                    .find(|quest| quest.id == target_id)
+                    .map(|quest| quest.progression_step.unwrap_or(quest.level))
+                    .expect("target quest exists");
+                assert!(
+                    (min_level..=max_level).contains(&level),
+                    "{file}: offer {offer_id} targets level {level}"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod manager_preview_tests {
+    use super::*;
+
+    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+
+    #[test]
+    fn unowned_manager_preview_uses_its_own_coverage() {
+        let path = Path::new(DATASET).join("saves").join("career_01_lower_tiers.db");
+        let connection = Connection::open(&path).expect("save opens");
+        let raw: String = connection
+            .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| row.get(0))
+            .expect("payload");
+        let state = migrate_save_payload_to_state(&raw, DATASET).expect("save loads");
+        let (preview, is_preview) = manager_view_companion(&state, "manager_national_uk")
+            .expect("catalog manager preview resolves");
+        assert!(is_preview);
+        let mut payload = manager_view_payload(&state, &preview, false);
+        payload["preview"] = serde_json::json!(true);
+        let plugin_id = label(&state.catalog, "manager_view_plugin_id", "").trim().to_string();
+        let manifest = state
+            .catalog
+            .plugin_manifest(&plugin_id)
+            .expect("plugin manifest parses")
+            .expect("plugin manifest exists");
+        let response = manifest
+            .execute_operation(
+                Path::new(&state.dataset_path),
+                engine::plugin::PluginOperation::ProvideCompanionDetail,
+                payload,
+                engine::plugin::PluginExecutionLimits::default(),
+            )
+            .expect("preview plugin run");
+        let html = response
+            .results
+            .iter()
+            .find(|result| result.id == "manager_path")
+            .and_then(|result| result.value.get("html"))
+            .and_then(serde_json::Value::as_str)
+            .expect("manager html");
+        assert!(html.contains("Manager preview"));
+        assert!(html.contains("Championships"));
+        assert!(html.contains("Formula Ford Championship"));
+        assert!(html.contains("FIA N-GT Championship"));
+        assert!(html.contains("extended reach"));
+        assert!(html.contains("Hot Hatch 300 Championship → Formula Ford Championship"));
+        assert!(!html.contains("Apex Dynamics Motorsport"));
+        assert!(!html.contains("Manager coverage"));
+    }
+}
+
+#[cfg(test)]
+mod manager_scope_tests {
+    use super::*;
+
+    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+
+    #[test]
+    fn manager_out_of_band_reach_comes_from_dataset() {
+        let mut regional = new_game_seeded(DATASET, 1);
+        regional.player.characteristics.insert("budget".into(), 10_000.0);
+        buy_object_for_sim(&mut regional, "manager_regional").expect("regional manager");
+        assert_eq!(
+            manager_scope_penalty_for_target(&regional, "championship", "hot_hatch_300_championship"),
+            Some(0.2)
+        );
+        assert_eq!(
+            manager_scope_penalty_for_target(&regional, "championship", "porsche_cup_championship"),
+            None
+        );
+
+        let mut national = new_game_seeded(DATASET, 1);
+        national.player.characteristics.insert("budget".into(), 20_000.0);
+        buy_object_for_sim(&mut national, "manager_national_uk").expect("national manager");
+        assert_eq!(
+            manager_scope_penalty_for_target(&national, "championship", "fia_n_gt_championship"),
+            Some(0.2)
+        );
+        assert_eq!(
+            manager_scope_penalty_for_target(&national, "championship", "fia_gt_championship"),
+            None
+        );
     }
 }

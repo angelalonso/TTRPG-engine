@@ -24,11 +24,9 @@ trophy_formula_ford,achievements,Formula Ford Trophy,0,,,,,,,,,,,,,,,,0,0,0,0,0,
 trophies,achievements,Trophies,0,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/object.html,0,,,,0,,,,0,
 business_proposal,equipment,Business Proposal,0,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/object.html,0,,,,0,,,,0,
 lower_cost,equipment,Lower Cost Offer,0,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/object.html,0,,,,0,,,,0,
-manager,companion,Manager - Level 1,5000,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/manager.html,0,,,0,0,0,img/manager.jpeg,,0,1
-manager_level_2,companion,Manager - Level 2,10000,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/manager_level_2.html,0,,,,0,0,img/manager_level_2.jpeg,,0,2
-manager_level_3,companion,Manager - Level 3,15000,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/manager_level_3.html,0,,,,0,0,img/manager_level_3.jpeg,,0,3
-manager_level_4,companion,Manager - Level 4,20000,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/manager_level_4.html,0,,,,0,0,img/manager_level_4.jpeg,,0,4
-manager_level_5,companion,Manager - Level 5,25000,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/manager_level_5.html,0,,,,0,0,img/manager_level_5.jpeg,,0,5
+manager_regional,companion,Regional Manager,5000,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/manager_regional.html,0,,,0,0,0,./img/manager_regional.jpeg,,0,1
+manager_national_uk,companion,National UK Manager,15000,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/manager_national_uk.html,0,,,0,0,0,./img/manager_national_uk.jpeg,,0,2
+manager_international,companion,International Manager,30000,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/manager_international.html,0,,,0,0,0,./img/manager_international.jpeg,,0,3
 open_trailer,trailer,Open Trailer,5000,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/open_trailer.html,0,,,,0,1,./img/trailer_open.jpeg,trailer,0,1
 enclosed_trailer,trailer,Closed Trailer,25000,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/closed_trailer.html,0,,,,0,3,./img/trailer_closed.jpeg,trailer,0,2
 motorhome,trailer,Motorhome,90000,,,,,,,,,,,,,,,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.75,0.9,0.1,,,./html/motorhome.html,0,,,,0,5,./img/trailer_motorhome.jpeg,trailer,0,3

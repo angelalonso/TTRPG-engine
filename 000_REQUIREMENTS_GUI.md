@@ -367,14 +367,34 @@ sellable and do not open a catalog HTML detail view when no trophy detail is
 configured. Other dataset-defined achievement objects retain their normal
 detail behavior.
 
+Managers are available in three dataset-defined types. A **Regional Manager**
+covers level 1 championships and local/regional sponsors, a **National UK
+Manager** covers level 2–3 championships and national sponsors, and an
+**International Manager** covers level 4–5 championships and continental/world
+sponsors. Higher-ranked managers retain access to lower sponsor tiers. A manager
+may also reach a limited number of championship levels above its native band,
+as configured by `manager_types.csv`; those extended-reach championships are
+shown with their configured influence penalty.
+Manager coverage also shows each championship's estimated season cost and
+whether a sponsor's budget covers that cost fully or partially. Season cost
+includes the join fee, event entry fees, scheduled maintenance, and the net
+cost of a provided car, trailer, and upper-class race gear.
+All money values shown by the manager and sponsor views are rounded up to
+multiples of five.
+
 When the dataset configures `manager_view_plugin_id`, the manager card's
 **View details** action opens a read-only progression path from that plugin
 instead of the static manager HTML. The engine supplies the authoritative
 current route, eligible edges, offers, promises, player status/results, and
-sponsor scope data. The plugin returns a self-contained offline HTML/JS graph
-with automatic layout. The view must not change campaign state. If the plugin is
-unavailable or fails, the current manager HTML is shown and the failure is
-reported.
+sponsor scope data. Every manager view begins with a coverage table generated
+from the current championship list and `sponsors.csv`, listing the
+championships and sponsor packages that manager type can handle. With debug
+mode enabled, the plugin also returns a self-contained offline HTML/JS graph
+with automatic layout plus the full supporting detail. With debug mode
+disabled, it shows the coverage table, the recommended next step, that step's
+requirements, and alternative side moves if the recommended step is not
+achieved. The view must not change campaign state. If the plugin is unavailable
+or fails, the current manager HTML is shown and the failure is reported.
 
 The program supplies the rendering and action flow. Object names, object
 types, service slots, descriptions, images, costs, and dataset-specific
@@ -437,7 +457,7 @@ recommendations consistently across the Market car list, Events/Races, and
 Championships.
 
 `progression_tier` is a presentation and comparison value. It is not a price,
-licence requirement, manager level, or automatic eligibility gate. Missing
+licence requirement, manager type, or automatic eligibility gate. Missing
 values remain visible as unclassified rather than being inferred from display
 names or prices. Actual availability continues to use the configured
 requirements and licence checks.
@@ -607,7 +627,16 @@ requirements, and start/stop actions.
 The Sponsor tab can show sponsor funds, initial payment, recurring payment,
 repair coverage, supplied objects, requirements, and negotiation actions.
 Manager-arranged sponsor offers are limited to at most two simultaneous offers;
-when fewer than two configured offers are available, fewer may be shown.
+when fewer than two configured offers are available, fewer may be shown. The
+Companion tab preserves the engine's priority order for those offers: a
+configured next-step championship comes first, followed by estimated
+season-cost coverage, then the current championship if no better next step is
+available. With debug mode enabled, the manager details view lists each offer in
+the same priority order, labels it as the next step or current championship,
+shows the percentage of the target's estimated season cost that its package
+covers (plus the manager-adjusted percentage when an out-of-band penalty
+applies), and for next-step offers shows the route type, reason, and any
+required finishing position.
 The sponsor negotiation package editor presents the vehicle and proposed deal
 terms together in a light cream-brown, dark-brown contract-style panel. It
 states the sponsor, player, opportunity, supplied car/support, upfront and
@@ -643,7 +672,9 @@ The configuration popup can:
 - enable or disable fullscreen;
 - set window width and height;
 - configure popup categories for income, costs, incoming events, and alarms;
-- enable or disable tutorial hints.
+- enable or disable tutorial hints;
+- enable or disable debug mode, which lets plugin views include additional
+  diagnostic detail.
 
 Changes can be saved or cancelled. Invalid paths and save/load errors are
 shown in the popup rather than silently ignored.
@@ -729,9 +760,11 @@ sponsors. Each sponsor can have a configurable logo image. Sponsor authoring
 uses one unified sponsor model: ordinary commercial sponsors and factory-driver
 programmes are distinguished by optional sporting and programme conditions, such
 as a manager requirement, previous championship-win requirement, maximum feeder
-championship level, target championship, target car, and renewal top-position
-condition, in addition to the regular sponsor tier, race interests, financial
-support, brand, XP, and licence fields.
+championship level, feeder championship, feeder car, finishing-position-to-
+supplied-car map (for example `1:porsche_911_rsr;2-5:porsche_911_rs`), target
+championship, target car, and renewal top-position condition, in addition to
+the regular sponsor tier, race interests, financial support, brand, XP, and
+licence fields.
 
 ### Testing progression
 
@@ -1060,7 +1093,7 @@ python3 gtr2career/plugins/sponsor_negotiator.py \
 ```sh
 python3 gtr2career/plugins/sponsor_negotiator.py \
   --race-tier national --scope championship --championships-won 3 \
-  --has-agent --agent-level 4 --results 20 --wins 3 --charisma 80 \
+  --has-agent --agent-level 3 --results 20 --wins 3 --charisma 80 \
   --target-name "Honda Civic Championship" --seed 7 --json
 ```
 

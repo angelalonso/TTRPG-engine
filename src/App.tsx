@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
 import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ObjectTransactionEligibility, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
+import { sponsorFeederAllowed } from './utils/sponsorEligibility';
 import { getCharacteristic, getLabel } from './types/game';
 import { calendarMode, formatCalendarDay, formatEventDate, formatShortCalendarDay } from './utils/calendar';
 import { datasetAssetPath, datasetImagePath, datasetThumbnailPath } from './utils/assets';
@@ -304,6 +305,7 @@ export const App: React.FC = () => {
   const [tutorialHint, setTutorialHint] = useState<TutorialHintData | null>(null);
   const [requirementsOpen, setRequirementsOpen] = useState(false);
   const [showHints, setShowHints] = useState(true);
+  const [debugMode, setDebugMode] = useState(false);
   const [saveSlots, setSaveSlots] = useState<SaveSlot[]>([]);
   const [activityTab, setActivityTab] = useState<'work' | 'trade' | 'sponsor'>('work');
   const [sponsorSearch, setSponsorSearch] = useState('');
@@ -651,6 +653,7 @@ export const App: React.FC = () => {
     setGameDirectory(config.game_directory || '');
     setResultsDirectory(config.results_directory || '');
     setShowHints(config.show_hints ?? true);
+    setDebugMode(config.debug_mode ?? false);
     setIntroVisible(showIntro);
     setTutorialHint(null);
     setEncounter(stateWithConfig.active_encounter || stateWithConfig.last_encounter_result || null);
@@ -790,9 +793,16 @@ export const App: React.FC = () => {
   const hasCompanion = companionObjects.length > 0;
   const managerObjectId = getLabel(catalog, 'manager_object_id', 'manager').trim();
   const hasManager = companionObjects.some((object) => objectMatchesId(object, managerObjectId));
+  const managerRankOf = (object: { definition_id?: string; id: string; level?: number }) => {
+    const id = object.definition_id || object.id;
+    if (id.startsWith('manager_regional') || id === 'manager') return 1;
+    if (id.startsWith('manager_national_uk') || id.startsWith('manager_level_2') || id.startsWith('manager_level_3')) return 2;
+    if (id.startsWith('manager_international') || id.startsWith('manager_level_4') || id.startsWith('manager_level_5')) return 3;
+    return object.level || 1;
+  };
   const managerLevel = companionObjects
     .filter((object) => objectMatchesId(object, managerObjectId))
-    .map((object) => object.level || 1)
+    .map(managerRankOf)
     .reduce((highest, level) => Math.max(highest, level), 0);
   const companionTabName = getLabel(catalog, 'companion_tab_name', 'Crew');
   const tabIcon = (id: string) => getLabel(catalog, `${id}_tab_icon`, '').trim();
@@ -1509,12 +1519,16 @@ export const App: React.FC = () => {
 
   const renderCompanions = () => {
     const managerOfferIds = new Set(gameState.manager_sponsor_offer_ids || []);
+    const managerOfferOrder = new Map(
+      (gameState.manager_sponsor_offer_ids || []).map((id, index) => [id, index]),
+    );
     const sponsorActions = catalog.activities
       .filter((activity) => !activity.scheduled)
       .filter((activity) => managerOfferIds.has(activity.id))
       .map((activity) => catalog.events.find((event) => event.id === activity.id))
       .filter((event): event is (typeof catalog.events)[number] => Boolean(event))
-      .filter((event) => event.type.toLowerCase() === 'sponsor');
+      .filter((event) => event.type.toLowerCase() === 'sponsor')
+      .sort((left, right) => (managerOfferOrder.get(left.id) ?? 0) - (managerOfferOrder.get(right.id) ?? 0));
     const openCompanionHtml = (companion: (typeof companionObjects)[number]) => {
       setSelectedDetail({
         title: companion.name,
@@ -2073,7 +2087,7 @@ export const App: React.FC = () => {
       .sort((left, right) => {
         const companionMarket = selectedType.toLowerCase() === 'companion';
         const sponsorTierForManager = (object: typeof left) =>
-          ['local', 'regional', 'national', 'continental', 'world'][Math.max(0, Math.min(4, (object.level || 1) - 1))];
+          (object.level || 1) <= 1 ? 'regional' : (object.level || 1) === 2 ? 'national' : 'world';
         const leftPrice = left.license_fee > 0 ? left.license_fee : left.price;
         const rightPrice = right.license_fee > 0 ? right.license_fee : right.price;
         const leftOwned = player.inventory.filter((owned) => objectMatchesId(owned, left.id)).length;
@@ -2093,6 +2107,45 @@ export const App: React.FC = () => {
               : leftAvailability.localeCompare(rightAvailability);
         return marketSortDirection === 'asc' ? comparison : -comparison;
       });
+    const openMarketObjectDetails = (
+      object: (typeof catalog.objects)[number],
+      footer: React.ReactNode,
+    ) => {
+      const fallback = () => setSelectedDetail({
+        title: object.name,
+        descriptionPath: object.description_html,
+        imagePath: datasetImagePath(object.id, object.image_path),
+        footer,
+      });
+      const managerPluginConfigured = catalogObjectType(object).toLowerCase() === 'companion'
+        && objectMatchesId(object, managerObjectId)
+        && Boolean(getLabel(catalog, 'manager_view_plugin_id', '').trim());
+      if (!managerPluginConfigured) {
+        fallback();
+        return;
+      }
+      void getManagerView(object.id)
+        .then((view) => {
+          setSelectedDetail({
+            title: object.name,
+            descriptionPath: '',
+            hideDescription: true,
+            footer: null,
+            body: (
+              <iframe
+                title={`${object.name} progression`}
+                srcDoc={view.html}
+                sandbox="allow-scripts"
+                style={{ width: '100%', height: '100%', border: 0, background: 'var(--surface-background)' }}
+              />
+            ),
+          });
+        })
+        .catch((error) => {
+          showMessage(`Unable to load manager progression: ${String(error)}`);
+          fallback();
+        });
+    };
     return (
     <div style={styles.market}>
       <div style={styles.stickyControls}>
@@ -2221,23 +2274,13 @@ export const App: React.FC = () => {
                 <>
                   <ClickableTableCell
                     style={styles.dataTableCell}
-                    onClick={() => setSelectedDetail({
-                      title: object.name,
-                      descriptionPath: object.description_html,
-                      imagePath: datasetImagePath(object.id, object.image_path),
-                      footer: detailFooter,
-                    })}
+                    onClick={() => openMarketObjectDetails(object, detailFooter)}
                   >
                     <button
                       style={styles.marketItemButton}
                       onClick={(clickEvent) => {
                         clickEvent.stopPropagation();
-                        setSelectedDetail({
-                          title: object.name,
-                          descriptionPath: object.description_html,
-                          imagePath: datasetImagePath(object.id, object.image_path),
-                          footer: detailFooter,
-                        });
+                        openMarketObjectDetails(object, detailFooter);
                       }}
                     >
                       <DatasetImage
@@ -2257,7 +2300,7 @@ export const App: React.FC = () => {
                   </td>
                    <td style={styles.dataTableCell}>
                      {catalogObjectType(object).toLowerCase() === 'companion'
-                       ? ['local', 'regional', 'national', 'continental', 'world'][Math.max(0, Math.min(4, (object.level || 1) - 1))]
+                       ? (object.level || 1) <= 1 ? 'regional' : (object.level || 1) === 2 ? 'national' : 'world'
                        : availabilityReason}
                    </td>
                   <td style={styles.dataTableCell}>
@@ -2911,10 +2954,18 @@ export const App: React.FC = () => {
     const targetTier = sponsorScope === 'race' || sponsorScope === 'championship'
       ? sponsorScope === 'race' && !selectedTargetEvent?.quest_id
         ? 'local'
-        : (selectedTargetQuest?.level || 0) <= 1
-          ? 'regional'
-          : (selectedTargetQuest?.level || 0) === 2 ? 'national' : 'world'
+        : ({
+            0: 'local',
+            1: 'local',
+            2: 'regional',
+            3: 'national',
+            4: 'continental',
+            5: 'world',
+          } as Record<number, string>)[selectedTargetQuest?.level || 0] || 'world'
       : 'local';
+    const managerMaxSponsorTier = hasManager
+      ? managerLevel <= 1 ? 1 : managerLevel === 2 ? 2 : 4
+      : 0;
     const targetName = sponsorScope === 'race'
       ? selectedTargetEvent?.name || ''
       : sponsorScope === 'championship' ? selectedTargetQuest?.name || '' : '';
@@ -2924,13 +2975,14 @@ export const App: React.FC = () => {
         ? catalog.objects.find((object) => object.id === sponsor.required_license_id)
         : undefined;
       const sponsorTierLevel = ({ local: 0, regional: 1, national: 2, continental: 3, world: 4 } as Record<string, number>)[sponsor.tier] ?? 0;
-      const managerCanReachTier = sponsorTierLevel === 0 || managerLevel >= sponsorTierLevel;
+      const managerCanReachTier = sponsorTierLevel === 0
+        || managerMaxSponsorTier >= sponsorTierLevel
+        || (sponsor.feeder_win_required && managerLevel >= 2);
       return getCharacteristic(player, 'xp') >= sponsor.minimum_xp
         && (!requiredLicense || highestOwnedLicenseLevel >= requiredLicense.license_level)
         && (!sponsor.requires_manager || hasManager)
         && managerCanReachTier
-        && (!sponsor.feeder_win_required || (gameState.achievement_history || []).some((record) =>
-          record.win && (!sponsor.maximum_feeder_level || record.level <= sponsor.maximum_feeder_level)));
+        && (!sponsor.feeder_win_required || sponsorFeederAllowed(sponsor, gameState, catalog));
     };
     const visibleSponsors = sponsors.filter((sponsor) => {
       const matchesSearch = !sponsorSearchValue
@@ -3021,15 +3073,14 @@ export const App: React.FC = () => {
                     const missingLicense = Boolean(requiredLicense && highestOwnedLicenseLevel < requiredLicense.license_level);
                     const sponsorTierLevel = ({ local: 0, regional: 1, national: 2, continental: 3, world: 4 } as Record<string, number>)[sponsor.tier] ?? 0;
                     const missingManager = Boolean(sponsor.requires_manager && !hasManager);
-                    const missingManagerTier = sponsorTierLevel > 0 && managerLevel < sponsorTierLevel && !sponsor.feeder_win_required;
-                    const missingFeederWin = Boolean(sponsor.feeder_win_required && !(gameState.achievement_history || []).some((record) =>
-                      record.win && (!sponsor.maximum_feeder_level || record.level <= sponsor.maximum_feeder_level)));
+                    const missingManagerTier = sponsorTierLevel > 0 && managerMaxSponsorTier < sponsorTierLevel && !sponsor.feeder_win_required;
+                    const missingFeederWin = Boolean(sponsor.feeder_win_required && !sponsorFeederAllowed(sponsor, gameState, catalog));
                     const missingRequirements = [
                       missingXp ? `Requires ${sponsor.minimum_xp} XP` : '',
                       missingLicense && requiredLicense ? `Requires ${requiredLicense.name}` : '',
                       missingManager ? 'Requires an active manager' : '',
                       missingManagerTier ? `Requires manager access to the ${sponsor.tier} tier` : '',
-                      missingFeederWin ? 'Requires a qualifying championship victory' : '',
+                      missingFeederWin ? 'Requires a qualifying feeder result' : '',
                     ].filter(Boolean);
                     const unavailable = missingRequirements.length > 0;
                     return (
@@ -4143,6 +4194,8 @@ export const App: React.FC = () => {
         onPopupCategoriesChange={async (categories) => setGameState(await setPopupCategories(categories))}
         showHints={showHints}
         onShowHintsChange={setShowHints}
+        debugMode={debugMode}
+        onDebugModeChange={setDebugMode}
         fullscreen={fullscreen}
         onFullscreenChange={async (nextFullscreen) => {
           await getCurrentWindow().setFullscreen(nextFullscreen);

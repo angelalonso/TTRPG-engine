@@ -24,6 +24,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+from sponsor_market import SponsorMarket, sponsor_feeder_allowed, sponsor_supplied_car
+
 
 LOGGER = logging.getLogger("sponsor_negotiator")
 
@@ -61,6 +63,9 @@ class Sponsor:
     maximum_feeder_level: int = 0
     target_championship_id: str = ""
     target_car_object_id: str = ""
+    feeder_championship_id: str = ""
+    feeder_car_object_id: str = ""
+    feeder_position_car_object_ids: str = ""
     renewal_top_position: int = 0
     evidence_window: str = "career"
     minimum_championship_position: int = 0
@@ -68,7 +73,7 @@ class Sponsor:
     minimum_wins: int = 0
     minimum_completed_races: int = 0
     maximum_dnfs: int = 0
-    support_budget: int = 0
+    budget: int = 0
     spending_preference: str = "balanced"
     evaluation_races: int = 0
 
@@ -102,6 +107,11 @@ class Sponsor:
             maximum_feeder_level=positive_int(row.get("maximum_feeder_level", "0") or "0"),
             target_championship_id=row.get("target_championship_id", "").strip(),
             target_car_object_id=row.get("target_car_object_id", "").strip(),
+            feeder_championship_id=row.get("feeder_championship_id", "").strip(),
+            feeder_car_object_id=row.get("feeder_car_object_id", "").strip(),
+            feeder_position_car_object_ids=row.get(
+                "feeder_position_car_object_ids", ""
+            ).strip(),
             renewal_top_position=positive_int(row.get("renewal_top_position", "0") or "0"),
             evidence_window=row.get("evidence_window", "career").strip().lower() or "career",
             minimum_championship_position=positive_int(row.get("minimum_championship_position", "0") or "0"),
@@ -109,7 +119,7 @@ class Sponsor:
             minimum_wins=positive_int(row.get("minimum_wins", "0") or "0"),
             minimum_completed_races=positive_int(row.get("minimum_completed_races", "0") or "0"),
             maximum_dnfs=positive_int(row.get("maximum_dnfs", "0") or "0"),
-            support_budget=money_amount(row.get("support_budget", "0") or 0),
+            budget=money_amount(row.get("budget") or row.get("support_budget") or 0),
             spending_preference=row.get("spending_preference", "balanced").strip().lower() or "balanced",
             evaluation_races=positive_int(row.get("evaluation_races", "0") or "0"),
         )
@@ -198,7 +208,7 @@ def money_amount(value: Any) -> int:
         raise ValueError("money amounts must be numeric") from error
     if not math.isfinite(numeric):
         raise ValueError("money amounts must be finite")
-    return max(0, int(numeric / MONEY_INCREMENT + 0.5) * MONEY_INCREMENT)
+    return max(0, int(math.ceil(numeric / 5.0) * 5))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -209,6 +219,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--charisma", type=positive_int, default=1)
     parser.add_argument("--has-agent", action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument("--agent-level", type=positive_int, default=0)
+    parser.add_argument("--scope-penalty", type=float, default=0.0)
     parser.add_argument("--podiums", type=positive_int, default=0)
     parser.add_argument("--wins", type=positive_int, default=0)
     parser.add_argument("--poles", "--pole-positions", dest="poles", type=positive_int, default=0)
@@ -222,6 +233,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dataset-path", default=None)
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--sponsor", help="optional sponsor id or name")
+    parser.add_argument("--feeder-results", default="[]", help="JSON list of championship wins with cars")
     parser.add_argument("--target-id", default="")
     parser.add_argument("--target-name", default="")
     parser.add_argument("--approach", choices=("cold_call", "proposal"), default="cold_call")
@@ -245,9 +257,24 @@ class Negotiation:
         self.results = clamp(args.results, 0, 100)
         self.charisma = args.charisma
         self.manager_level = clamp(args.agent_level if args.has_agent else 0, 0, 10)
+        self.scope_penalty = clamp(float(args.scope_penalty or 0.0), 0.0, 0.8)
         self.has_manager = bool(args.has_agent and self.manager_level > 0)
         self.race_tier = args.race_tier
         self.scope = args.scope
+        self.market = SponsorMarket(str(args.dataset_path or ""))
+        try:
+            self.feeder_results = json.loads(args.feeder_results or "[]")
+        except (TypeError, json.JSONDecodeError):
+            self.feeder_results = []
+        self.opportunity = self.market.scope_opportunity(self.scope, str(args.target_id or ""))
+        self.visibility = self.opportunity.visibility if self.opportunity else 0.0
+        self.fair_value = self.opportunity.fair_value if self.opportunity else 0.0
+        self.target_cost = self.fair_value
+        if self.scope == "championship":
+            cost = self.market.championship_cost(str(args.target_id or ""))
+            if cost:
+                self.target_cost = cost["season_cost"]
+        self.sponsor_budget = 0
         self.xp = args.exp
         self.license_level = args.license_level
         self.championship_win_levels = tuple(
@@ -258,16 +285,28 @@ class Negotiation:
         self.available = self._available_sponsors()
         self.cold_call = args.approach == "cold_call"
         self.sponsor = self._select_sponsor(args.sponsor)
+        self.sponsor_budget = self.market.sponsor_budget(self.sponsor_row(self.sponsor))
         self.ideal = self._ideal_terms(self.sponsor)
-        self.benchmark_value = self._benchmark_value(self.sponsor)
+        self.benchmark_value = min(
+            self.sponsor_budget if self.sponsor_budget > 0 else float("inf"),
+            max(self._benchmark_value(self.sponsor), self.fair_value),
+        )
         self.sponsor_reservation = money_amount(
-            self.benchmark_value * (1 + min(0.25, 0.08 + self.manager_level * 0.01))
+            self.benchmark_value
+            * (1 + min(0.25, 0.08 + self.manager_level * 0.01 * (1 - self.scope_penalty)))
         )
         self.player_reservation = money_amount(
             self.benchmark_value * (1 - min(0.25, 0.08 + self.attraction / 1000))
         )
-        self.sponsor_offer_value = money_amount(self.benchmark_value * (0.78 if self.cold_call else 0.98))
-        self.player_request_value = money_amount(self.benchmark_value * (1.05 if self.cold_call else 1.15))
+        hard_cap = self.sponsor_budget if self.sponsor_budget > 0 else float("inf")
+        self.sponsor_offer_value = min(
+            money_amount(self.benchmark_value * (0.78 if self.cold_call else 0.98)),
+            hard_cap,
+        )
+        self.player_request_value = min(
+            money_amount(self.benchmark_value * (1.05 if self.cold_call else 1.15)),
+            hard_cap,
+        )
         self.leverage_ratio = self._leverage_ratio()
         self.current_terms = self._terms_at_value(
             self.player_request_value if self.cold_call else self.sponsor_offer_value
@@ -297,8 +336,7 @@ class Negotiation:
             self.results * 0.55
             + min(self.args.exp, 500) * 0.08
             + achievement * TIER_MULTIPLIER[self.race_tier]
-            + self.manager_level * 8
-            + (8 if self.has_manager else 0)
+            + (self.manager_level * 8 + (8 if self.has_manager else 0)) * (1 - self.scope_penalty)
             + min(self.charisma, 20) * 1.5
         )
 
@@ -306,17 +344,27 @@ class Negotiation:
         """Sponsored party's share of an agreement-zone settlement."""
         ratio = 0.5
         ratio += (self.attraction - 100.0) / 1000.0
-        ratio += self.manager_level * 0.01
+        ratio += self.manager_level * 0.01 * (1 - self.scope_penalty)
         ratio += min(self.charisma, 20) * 0.005
         return clamp(ratio, 0.2, 0.8)
 
     def _maximum_sponsor_tier(self) -> int:
         if not self.has_manager:
             return 0
-        # A manager reaches their matching sponsor tier and retains access to
-        # all lower tiers. Level 1 therefore reaches regional, Level 2 reaches
-        # national, Level 3 continental, and Levels 4-5 world-tier offers.
-        return min(4, max(0, int(self.manager_level)))
+        # Regional managers reach regional sponsors, National UK managers reach
+        # national sponsors, and International managers reach world sponsors.
+        # Lower tiers remain available to higher-ranked managers.
+        if self.manager_level <= 1:
+            return TIER_LEVEL["regional"]
+        if self.manager_level == 2:
+            return TIER_LEVEL["national"]
+        return TIER_LEVEL["world"]
+
+    def sponsor_row(self, sponsor: Sponsor) -> dict[str, str]:
+        for row in self.market.sponsors:
+            if row.get("id") == sponsor.id:
+                return row
+        return {"budget": str(sponsor.budget)}
 
     def _required_license_level(self, sponsor: Sponsor) -> int:
         return self.license_levels.get(sponsor.required_license_id, 0)
@@ -336,11 +384,17 @@ class Negotiation:
             sponsor
             for sponsor in self.sponsors
             if self.xp >= sponsor.minimum_xp
-            if (sponsor.requires_manager and self.has_manager) or not sponsor.requires_manager
-            if (sponsor.feeder_win_required and self._feeder_win_allowed(sponsor)) or not sponsor.feeder_win_required
-            if TIER_LEVEL.get(sponsor.tier, 0) <= max_tier or sponsor.feeder_win_required
+            and (not sponsor.requires_manager or self.has_manager)
+            and (not sponsor.feeder_win_required or self._factory_feeder_allowed(sponsor))
+            and self._specific_feeder_allowed(sponsor)
+            and (not sponsor.feeder_win_required or self.manager_level >= 2)
+            and (TIER_LEVEL.get(sponsor.tier, 0) <= max_tier or sponsor.feeder_win_required)
             and self.race_tier in sponsor.interested_tiers
             and self._license_allows(sponsor)
+            and self.market.budget_fit(
+                self.market.sponsor_budget(self.sponsor_row(sponsor)),
+                self.target_cost or self.fair_value,
+            ) != "insufficient"
         ]
         return candidates
 
@@ -350,6 +404,19 @@ class Negotiation:
         if not sponsor.maximum_feeder_level:
             return True
         return any(level <= sponsor.maximum_feeder_level for level in self.championship_win_levels)
+
+    def _specific_feeder_allowed(self, sponsor: Sponsor) -> bool:
+        if not sponsor.feeder_championship_id:
+            return True
+        return sponsor_feeder_allowed(self.sponsor_row(sponsor), self.feeder_results)
+
+    def _factory_feeder_allowed(self, sponsor: Sponsor) -> bool:
+        if sponsor.feeder_championship_id:
+            return self._specific_feeder_allowed(sponsor)
+        return self._feeder_win_allowed(sponsor)
+
+    def _supplied_car(self) -> str:
+        return sponsor_supplied_car(self.sponsor_row(self.sponsor), self.feeder_results)
 
     def _benchmark_value(self, sponsor: Sponsor) -> float:
         scope_factor = {"race": 1, "quest": 4, "championship": 8, "year": 12, "career": 20}[self.scope]
@@ -385,8 +452,12 @@ class Negotiation:
                         )
                     if sponsor.requires_manager and not self.has_manager:
                         raise ValueError(f"{sponsor.name} requires an active manager")
-                    if sponsor.feeder_win_required and not self._feeder_win_allowed(sponsor):
-                        raise ValueError(f"{sponsor.name} requires a qualifying championship victory")
+                    if sponsor.feeder_win_required and self.manager_level < 2:
+                        raise ValueError(f"{sponsor.name} requires a National UK manager")
+                    if sponsor.feeder_win_required and not self._factory_feeder_allowed(sponsor):
+                        raise ValueError(f"{sponsor.name} requires a qualifying feeder result")
+                    if not self._specific_feeder_allowed(sponsor):
+                        raise ValueError(f"{sponsor.name} requires its specified feeder championship and car")
                     if TIER_LEVEL.get(sponsor.tier, 0) > self._maximum_sponsor_tier() and not sponsor.feeder_win_required:
                         raise ValueError(
                             f"{sponsor.name} requires manager access to the {sponsor.tier} tier"
@@ -394,6 +465,13 @@ class Negotiation:
                     if not self._license_allows(sponsor):
                         raise ValueError(
                             f"{sponsor.name} requires licence {sponsor.required_license_id}"
+                        )
+                    if self.market.budget_fit(
+                        self.market.sponsor_budget(self.sponsor_row(sponsor)),
+                        self.target_cost or self.fair_value,
+                    ) == "insufficient":
+                        raise ValueError(
+                            f"{sponsor.name} does not have a large enough budget for this opportunity"
                         )
                     return sponsor
             raise ValueError(f"unknown sponsor: {requested}")
@@ -408,7 +486,7 @@ class Negotiation:
         cash = money_amount(sponsor.base_cash * scope_factor * performance_factor / tier_factor)
         monthly = money_amount(sponsor.monthly_payment * performance_factor) if self.scope in {"year", "career"} else 0
         request = money_amount(self.args.money_request if self.args.money_request is not None else cash)
-        package_budget = sponsor.support_budget or money_amount(sponsor.base_cash * scope_factor * performance_factor)
+        package_budget = sponsor.budget or money_amount(sponsor.base_cash * scope_factor * performance_factor)
         preference = sponsor.spending_preference
         cash_ratio = {"visibility": 0.35, "minimum_cost": 0.15, "sporting": 0.25, "technical": 0.2}.get(preference, 0.25)
         return {
@@ -419,7 +497,7 @@ class Negotiation:
             "maintenance": sponsor.repair_value > 0,
             "entry_fees": self.scope in {"championship", "year", "career"},
             "gear": sponsor.tier != "local" or self.scope != "race",
-            "car": bool(sponsor.target_car_object_id),
+            "car": bool(sponsor.target_car_object_id or self._supplied_car()),
             "result_bonus": money_amount(max(100, cash * 0.1)),
             "dnf_penalty": money_amount(max(0, cash * 0.04)),
             "evaluation_races": sponsor.evaluation_races,
@@ -565,6 +643,12 @@ class Negotiation:
                 sponsor.id for sponsor in self.available[:3]
             ] if self.has_manager else [],
             "manager_level": int(self.manager_level),
+            "scope_penalty": round(self.scope_penalty, 3),
+            "visibility": round(self.visibility, 2),
+            "fair_value": money_amount(self.fair_value),
+            "season_cost": money_amount(self.target_cost),
+            "sponsor_budget": money_amount(self.sponsor_budget),
+            "supplied_car_object_id": self._supplied_car(),
             "cold_call": self.cold_call,
             "proposal_expires": self._expires_on(),
             "sponsors": self._sponsor_rows(),
@@ -574,7 +658,7 @@ class Negotiation:
                 "evaluation_races": self.sponsor.evaluation_races,
                 "renewal_top_position": self.sponsor.renewal_top_position,
                 "spending_preference": self.sponsor.spending_preference,
-                "support_budget": self.sponsor.support_budget,
+                "budget": self.sponsor.budget,
             },
             "ideal_proposal": self.ideal,
             "sponsor_dialogue": self.last_log,
@@ -610,6 +694,7 @@ class Negotiation:
             "final_log": log,
         }
         if status == "SIGNED":
+            supplied_car = self._supplied_car() if self.current_terms.get("car") else ""
             response["agreement"] = {
                 "sponsor_id": self.sponsor.id,
                 "sponsor_name": self.sponsor.name,
@@ -617,6 +702,8 @@ class Negotiation:
                 "scope": self.scope,
                 "race_tier": self.race_tier,
                 "proposal": self.current_terms,
+                "car_object_id": supplied_car,
+                "car": bool(supplied_car),
             }
         return response
 
@@ -1372,7 +1459,19 @@ def run_gui(args: argparse.Namespace) -> int:
     def target_options(scope: str) -> list[tuple[str, str]]:
         return quests if scope == "championship" else races
 
+    def supplied_car_name() -> str:
+        supplied_id = session["negotiation"]._supplied_car()
+        if not supplied_id:
+            return NO_CAR_LABEL
+        return next(
+            (name for item_id, name in vehicles if item_id == supplied_id),
+            NO_CAR_LABEL,
+        )
+
     def available_vehicles(scope: str, target_name: str) -> list[tuple[str, str]]:
+        supplied_id = session["negotiation"]._supplied_car()
+        if supplied_id:
+            return [vehicle for vehicle in vehicles if vehicle[0] == supplied_id]
         if scope == "year":
             return vehicles
         options = target_options(scope)
@@ -1391,6 +1490,8 @@ def run_gui(args: argparse.Namespace) -> int:
         if not required_ids:
             return vehicles
         return [vehicle for vehicle in vehicles if vehicle[0] in required_ids]
+
+    session["selected_car"] = supplied_car_name()
 
     def save_agreement(state: dict[str, Any]) -> None:
         if not args.result_file or state.get("status") != "SIGNED":
@@ -1451,12 +1552,12 @@ def run_gui(args: argparse.Namespace) -> int:
                 values["scope"] = scope
                 session["negotiation"] = Negotiation(argparse.Namespace(**values))
                 session["selected_target"] = args.target_name
-                session["selected_car"] = NO_CAR_LABEL
+                session["selected_car"] = supplied_car_name()
                 return current_view()
             negotiation: Negotiation = session["negotiation"]
             if action == "select_target":
                 session["selected_target"] = str(request.get("target_name", ""))
-                session["selected_car"] = NO_CAR_LABEL
+                session["selected_car"] = supplied_car_name()
                 return current_view()
             if action == "select_car":
                 session["selected_car"] = str(request.get("car_name", NO_CAR_LABEL))

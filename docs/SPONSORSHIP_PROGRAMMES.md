@@ -11,8 +11,10 @@ to the dataset.
 The Dataset Editor now provides sponsor authoring for regular sponsors and the
 Porsche factory-driver programme profile. Runtime enforcement of all programme
 conditions is being added through the shared sponsor negotiation and contract
-review flow; the current implementation includes feeder-win access checks and
-persisted championship-end renewal or termination thresholds.
+review flow; the current implementation includes feeder-result access checks,
+finishing-position-to-supplied-car mapping (for example
+`1:porsche_911_rsr;2-5:porsche_911_rs`), and persisted championship-end renewal
+or termination thresholds.
 
 The purpose of this document is to define reusable sponsorship patterns before
 deciding which real or fictional sponsors should be added.
@@ -260,7 +262,7 @@ results but lacks the network to approach important sponsors.
 **Characteristics:**
 
 - discovered through a manager proposal;
-- manager level controls which sponsor tiers are reachable;
+- manager type controls which sponsor tiers are reachable;
 - proposal expires after a defined period;
 - package is negotiable;
 - sponsor can request a target championship, car, or season scope;
@@ -362,17 +364,21 @@ described by the Porsche example.
 **Example: Porsche ladder**
 
 ```text
-Porsche Cup champion
-    -> Porsche 911 RS N-GT evaluation or full-season programme
-    -> successful N-GT season
-    -> Porsche 911 GT2 FIA GT programme
+Porsche Cup champion in the 996
+    -> Porsche 911 RSR N-GT programme
+Porsche Cup 2nd-5th in the 996
+    -> Porsche 911 RS N-GT programme
+Winning N-GT in the Porsche 911 RSR
+    -> Porsche 911 GT2 (993) FIA GT programme
 ```
 
 Possible thresholds:
 
-- Porsche Cup champion: guaranteed N-GT offer;
-- Porsche Cup top three: N-GT evaluation offer;
-- N-GT champion: guaranteed GT promotion;
+- Porsche Cup champion in the 996: supplies a Porsche 911 RSR for N-GT;
+- Porsche Cup 2nd-5th in the 996: supplies a Porsche 911 RS for N-GT;
+- Porsche Cup 6th or lower: does not qualify for the N-GT programme;
+- N-GT champion in the Porsche 911 RSR: supplies a Porsche 911 GT2 (993) for
+  GT;
 - N-GT top three: GT test or partial-season offer;
 - repeated DNFs or poor finishing average: renewal in N-GT, probation, or no
   promotion.
@@ -405,6 +411,31 @@ For the first version, “top five” means the player's final recorded position
 the targeted championship, not an individual race result. The rule should be
 shown as a visible contract condition rather than hidden inside the negotiation
 probability.
+
+### Manager offer prioritization
+
+Manager-arranged sponsor offers use the active or latest configured route as
+their baseline. Directly connected next-step championships are ranked before the
+current championship, and unrelated championships are not exposed merely because
+they have a larger prize, car, or visibility value. Within each route class,
+offers are ranked by how much of the target championship's estimated season cost
+the package covers:
+
+```text
+coverage = support_value / season_cost
+effective_coverage = coverage * max(0, 1 - manager_scope_penalty)
+```
+
+`support_value` includes the event's highest sponsor payout and the net asset
+cost of its supplied car, required trailer, and sponsored equipment.
+`season_cost` uses the same rounded-up model as the rest of the sponsor market:
+join fee, entry fees, scheduled maintenance, net car, net trailer, net gear
+package, and the living/travel reserve. Manager-adjusted coverage applies the
+configured per-level penalty for offers in a manager's extended reach. Edge
+priority, raw coverage, and stable event ID are deterministic tie-breakers, and
+the manager keeps at most two offers. This avoids rewarding a high headline
+payout or expensive car that leaves most of the target season unfunded or jumps
+over the configured career route.
 
 ### Combination I: corporate-group or cross-brand scholarship
 
@@ -466,8 +497,8 @@ profile matter without replacing sporting performance.
 | Ford Fiesta Club | B: Club championship sponsor | Loaned Fiesta, gear, result payouts | Fiesta ST Cup participation | Keep as club/dealer support, not factory status |
 | Ford Fiesta National | C: National championship package | Larger payment, loaned Fiesta, gear, result payouts | Fiesta ST Cup and stronger results | Add Ford progression opportunity after success |
 | Hot Hatch Club | B: Club championship sponsor | Loaned Hot Hatch car, gear, result payouts | Hot Hatch 200 | Allow the car/brand target to be explicit |
-| FIA N-GT Manager Sponsorship | E: Professional commercial deal | Large annual payment, Porsche RS, gear | International licence and manager level 4 | Convert from generic fixed sponsor to negotiable professional package |
-| FIA GT Manager Sponsorship | E: Professional commercial deal | Very large annual payment, Viper GTS-R, gear | International licence and manager level 5 | Keep as commercial/team route separate from factory promotion |
+| FIA N-GT Manager Sponsorship | E: Professional commercial deal | Large annual payment, Porsche RS, gear | International licence and International manager | Convert from generic fixed sponsor to negotiable professional package |
+| FIA GT Manager Sponsorship | E: Professional commercial deal | Very large annual payment, Viper GTS-R, gear | International licence and International manager | Keep as commercial/team route separate from factory promotion |
 | Generic `sponsors.csv` rows | A/C/E: Commercial sponsors | Cash, retainer, repairs, negotiation | Tier, XP, licence, race tier, manager | Add scope and support-profile metadata gradually |
 | Future Porsche programme | H: Factory-driver programme | Porsche N-GT or GT car and technical support | Porsche Cup/N-GT sporting results | Use fixed sporting eligibility plus limited term negotiation |
 
@@ -1021,12 +1052,16 @@ Entry:
 
 Porsche Cup review:
 - top five: renew the same deal for another year;
-- champion: unlock Porsche 911 RS N-GT evaluation or promotion;
+- champion in the 996: unlock the N-GT programme with a supplied Porsche 911
+  RSR;
+- second to fifth in the 996: unlock the N-GT programme with a supplied Porsche
+  911 RS;
 - sixth or lower: terminate the current sponsorship;
 - selected poor but promising result: one second-chance test or customer offer.
 
 N-GT review:
-- champion: Porsche GT promotion;
+- champion in the Porsche 911 RSR: unlock the GT programme with a supplied
+  Porsche 911 GT2 (993);
 - top three: GT test or partial-season offer;
 - top five: N-GT renewal;
 - lower than top five: termination, customer-team route, or second chance.

@@ -214,6 +214,9 @@ export interface SponsorData {
   requires_manager?: boolean;
   feeder_win_required?: boolean;
   maximum_feeder_level?: number;
+  feeder_championship_id?: string;
+  feeder_car_object_id?: string;
+  feeder_position_car_object_ids?: string;
   target_championship_id?: string;
   target_car_object_id?: string;
   renewal_top_position?: number;

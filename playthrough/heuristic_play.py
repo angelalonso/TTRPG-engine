@@ -263,8 +263,8 @@ def choose_action(
     # as soon as the engine says they are legal.
     required_license = metadata.get(target_championship, {}).get("required_license_id")
     manager_id = {
-        "fia_ngt_championship": "manager_level_4",
-        "fia_gt_championship": "manager_level_5",
+        "fia_ngt_championship": "manager_international",
+        "fia_gt_championship": "manager_international",
     }.get(target_championship, "")
     desired_objects = ["helmet", "insurance_third_party"]
     if required_license:

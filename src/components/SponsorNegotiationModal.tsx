@@ -172,9 +172,14 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
             </div>
             <p style={styles.muted}>
               Manager contribution: {state.manager_level
-                ? `level ${state.manager_level} support is active; higher leverage and better sponsor access`
+                ? `${state.manager_level === 1 ? 'regional' : state.manager_level === 2 ? 'national UK' : 'international'} manager support is active; higher leverage and better sponsor access`
                 : 'no manager support; negotiate directly'}
             </p>
+            {(state.scope_penalty || 0) > 0 && (
+              <p style={styles.notice}>
+                Out-of-band assignment: manager influence is reduced by {Math.round((state.scope_penalty || 0) * 100)}%.
+              </p>
+            )}
             <p style={styles.muted}>Your deal must cover at least your minimum acceptable value. The sponsor&apos;s exact limit is not revealed.</p>
             {state.applies_next_year && (
               <p style={styles.notice}>
@@ -196,7 +201,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
               <strong>{state.selected_target}</strong>
             </span>
           )}
-          <span style={styles.manager}>{state.manager_level ? `MANAGER LV. ${state.manager_level}` : 'NO MANAGER'}</span>
+          <span style={styles.manager}>{state.manager_level ? `MANAGER · ${state.manager_level === 1 ? 'REGIONAL' : state.manager_level === 2 ? 'NATIONAL UK' : 'INTERNATIONAL'}` : 'NO MANAGER'}</span>
         </div>
          <section style={{
            ...styles.panel,

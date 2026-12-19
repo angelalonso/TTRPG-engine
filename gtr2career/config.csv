@@ -1,5 +1,5 @@
 variable,value
-dataset_revision,1
+dataset_revision,2
 dataset_revision_baseline_reset_max,156
 xp_name,XP
 forecast_title,Resource forecast
@@ -177,3 +177,27 @@ driver_room_gloves_name,Gloves
 driver_room_suits_name,Suits
 driver_room_boots_name,Boots
 manager_view_plugin_id,manager_advisor
+visibility_market_rate,5
+visibility_activation_base,500
+visibility_season_bonus,0.1
+budget_fit_partial_threshold,0.2
+visibility_car_price_exponent,0.35
+visibility_power_exponent,0.25
+visibility_prize_exponent,0.25
+visibility_entry_exponent,0.15
+visibility_field_exponent,0.10
+visibility_factor_min,0.5
+visibility_factor_max,2.0
+visibility_field_min,0.8
+visibility_field_max,1.25
+visibility_test_day_multiplier,0.25
+visibility_prelude_multiplier,0.6
+visibility_finale_multiplier,1.25
+visibility_endurance_multiplier,1.2
+visibility_track_day_multiplier,0.25
+visibility_social_multiplier,0.2
+visibility_championship_bonus_factor,0.5
+sponsor_gear_package,arai_gp6_carbon;sparco_prime_r;alpinestars_tech1_race_v3;sparco_rg7
+sponsor_gear_included_from_level,4
+season_maintenance_tire_sets,2
+season_living_cost,10000

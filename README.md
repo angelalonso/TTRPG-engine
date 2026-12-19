@@ -460,16 +460,29 @@ data-driven sponsor matchmaking and negotiation plugin. `sponsors.csv`
 contains the sponsor tier (`local`, `regional`, `national`, `continental`, or
 `world`), the race tiers each sponsor may consider, and the base value of
 cash, retainers, and services. The initial dataset contains three local
-sponsors: a repair group, a restaurant, and a pub. Local sponsors consider
-local, regional, and national racing; higher-tier sponsors can be configured
-with broader interests.
+sponsors: a repair group, a restaurant, and a pub. Each sponsor has a single
+budget used as the hard negotiation ceiling, plus a spending goal such as
+visibility, minimum cost, sporting or technical fit. Each sponsor tier is
+configured for its matching racing tier; manufacturer and other special deals
+may declare a broader interest.
 
 The plugin weights podiums, race wins, championships, race tier, and charisma
-into an attraction score. A manager level unlocks progressively more important
-sponsor tiers and produces expiring proposals; without a manager, all
-negotiations are cold calls. Cold calls start at five percent below the ideal
-package. Counter-proposals stay within a fifteen-percent negotiation band,
-with manager level improving the sponsor's tolerance and acceptance chance.
+into an attraction score. Event visibility is explicit dataset content;
+championship visibility sums its rounds plus a championship bonus. The shared
+`sponsor_market.py` module computes fair value, budget fit and arbitrary
+event/championship bundles for both manager and sponsor views. Managers come in
+three types: Regional (level 1),
+National UK (levels 2–3), and International (levels 4–5). `manager_types.csv`
+defines each type's native band, sponsor tier, number of levels it may reach
+above that band, and per-level penalty. The manager type caps the sponsor tiers
+it can reach and produces expiring championship offers inside its band plus any
+configured out-of-band reach. Offers prefer directly connected next-step
+championships from the current route, then rank them by manager-adjusted
+coverage of estimated season costs; without a manager, all negotiations are cold calls. Cold calls start
+at five percent below the ideal package. Counter-proposals stay within a
+fifteen-percent negotiation band, with manager rank improving the sponsor's
+tolerance and acceptance chance. Out-of-band assignments reduce that manager
+influence by the configured per-level penalty.
 Packages expose scope, initial money, monthly payments, gear, cars,
 maintenance, entry fees, result bonuses, and DNF penalties.
 
@@ -483,9 +496,10 @@ The dataset also includes `gtr2career/plugins/manager_advisor.py`, a read-only
 manager progression view. The host invokes it through the generic
 `provide_companion_detail` capability and supplies the authoritative current
 route, eligible progression edges, offers, promises, player status/results, and
-sponsor scope data. The plugin returns a self-contained offline HTML/SVG/JS graph
-with automatic layout. It does not change the campaign state; if it is missing or
-fails, the host falls back to the manager HTML page.
+sponsor scope data. The plugin renders a manager coverage table from the current
+championships and `sponsors.csv`, then the progression detail. It does not change
+the campaign state; if it is missing or fails, the host falls back to the manager
+HTML page.
 
 For standalone manual and bulk testing, see
 [`SPONSOR_PLUGIN_TESTING.md`](SPONSOR_PLUGIN_TESTING.md). The accompanying

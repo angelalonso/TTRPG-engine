@@ -91,15 +91,17 @@ integration must use `--json`.
 
 ## Manager and tier comparisons
 
-A manager creates sponsor-initiated proposals. The manager level controls how
-far up the sponsor tiers the matchmaking process can reach:
+A manager creates sponsor-initiated proposals. The manager type controls how
+far up the sponsor tiers the matchmaking process can reach: Regional reaches
+regional sponsors, National UK reaches national sponsors, and International
+reaches world sponsors:
 
 ```sh
 python3 gtr2career/plugins/sponsor_negotiator.py \
   --json \
   --dataset-path gtr2career \
   --has-agent \
-  --agent-level 5 \
+  --agent-level 3 \
   --race-tier national \
   --scope championship \
   --results 80 \
@@ -159,10 +161,10 @@ proposal, reservation, sponsor-limit, and explicit walk-away scenarios.
 The table also reports average rounds, average signed package value, and
 average surplus above the player's reservation.
 
-The matrix covers manager levels `0`, `2`, `5`, and `8` against all five race
-tiers. This is useful for checking that higher manager levels reduce cold calls
+The matrix covers manager ranks `0`, `1`, `2`, and `3` against all five race
+tiers. This is useful for checking that higher manager ranks reduce cold calls
 and expose more important sponsors. With `--exp 1000`, continental and world
-rows are exercised when the manager level is high enough. Lower XP values
+rows are exercised when the manager rank is high enough. Lower XP values
 correctly report `ERROR` for sponsors whose configured `minimum_xp` has not
 been reached.
 

@@ -163,6 +163,35 @@ explicit-edge relationships; high prize value alone must not expose a distant
 championship. Edge result requirements remain dataset data rather than
 championship-specific engine branches.
 
+### 4.4 Manager sponsor-offer ranking
+
+Manager-arranged sponsor offers are selected from events that are legal for the
+current player and whose target championship is inside the active manager's
+configured native band or extended reach. When the player has an active or
+latest completed route, only offers that directly target a configured outgoing
+next-step championship or the current championship are eligible; unrelated
+championships are excluded even when they pay more. Before any route exists,
+legal offers inside the manager's scope remain eligible.
+
+Eligible offers are ranked by:
+
+1. route class — direct next-step target, then current championship, then
+   no-baseline fallback;
+2. manager-adjusted coverage — `support_value / season_cost * max(0, 1 - manager_scope_penalty)`;
+3. highest priority of the direct progression edge;
+4. raw coverage;
+5. stable event ID, so ties are deterministic.
+
+The top two offers are kept. `season_cost` is the championship's estimated
+season cost using the same net-asset, maintenance, fee, gear, and living-reserve
+calculation as the shared sponsor market. `support_value` is the event's highest
+configured sponsor payout plus the net asset cost of its supplied car, required
+trailer, and sponsored equipment (deduplicated). If the target championship or
+season cost is missing, coverage is zero. All monetary inputs are rounded up to
+multiples of five before the ratio is calculated. This ranks offers by whether
+they advance the configured career route and how much of the target season they
+fund, instead of by raw prize or car price.
+
 ## 5. Objects and transactions
 
 The generic object model supports:
@@ -607,11 +636,41 @@ payments, coverage, bonuses, and sponsored loaned cars are inactive until
 that day; loaned cars remain unavailable until activation.
 
 Manager-arranged professional offers are filtered through the same licence,
-object, and manager-level requirement checks used for direct event entry.
-A level-1 manager therefore does not receive GT/NGT championship offers that
-require a higher manager level. Sponsor activation grants the trailer required
+object, and manager-type requirement checks used for direct event entry. They
+are ordered by configured next-step route first, then season-cost coverage as
+specified in section 4.4, and at most two offers are active at once.
+The three manager types have native championship bands: Regional for level 1,
+National UK for levels 2–3, and International for levels 4–5. `manager_types.csv`
+defines each native band, sponsor tier, out-of-band reach above the band, and a
+per-level influence penalty. A manager may therefore receive offers within its
+native band or its configured extended reach, with the penalty applied to
+out-of-band negotiations. Higher-ranked managers retain access to lower sponsor
+tiers. Sponsor activation grants the trailer required
 by the sponsored vehicle (for example, an enclosed trailer for a car whose
 prerequisite is enclosed), rather than always granting the basic open trailer.
+Sponsor budget fit compares a sponsor's total budget with the championship's
+estimated season cost. The estimate includes the join fee, event entry fees,
+scheduled maintenance, and the net cost of provided assets: car, required
+trailer, and race gear. Net asset cost is purchase value minus the configured
+initial resale value. From the configured upper-class level onward, the sponsor
+package includes race gear unconditionally.
+
+The estimate uses `price * (1 - resale_initial_percent)` for cars, trailers and
+gear, rather than the full purchase price. The configured sponsor gear package
+is included from the upper-class threshold onward. Sponsor eligibility may also
+require a specific feeder championship result with a specific car and map the
+finishing position to the supplied car; Porsche Motorsport uses this for its
+N-GT and GT factory programmes and is not a Porsche Cup sponsor.
+All calculated monetary values are rounded up to the next multiple of five.
+This applies to costs, fair values, budgets, sponsor packages, payouts and
+negotiation amounts.
+
+Visibility is calculated when an event or championship does not provide an
+explicit override. Event visibility is derived from level, eligible-car price,
+power, P1 prize, entry fee, field size and event tags; championship visibility
+sums its events plus a level-based championship bonus. Reference values live in
+`visibility_reference.csv` and coefficients in `config.csv`.
+
 A dataset migration also repairs a missing sponsored-vehicle trailer in saves
 created before that grant was implemented.
 
@@ -859,11 +918,21 @@ SHA-256 fingerprint and the installed add-on set continue to provide save
 audit and frozen-definition validation.
 
 The Dataset Editor stores regular commercial sponsors and manufacturer driver
-development profiles in the dataset sponsor table. A Porsche factory profile
-may require an active manager and a previous championship win at or below its
-configured feeder level, target a championship and supplied car, and require a
-configured final-position threshold for renewal. These are dataset partnership
-fields; they must not become Porsche-specific branches in the generic engine.
+development profiles in the dataset sponsor table. A factory profile may require
+an active manager and a previous championship win at or below its configured
+feeder level, a specific feeder championship and feeder car, an optional
+finishing-position-to-supplied-car map (for example
+`1:porsche_911_rsr;2-5:porsche_911_rs`), target a championship and supplied car,
+and require a configured final-position threshold for renewal. These are dataset
+partnership fields; they must not become Porsche-specific branches in the
+generic engine.
+
+The GTR2 dataset uses two Porsche factory profiles: winning Porsche Cup in the
+Porsche Cup 996 (position 1) supplies a Porsche 911 RSR and unlocks the N-GT
+programme; finishing 2nd to 5th in that championship with the 996 supplies a
+Porsche 911 RS instead; finishing 6th or lower does not qualify. Winning FIA
+N-GT in that 911 RSR supplies the Porsche 911 GT2 (993) for the GT programme.
+Porsche Motorsport is not a Porsche Cup sponsor.
 
 The native Dataset Editor also provides core race and championship authoring.
 Race editing covers event identity, schedule, fees, reward pool, tags,

@@ -187,7 +187,7 @@ def scenarios(args: argparse.Namespace) -> list[tuple[int, str]]:
     if args.matrix:
         return [
             (manager_level, race_tier)
-            for manager_level in (0, 2, 5, 8)
+            for manager_level in (0, 1, 2, 3)
             for race_tier in TIERS
         ]
     return [(args.manager_level, args.race_tier)]

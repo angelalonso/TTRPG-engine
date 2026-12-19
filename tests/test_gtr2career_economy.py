@@ -13,7 +13,7 @@ class Gtr2CareerEconomyTests(unittest.TestCase):
             cls.events = {row["id"]: row for row in csv.DictReader(handle)}
 
     def test_market_flipping_no_longer_pays_easy_mode_profit(self):
-        action = self.events["act_market_flipping"]
+        action = self.events["market_flipping"]
         self.assertEqual(action["entry_fee"], "5000")
         self.assertEqual(action["payout"], "6000")
         self.assertLessEqual(
@@ -26,7 +26,7 @@ class Gtr2CareerEconomyTests(unittest.TestCase):
         self.assertGreater(float(self.events["act_sponsor_fia_gt"]["payout"]), 6000)
 
     def test_crypto_trade_has_negative_expected_return(self):
-        action = self.events["act_trade"]
+        action = self.events["high_risk_crypto_trade"]
         expected_net = (
             float(action["success_rate"]) * float(action["payout"])
             - float(action["entry_fee"])
@@ -34,8 +34,8 @@ class Gtr2CareerEconomyTests(unittest.TestCase):
         self.assertLess(expected_net, 0)
 
     def test_higher_tier_sponsors_require_manager_levels(self):
-        self.assertEqual(self.events["act_sponsor_fia_ngt"]["required_object_ids"], "manager_level_4")
-        self.assertEqual(self.events["act_sponsor_fia_gt"]["required_object_ids"], "manager_level_5")
+        self.assertEqual(self.events["act_sponsor_fia_ngt"]["required_object_ids"], "manager_international")
+        self.assertEqual(self.events["act_sponsor_fia_gt"]["required_object_ids"], "manager_international")
 
     def test_national_sponsor_retainers_cover_baseline_professional_costs(self):
         with (ROOT / "gtr2career" / "sponsors.csv").open(
@@ -66,9 +66,9 @@ class Gtr2CareerEconomyTests(unittest.TestCase):
             objects = {row["id"]: row for row in csv.DictReader(handle)}
 
         expected_prices = {
-            "radical": "40000",
-            "porsche_996_cup": "60000",
-            "tvr_t400r": "70000",
+            "radical_sr3_rs": "40000",
+            "porsche_cup_996": "60000",
+            "tvr_tuscan_t400r": "170000",
             "motorhome": "90000",
         }
         for object_id, expected_price in expected_prices.items():

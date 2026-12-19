@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Read-only manager progression view for TTRPG Engine.
 
-The host sends an authoritative career snapshot. This plugin renders a
-self-contained HTML/SVG graph and a side panel with the current route,
-applicable next routes, manager offers, promises, sponsors, and scopes.
+The host sends an authoritative career snapshot. Every view starts with a
+coverage table listing the championships and sponsor packages the active
+manager can handle, generated from the current championships and sponsors.csv.
+In debug mode the plugin also renders a self-contained HTML/SVG graph and a
+side panel with the current route, applicable next routes, manager offers,
+promises, sponsors, and scopes. Outside debug mode it renders only the
+recommended next step, its requirements, and alternative side moves.
 """
 
 from __future__ import annotations
@@ -16,6 +20,8 @@ import logging
 import sys
 from pathlib import Path
 from typing import Any
+
+from sponsor_market import SponsorMarket, sponsor_feeder_allowed, sponsor_supplied_car
 
 PLUGIN_ID = "manager_advisor"
 PROTOCOL_VERSION = 1
@@ -90,6 +96,56 @@ body {
   grid-template-columns: minmax(0, 1.65fr) minmax(280px, 0.8fr);
   gap: 1rem;
   margin-top: 1rem;
+}
+.manager-focus .manager-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.manager-coverage,
+.manager-preview-panel {
+  margin-top: 1rem;
+}
+.manager-preview-panel h2:not(:first-child) {
+  margin-top: 1.25rem;
+}
+.coverage-scroll {
+  max-height: 26rem;
+  overflow: auto;
+}
+.coverage-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.coverage-table th,
+.coverage-table td {
+  padding: 0.55rem 0.65rem;
+  border-bottom: 1px solid var(--surface-border, #3b4045);
+  text-align: left;
+  vertical-align: top;
+}
+.coverage-table th {
+  color: var(--link-text, #eaca6f);
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.coverage-table td:first-child {
+  width: 42%;
+}
+.coverage-table small {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--muted-text, #8b9298);
+}
+.coverage-sponsors {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.coverage-sponsors li + li {
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--surface-border, #3b4045);
 }
 .panel {
   min-width: 0;
@@ -253,7 +309,8 @@ body {
   font-size: 0.78rem;
 }
 @media (max-width: 980px) {
-  .manager-layout {
+  .manager-layout,
+  .manager-focus .manager-layout {
     grid-template-columns: 1fr;
   }
   .manager-header {
@@ -476,16 +533,67 @@ def render_other_routes(payload: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def offer_number(offer: dict[str, Any], key: str) -> float:
+    try:
+        return float(offer.get(key) or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def offer_effective_coverage(offer: dict[str, Any]) -> float:
+    if offer.get("effective_coverage") not in (None, ""):
+        return offer_number(offer, "effective_coverage")
+    return offer_number(offer, "coverage")
+
+
 def render_offer_list(payload: dict[str, Any]) -> str:
     offers = payload.get("manager_offers") or []
     if not offers:
         return '<p class="empty">No manager-arranged sponsor offers are currently active.</p>'
+    indexed = list(enumerate(offers))
+    indexed.sort(
+        key=lambda pair: (
+            -offer_number(pair[1], "route_rank"),
+            -offer_effective_coverage(pair[1]),
+            -offer_number(pair[1], "next_step_priority"),
+            -offer_number(pair[1], "coverage"),
+            pair[0],
+        )
+    )
     lines = ['        <ul class="offer-list">']
-    for offer in offers:
+    for _, offer in indexed:
         target = escape(offer.get("target_name") or offer.get("target_championship_id") or "Open offer")
+        route_rank = int(offer_number(offer, "route_rank"))
+        next_step = bool(offer.get("next_step")) or route_rank >= 2
+        target_note = " · Next step" if next_step else ""
+        if route_rank == 1 and not next_step:
+            target_note = " · Current championship"
         lines.append("          <li>")
         lines.append(f"            <strong>{escape(offer.get('name') or offer.get('event_id') or 'Sponsor offer')}</strong>")
-        lines.append(f"            <small>Target: {target}</small>")
+        lines.append(f"            <small>Target: {target}{target_note}</small>")
+        season_cost = offer_number(offer, "season_cost")
+        coverage = offer_number(offer, "coverage")
+        if season_cost > 0:
+            lines.append(
+                f"            <small>Package covers {coverage * 100:.0f}% of {money(season_cost)} estimated season costs</small>"
+            )
+        penalty = offer_number(offer, "manager_penalty")
+        if penalty > 0:
+            effective = offer_effective_coverage(offer)
+            lines.append(
+                f"            <small>Manager-adjusted coverage: {effective * 100:.0f}% ({penalty * 100:.0f}% influence reduction)</small>"
+            )
+        if next_step:
+            edge_type = str(offer.get("next_step_edge_type") or "").strip()
+            reason = str(offer.get("next_step_reason") or "").strip()
+            edge_bits = [value for value in (edge_type, reason) if value]
+            if edge_bits:
+                lines.append(f"            <small>Route: {escape(' · '.join(edge_bits))}</small>")
+            minimum = int(offer_number(offer, "next_step_minimum_position"))
+            if minimum == 1:
+                lines.append("            <small>Result requirement: Win the championship</small>")
+            elif minimum > 1:
+                lines.append(f"            <small>Result requirement: Finish in the top {minimum}</small>")
         payouts = escape(offer.get("sponsor_payouts") or "")
         if payouts:
             lines.append(f"            <small>Payouts: {payouts}</small>")
@@ -565,7 +673,545 @@ def render_results(payload: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def requirement_text(edge: dict[str, Any]) -> str:
+    minimum = edge.get("minimum_position") or 0
+    try:
+        minimum = int(minimum)
+    except (TypeError, ValueError):
+        minimum = 0
+    if minimum == 1:
+        return "Win the championship"
+    if minimum > 1:
+        return f"Finish in the top {minimum}"
+    return "No minimum finishing position"
+
+
+def object_name(payload: dict[str, Any], object_id: str) -> str:
+    if not object_id:
+        return ""
+    dataset_path = str(payload.get("dataset_path") or "")
+    for row in load_csv(dataset_path, "objects.csv"):
+        if row.get("id") == object_id:
+            return str(row.get("name") or object_id)
+    return object_id
+
+
+def render_focus_requirements(payload: dict[str, Any], edge: dict[str, Any]) -> str:
+    championships = {
+        str(node.get("id") or ""): node
+        for node in (payload.get("championships") or [])
+    }
+    target = championships.get(str(edge.get("target_id") or "")) or {}
+    target_level = target.get("level") or edge.get("target_level") or "—"
+    target_licence = str(target.get("required_license_id") or "").strip()
+    car_used = str(edge.get("car_used") or "").strip()
+    required_tags = str(edge.get("required_tags") or "").strip()
+    blocked_tags = str(edge.get("blocked_tags") or "").strip()
+    lines = ['        <ul class="route-list">']
+    lines.append("          <li>")
+    lines.append("            <strong>Result requirement</strong>")
+    lines.append(f"            <small>{escape(requirement_text(edge))}</small>")
+    lines.append("          </li>")
+    if car_used:
+        lines.append("          <li>")
+        lines.append("            <strong>Car</strong>")
+        lines.append(f"            <small>{escape(object_name(payload, car_used))}</small>")
+        lines.append("          </li>")
+    lines.append("          <li>")
+    lines.append("            <strong>Target championship</strong>")
+    lines.append(
+        f"            <small>Level {escape(target_level)}"
+        + (f" · {escape(object_name(payload, target_licence))}" if target_licence else "")
+        + "</small>"
+    )
+    lines.append("          </li>")
+    if required_tags:
+        lines.append("          <li>")
+        lines.append("            <strong>Required tags</strong>")
+        lines.append(f"            <small>{escape(required_tags.replace(';', ', '))}</small>")
+        lines.append("          </li>")
+    if blocked_tags:
+        lines.append("          <li>")
+        lines.append("            <strong>Blocked tags</strong>")
+        lines.append(f"            <small>{escape(blocked_tags.replace(';', ', '))}</small>")
+        lines.append("          </li>")
+    lines.append("        </ul>")
+    return "\n".join(lines)
+
+
+def render_side_moves(payload: dict[str, Any], primary_edge_id: str) -> str:
+    current = payload.get("current") or {}
+    current_id = str(current.get("id") or "")
+    if not current_id:
+        return '<p class="empty">No current championship is selected.</p>'
+    applicable_ids = {
+        str(edge.get("id") or "")
+        for edge in (payload.get("applicable_edges") or [])
+    }
+    championships = {
+        str(node.get("id") or ""): node
+        for node in (payload.get("championships") or [])
+    }
+    side_moves = [
+        edge
+        for edge in (payload.get("edges") or [])
+        if str(edge.get("source_id") or "") == current_id
+        and str(edge.get("id") or "") != primary_edge_id
+    ]
+    side_moves.sort(key=lambda edge: int(edge.get("priority") or 0), reverse=True)
+    if not side_moves:
+        return '<p class="empty">No alternative configured routes leave the current championship.</p>'
+    lines = ['        <ul class="route-list">']
+    for edge in side_moves:
+        target_id = str(edge.get("target_id") or "")
+        target_name = str((championships.get(target_id) or {}).get("name") or target_id)
+        car_used = str(edge.get("car_used") or "").strip()
+        car_text = f" · car {escape(object_name(payload, car_used))}" if car_used else ""
+        eligibility = "eligible now" if str(edge.get("id") or "") in applicable_ids else requirement_text(edge)
+        lines.append("          <li>")
+        lines.append(f"            <strong>{escape(target_name)}</strong>")
+        lines.append(
+            f"            <small>{escape(edge.get('edge_type') or '')} · {escape(eligibility)}{car_text}</small>"
+        )
+        if edge.get("reason"):
+            lines.append(f"            <small>{escape(edge.get('reason'))}</small>")
+        lines.append("          </li>")
+    lines.append("        </ul>")
+    return "\n".join(lines)
+
+
+LEVEL_RACE_TIER = {
+    1: "local",
+    2: "regional",
+    3: "national",
+    4: "continental",
+    5: "world",
+}
+SPONSOR_TIER_LEVEL = {
+    "local": 0,
+    "regional": 1,
+    "national": 2,
+    "continental": 3,
+    "world": 4,
+}
+def flag(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def money(value: float) -> str:
+    return f"£{value:,.0f}"
+
+
+def manager_rule(payload: dict[str, Any]) -> dict[str, Any] | None:
+    data = payload.get("manager_type")
+    if not isinstance(data, dict):
+        return None
+    try:
+        min_level = int(data.get("min_level") or 1)
+        max_level = int(data.get("max_level") or 1)
+        reach_above = max(0, int(data.get("reach_above") or 0))
+        penalty = max(0.0, float(data.get("penalty_per_level") or 0.0))
+    except (TypeError, ValueError):
+        return None
+    return {
+        "band": (min_level, max_level),
+        "scope_max": max_level + reach_above,
+        "max_tier": SPONSOR_TIER_LEVEL.get(str(data.get("sponsor_tier") or "").lower(), 0),
+        "label": str(data.get("name") or "Manager"),
+        "reach_above": reach_above,
+        "penalty": penalty,
+        "factory_access": flag(data.get("factory_access")),
+    }
+
+
+def sponsor_supports_championship(
+    sponsor: dict[str, str],
+    championship: dict[str, Any],
+    rule: dict[str, Any],
+    winning_cars: list[dict[str, Any]],
+) -> bool:
+    if not sponsor_feeder_allowed(sponsor, winning_cars):
+        return False
+    target = str(sponsor.get("target_championship_id") or "").strip()
+    if target:
+        if target != str(championship.get("id") or ""):
+            return False
+        return not flag(sponsor.get("feeder_win_required")) or bool(rule["factory_access"])
+
+    tier = str(sponsor.get("tier") or "").strip().lower()
+    if SPONSOR_TIER_LEVEL.get(tier, 0) > int(rule["max_tier"]):
+        return False
+    interests = {
+        value.strip().lower()
+        for value in str(sponsor.get("interested_race_tiers") or "").split(";")
+        if value.strip()
+    }
+    try:
+        level = int(championship.get("level") or 0)
+    except (TypeError, ValueError):
+        level = 0
+    return LEVEL_RACE_TIER.get(level, "") in interests
+
+
+def render_manager_coverage(payload: dict[str, Any]) -> str:
+    companion = payload.get("companion") or {}
+    rule = manager_rule(payload)
+    if not rule:
+        return ""
+    dataset_path = str(payload.get("dataset_path") or "")
+    winning_cars = payload.get("winning_cars") or []
+    market = SponsorMarket(dataset_path)
+    min_level, max_level = rule["band"]
+    scope_max = int(rule["scope_max"])
+    championships = sorted(
+        (
+            championship
+            for championship in (payload.get("championships") or [])
+            if min_level <= int(championship.get("level") or 0) <= scope_max
+        ),
+        key=lambda championship: (
+            int(championship.get("level") or 0),
+            str(championship.get("name") or ""),
+        ),
+    )
+    manager_name = escape(companion.get("name") or f"{rule['label']} Manager")
+    if not championships:
+        rows = '<tr><td colspan="2"><p class="empty">No championships are defined for this manager band.</p></td></tr>'
+    else:
+        rows_list: list[str] = []
+        for championship in championships:
+            level = int(championship.get("level") or 0)
+            licence = str(championship.get("required_license_id") or "").strip()
+            licence_text = object_name(payload, licence) if licence else "No licence requirement"
+            scope_note = ""
+            if level > max_level:
+                penalty = (level - max_level) * float(rule["penalty"])
+                scope_note = f" · extended reach ({penalty:.0%} reduced influence)"
+            championship_id = str(championship.get("id") or "")
+            opportunity = market.championship_opportunity(championship_id)
+            cost = market.championship_cost(championship_id)
+            visibility = opportunity.visibility if opportunity else 0.0
+            fair_value = opportunity.fair_value if opportunity else 0.0
+            season_cost = cost["season_cost"] if cost else 0.0
+            fitted = [
+                (
+                    sponsor,
+                    market.budget_fit(
+                        market.sponsor_budget(sponsor),
+                        season_cost,
+                    ),
+                )
+                for sponsor in market.sponsors
+                if sponsor_supports_championship(sponsor, championship, rule, winning_cars)
+            ]
+            fitted = [
+                (sponsor, fit)
+                for sponsor, fit in fitted
+                if fit != "insufficient"
+            ]
+            fitted.sort(
+                key=lambda item: (
+                    0 if item[1] == "full" else 1,
+                    str(item[0].get("name") or ""),
+                )
+            )
+            if fitted:
+                sponsor_items: list[str] = []
+                for sponsor, fit in fitted:
+                    supplied_car = sponsor_supplied_car(sponsor, winning_cars)
+                    car_name = (
+                        market.objects.get(supplied_car, {}).get("name", "")
+                        if supplied_car
+                        else ""
+                    )
+                    car_note = f" · supplies {escape(car_name)}" if car_name else ""
+                    sponsor_items.append(
+                        f'<li><strong>{escape(sponsor.get("name") or sponsor.get("id") or "Sponsor")}</strong>'
+                        f'<small>{escape(sponsor.get("tier") or "")} · budget {money(market.sponsor_budget(sponsor))} · {escape(fit)}{car_note}</small></li>'
+                    )
+                sponsor_list = "".join(sponsor_items)
+                packages = f'<ul class="coverage-sponsors">{sponsor_list}</ul>'
+            else:
+                packages = '<p class="empty">No budget-compatible sponsor package.</p>'
+            scope_details = (
+                f" · Visibility {visibility:g} · Fair value {money(fair_value)}"
+                f" · Season cost {money(season_cost)}"
+            )
+            rows_list.append(
+                "<tr>"
+                f"<td><strong>{escape(championship.get('name') or championship.get('id') or '')}</strong>"
+                f"<small>Level {level} · {escape(licence_text)}{escape(scope_note)}{escape(scope_details)}</small></td>"
+                f"<td>{packages}</td>"
+                "</tr>"
+            )
+        rows = "".join(rows_list)
+    bundle_html = render_budget_bundles(market, rule, championships, winning_cars)
+    return f"""<section class="panel manager-coverage">
+  <h2>{manager_name} coverage</h2>
+  <p class="note">Championships and sponsor packages this manager can handle, generated from the current championships and sponsors.csv at runtime.</p>
+  <div class="coverage-scroll">
+    <table class="coverage-table">
+      <thead><tr><th>Championship</th><th>Sponsor packages</th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table>
+  </div>
+{bundle_html}
+</section>"""
+
+
+def manager_career_paths(
+    payload: dict[str, Any],
+    rule: dict[str, Any],
+) -> list[list[str]]:
+    min_level, max_level = rule["band"]
+    scope_max = int(rule["scope_max"])
+    championships = {
+        str(championship.get("id") or ""): championship
+        for championship in (payload.get("championships") or [])
+        if min_level <= int(championship.get("level") or 0) <= scope_max
+    }
+    adjacency: dict[str, list[str]] = {championship_id: [] for championship_id in championships}
+    has_incoming: set[str] = set()
+    for edge in payload.get("edges") or []:
+        source = str(edge.get("source_id") or "")
+        target = str(edge.get("target_id") or "")
+        if source in championships and target in championships:
+            adjacency.setdefault(source, []).append(target)
+            has_incoming.add(target)
+    for targets in adjacency.values():
+        targets.sort(
+            key=lambda target: (
+                int(championships[target].get("level") or 0),
+                str(championships[target].get("name") or target),
+            )
+        )
+    starts = [
+        championship_id
+        for championship_id in championships
+        if championship_id not in has_incoming
+    ]
+    if not starts:
+        starts = list(championships)
+    paths: list[list[str]] = []
+
+    def walk(node: str, path: list[str]) -> None:
+        next_nodes = [
+            target for target in adjacency.get(node, []) if target not in path
+        ]
+        if not next_nodes:
+            if len(path) >= 2:
+                paths.append(path)
+            return
+        for target in next_nodes:
+            walk(target, path + [target])
+
+    for start in starts:
+        walk(start, [start])
+    unique: dict[tuple[str, ...], list[str]] = {}
+    for path in paths:
+        unique.setdefault(tuple(path), path)
+    return sorted(
+        unique.values(),
+        key=lambda path: (-len(path), [championships[item].get("name") or item for item in path]),
+    )
+
+
+def render_budget_bundles(
+    market: SponsorMarket,
+    rule: dict[str, Any],
+    championships: list[dict[str, Any]],
+    winning_cars: list[dict[str, Any]],
+) -> str:
+    championship_ids = [str(championship.get("id") or "") for championship in championships]
+    opportunities = market.bundle_opportunities(championship_ids)
+    candidates: list[tuple[float, dict[str, str], dict[str, Any]]] = []
+    for sponsor in market.sponsors:
+        tier = str(sponsor.get("tier") or "").strip().lower()
+        if SPONSOR_TIER_LEVEL.get(tier, 0) > int(rule["max_tier"]) and not (
+            flag(sponsor.get("feeder_win_required")) and rule["factory_access"]
+        ):
+            continue
+        if not sponsor_feeder_allowed(sponsor, winning_cars):
+            continue
+        target = str(sponsor.get("target_championship_id") or "").strip()
+        if target and target not in championship_ids:
+            continue
+        bundle = market.best_bundle(market.sponsor_budget(sponsor), opportunities)
+        if not bundle["items"]:
+            continue
+        candidates.append((bundle["visibility"], sponsor, bundle))
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    if not candidates:
+        return ""
+    lines = ['<h2>Best budget bundles</h2>', '<ul class="route-list">']
+    for visibility, sponsor, bundle in candidates[:5]:
+        names = [item.name for item in bundle["items"]]
+        display = ", ".join(names[:4])
+        if len(names) > 4:
+            display += f" + {len(names) - 4} more"
+        lines.append("<li>")
+        lines.append(f"<strong>{escape(sponsor.get('name') or sponsor.get('id') or 'Sponsor')}</strong>")
+        lines.append(
+            f"<small>Budget {money(market.sponsor_budget(sponsor))} · "
+            f"best visibility {visibility:g} · cost {money(bundle['cost'])}</small>"
+        )
+        lines.append(f"<small>{escape(display)}</small>")
+        lines.append("</li>")
+    lines.append("</ul>")
+    return "\n".join(lines)
+
+
+def render_preview_html(payload: dict[str, Any]) -> str:
+    companion = payload.get("companion") or {}
+    rule = manager_rule(payload)
+    if not rule:
+        return "<!doctype html><html><body><p>No manager type definition is configured for this manager.</p></body></html>"
+    manager_name = escape(companion.get("name") or f"{rule['label']} Manager")
+    min_level, max_level = rule["band"]
+    scope_max = int(rule["scope_max"])
+    championships = sorted(
+        (
+            championship
+            for championship in (payload.get("championships") or [])
+            if min_level <= int(championship.get("level") or 0) <= scope_max
+        ),
+        key=lambda championship: (
+            int(championship.get("level") or 0),
+            str(championship.get("name") or ""),
+        ),
+    )
+    if championships:
+        championship_items_list: list[str] = []
+        for championship in championships:
+            level = int(championship.get("level") or 0)
+            scope_note = ""
+            if level > max_level:
+                penalty = (level - max_level) * float(rule["penalty"])
+                scope_note = f" · extended reach ({penalty:.0%} reduced influence)"
+            championship_items_list.append(
+                f"<li><strong>{escape(championship.get('name') or championship.get('id') or '')}</strong>"
+                f"<small>Level {level}{escape(scope_note)}</small></li>"
+            )
+        championship_items = "".join(championship_items_list)
+        championship_html = f'<ul class="route-list">{championship_items}</ul>'
+    else:
+        championship_html = '<p class="empty">No championships are defined for this manager band.</p>'
+    names = {
+        str(championship.get("id") or ""): str(championship.get("name") or championship.get("id") or "")
+        for championship in championships
+    }
+    paths = manager_career_paths(payload, rule)
+    if paths:
+        path_items = "".join(
+            f"<li><strong>{' → '.join(escape(names[item]) for item in path)}</strong></li>"
+            for path in paths
+        )
+        path_html = f'<ul class="route-list">{path_items}</ul>'
+    else:
+        path_html = '<p class="empty">No configured career paths run through this manager band.</p>'
+    base_css = base_stylesheet().replace("</style", "<\\/style")
+    return f"""<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{manager_name} — manager preview</title>
+    <style>{base_css}</style>
+    <style>{BASE_CSS}</style>
+  </head>
+  <body>
+    <div class="manager-view manager-preview">
+      <header class="manager-header">
+        <div>
+          <p class="eyebrow">Manager preview</p>
+          <h1>{manager_name}</h1>
+          <p class="manager-title-note">Championships and career paths this manager can help you through.</p>
+        </div>
+      </header>
+      <section class="panel manager-preview-panel">
+        <h2>Championships</h2>
+{championship_html}
+        <h2>Career paths</h2>
+{path_html}
+      </section>
+    </div>
+  </body>
+</html>
+"""
+
+
+def render_focus_html(payload: dict[str, Any]) -> str:
+    companion = payload.get("companion") or {}
+    current = payload.get("current") or {}
+    current_id = str(current.get("id") or "")
+    current_name = escape(current.get("name") or "No current championship")
+    current_status = escape(current.get("status") or "none")
+    current_level = escape(current.get("level") or "—")
+    manager_name = escape(companion.get("name") or "Manager")
+    coverage = render_manager_coverage(payload)
+    applicable = sorted(
+        payload.get("applicable_edges") or [],
+        key=lambda edge: (-int(edge.get("priority") or 0), str(edge.get("target_id") or "")),
+    )
+    primary = applicable[0] if applicable else None
+    primary_edge_id = str((primary or {}).get("id") or "")
+    if primary:
+        target_name = escape(primary.get("target_name") or primary.get("target_id") or "")
+        edge_type = escape(primary.get("edge_type") or "")
+        reason = escape(primary.get("reason") or "")
+        next_step = (
+            f'<p><strong>{target_name}</strong><br><small>{edge_type}'
+            + (f" · {reason}" if reason else "")
+            + "</small></p>"
+            + render_focus_requirements(payload, primary)
+        )
+    elif current_id:
+        next_step = '<p class="empty">No eligible next step is currently available from this championship.</p>'
+    else:
+        next_step = '<p class="empty">No current championship. Join a championship to receive route advice.</p>'
+    side_moves = render_side_moves(payload, primary_edge_id)
+    base_css = base_stylesheet().replace("</style", "<\\/style")
+    return f"""<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{manager_name} — next step</title>
+    <style>{base_css}</style>
+    <style>{BASE_CSS}</style>
+  </head>
+  <body>
+    <div class="manager-view manager-focus">
+      <header class="manager-header">
+        <div>
+          <p class="eyebrow">Manager advice</p>
+          <h1>{manager_name}</h1>
+          <p class="manager-title-note">Current championship: <strong>{current_name}</strong> · Level {current_level} · {current_status}</p>
+        </div>
+      </header>
+{coverage}
+      <div class="manager-layout">
+        <section class="panel">
+          <h2>Next step</h2>
+{next_step}
+        </section>
+        <section class="panel">
+          <h2>If it does not succeed</h2>
+{side_moves}
+        </section>
+      </div>
+      <p class="note">Enable debug mode in Configuration Settings to see the full progression map, manager offers, promises, sponsors and results.</p>
+    </div>
+  </body>
+</html>
+"""
+
+
 def render_html(payload: dict[str, Any]) -> str:
+    if bool(payload.get("preview")):
+        return render_preview_html(payload)
+    if not bool(payload.get("debug_mode")):
+        return render_focus_html(payload)
     companion = payload.get("companion") or {}
     player = payload.get("player") or {}
     current = payload.get("current") or {}
@@ -595,6 +1241,7 @@ def render_html(payload: dict[str, Any]) -> str:
         f" · {escape(performance.get('wins') or 0)} wins"
     )
     manager_name = escape(companion.get("name") or "Manager")
+    coverage = render_manager_coverage(payload)
     player_name = escape(player.get("name") or "Player")
     xp = escape(player.get("xp") or 0)
     charisma = escape(player.get("charisma") or 0)
@@ -621,9 +1268,10 @@ def render_html(payload: dict[str, Any]) -> str:
           <div class="stat"><strong>{xp}</strong><span>XP</span></div>
           <div class="stat"><strong>{charisma}</strong><span>Charisma</span></div>
           <div class="stat"><strong>{paddock_cred}</strong><span>Paddock cred</span></div>
-          <div class="stat"><strong>{manager_level}</strong><span>Manager level</span></div>
+          <div class="stat"><strong>{manager_level}</strong><span>Manager rank</span></div>
         </div>
       </header>
+{coverage}
       <div class="manager-layout">
         <section class="panel">
           <h2>Current path</h2>

@@ -1,0 +1,7 @@
+level,base_visibility,reference_car_price,reference_power_hp,reference_p1_prize,reference_entry_fee
+0,50,25000,200,1000,250
+1,100,25000,200,1000,250
+2,200,45000,300,3000,600
+3,400,80000,400,8000,1000
+4,800,190000,460,14000,1700
+5,1600,300000,620,22000,2400

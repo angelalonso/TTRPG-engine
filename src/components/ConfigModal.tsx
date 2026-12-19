@@ -17,6 +17,8 @@ interface ConfigModalProps {
   onPopupCategoriesChange?: (categories: string[]) => Promise<void>;
   showHints: boolean;
   onShowHintsChange: (showHints: boolean) => void;
+  debugMode: boolean;
+  onDebugModeChange: (debugMode: boolean) => void;
   fullscreen: boolean;
   onFullscreenChange: (fullscreen: boolean) => Promise<void>;
   windowWidth: number;
@@ -36,6 +38,8 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
   onPopupCategoriesChange,
   showHints,
   onShowHintsChange,
+  debugMode,
+  onDebugModeChange,
   fullscreen,
   onFullscreenChange,
   windowWidth,
@@ -48,6 +52,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
   const [draftResultsDirectory, setDraftResultsDirectory] = useState(resultsDirectory);
   const [draftPopupCategories, setDraftPopupCategories] = useState(popupCategories);
   const [draftShowHints, setDraftShowHints] = useState(showHints);
+  const [draftDebugMode, setDraftDebugMode] = useState(debugMode);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [draftFullscreen, setDraftFullscreen] = useState(fullscreen);
@@ -62,12 +67,13 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
       setDraftResultsDirectory(resultsDirectory);
       setDraftPopupCategories(popupCategories);
       setDraftShowHints(showHints);
+      setDraftDebugMode(debugMode);
       setDraftFullscreen(fullscreen);
       setDraftWindowWidth(windowWidth);
       setDraftWindowHeight(windowHeight);
       setError('');
     }
-  }, [isOpen, currentPath, gameDirectory, resultsDirectory, popupCategories, showHints, fullscreen, windowWidth, windowHeight]);
+  }, [isOpen, currentPath, gameDirectory, resultsDirectory, popupCategories, showHints, debugMode, fullscreen, windowWidth, windowHeight]);
 
   if (!isOpen) return null;
 
@@ -96,12 +102,14 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
         window_height: draftWindowHeight,
         popup_categories: draftPopupCategories,
         show_hints: draftShowHints,
+        debug_mode: draftDebugMode,
       });
       await onFullscreenChange(draftFullscreen);
       await onWindowSizeChange(draftWindowWidth, draftWindowHeight);
       onGameDirectoryChange(draftGameDirectory.trim());
       onResultsDirectoryChange(draftResultsDirectory.trim());
       onShowHintsChange(draftShowHints);
+      onDebugModeChange(draftDebugMode);
       onClose();
     } catch (caught) {
       setError(String(caught));
@@ -213,6 +221,14 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
               onChange={(event) => setDraftShowHints(event.target.checked)}
             />
             Show tutorial hints
+          </label>
+          <label style={styles.checkbox}>
+            <input
+              type="checkbox"
+              checked={draftDebugMode}
+              onChange={(event) => setDraftDebugMode(event.target.checked)}
+            />
+            Debug mode (show extra diagnostic detail in plugin views)
           </label>
           <label style={styles.checkbox}>
             <input

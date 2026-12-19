@@ -1,10 +1,12 @@
 # Save format and compatibility
 
-The current `gtr2career` dataset revision is **1**. It is the public baseline.
-The historical dataset revision chain is no longer maintained. Saves from legacy
-revision 0 are adopted by revision 1 without changing campaign state.
+The current `gtr2career` dataset revision is **2**. Revision 2 replaces the
+five numeric manager levels with three manager types: Regional, National UK and
+International. Existing manager inventory entries migrate to the closest new
+type, and duplicate managers of the same type collapse to the highest old level.
 
-Saves created before the baseline reset must be converted once with:
+Saves from legacy revision 0 are adopted by revision 1 and then migrated to
+revision 2. Saves created before the baseline reset must be converted once with:
 
 ```sh
 python3 tools/convert_save_to_dataset_baseline.py gtr2career
@@ -90,6 +92,19 @@ A save-compatibility revision change still requires:
 - a regression test that proves important gameplay state survives;
 - a `docs/SAVE_FORMAT.md` update;
 - incrementing the revision without skipping numbers.
+
+### Revision 2 manager-type migration
+
+Revision 2 changes manager object identities:
+
+- `manager` → `manager_regional`
+- `manager_level_2` and `manager_level_3` → `manager_national_uk`
+- `manager_level_4` and `manager_level_5` → `manager_international`
+
+The migration rewrites `player.inventory[].definition_id`, removes frozen
+definitions for the retired manager objects, and keeps at most one manager of
+each new type. It does not change the campaign day, achievements, sponsorships
+or any other owned objects.
 
 ## Add-on packs
 

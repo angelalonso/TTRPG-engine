@@ -3,8 +3,9 @@
 
 The public dataset baseline is revision 1. This one-time tool rewrites the
 dataset revision number stored in SQLite save slots without changing campaign
-state. It is intended for saves created before the baseline reset. The original
-save is preserved as ``<name>.pre-baseline-reset.bak``.
+state. The loader then applies later dataset migrations, including revision 2's
+manager-type conversion. It is intended for saves created before the baseline
+reset. The original save is preserved as ``<name>.pre-baseline-reset.bak``.
 """
 
 from __future__ import annotations

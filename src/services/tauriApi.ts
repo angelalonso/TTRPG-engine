@@ -32,6 +32,7 @@ export interface AppConfig {
   driver_names?: string[];
   popup_categories?: string[];
   show_hints?: boolean;
+  debug_mode?: boolean;
 }
 
 export interface RaceResultsPluginResponse {
@@ -242,6 +243,7 @@ export interface SponsorNegotiationState {
   scope: string;
   attraction_score: number;
   manager_level: number;
+  scope_penalty?: number;
   player_leverage?: number;
   player_leverage_max?: number;
   sponsor_skepticism?: number;
@@ -334,6 +336,9 @@ export interface DatasetEditorSponsor {
   requires_manager: boolean;
   feeder_win_required: boolean;
   maximum_feeder_level: number;
+  feeder_championship_id: string;
+  feeder_car_object_id: string;
+  feeder_position_car_object_ids: string;
   target_championship_id: string;
   target_car_object_id: string;
   renewal_top_position: number;
@@ -531,6 +536,9 @@ export interface DatasetSponsorRequest {
   requires_manager: boolean;
   feeder_win_required: boolean;
   maximum_feeder_level: number;
+  feeder_championship_id: string;
+  feeder_car_object_id: string;
+  feeder_position_car_object_ids: string;
   target_championship_id: string;
   target_car_object_id: string;
   renewal_top_position: number;

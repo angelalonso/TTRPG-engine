@@ -6,6 +6,7 @@ from pathlib import Path
 
 
 PLUGIN = Path(__file__).parents[1] / "gtr2career" / "plugins" / "sponsor_negotiator.py"
+PLUGINS = PLUGIN.parent
 
 
 class SponsorPluginTests(unittest.TestCase):
@@ -105,11 +106,128 @@ class SponsorPluginTests(unittest.TestCase):
             "proposal",
             "--race-tier",
             "national",
+            "--exp",
+            "1000",
         )
         state = json.loads(result.stdout.splitlines()[0])
         self.assertFalse(state["cold_call"])
         self.assertEqual(state["manager_level"], 4)
         self.assertIsNotNone(state["proposal_expires"])
+
+    def test_porsche_factory_supplied_car_depends_on_feeder_placement(self):
+        base = [
+            sys.executable,
+            str(PLUGIN),
+            "--json",
+            "--seed",
+            "7",
+            "--dataset-path",
+            str(PLUGIN.parents[1]),
+            "--sponsor",
+            "porsche_ngt_programme",
+            "--exp",
+            "1200",
+            "--license-level",
+            "7",
+            "--race-tier",
+            "continental",
+            "--scope",
+            "championship",
+            "--target-id",
+            "fia_n_gt_championship",
+            "--has-agent",
+            "--agent-level",
+            "3",
+        ]
+
+        def run(position: int, car_id: str = "porsche_cup_996", win: bool = False):
+            results = [{
+                "championship_id": "porsche_cup_championship",
+                "car_object_id": car_id,
+                "position": position,
+                "win": win,
+                "source": "championship",
+            }]
+            return subprocess.run(
+                base + ["--feeder-results", json.dumps(results)],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+
+        winner = run(1, win=True)
+        self.assertEqual(winner.returncode, 0, winner.stderr)
+        winner_state = json.loads(winner.stdout.splitlines()[0])
+        self.assertEqual(winner_state["supplied_car_object_id"], "porsche_911_rsr")
+        self.assertTrue(winner_state["ideal_proposal"]["car"])
+
+        fifth = run(5)
+        self.assertEqual(fifth.returncode, 0, fifth.stderr)
+        fifth_state = json.loads(fifth.stdout.splitlines()[0])
+        self.assertEqual(fifth_state["supplied_car_object_id"], "porsche_911_rs")
+        self.assertTrue(fifth_state["ideal_proposal"]["car"])
+
+        sixth = run(6)
+        self.assertEqual(sixth.returncode, 2)
+        self.assertIn("qualifying feeder result", sixth.stdout)
+
+        wrong_car = run(1, car_id="porsche_911_rsr", win=True)
+        self.assertEqual(wrong_car.returncode, 2)
+        self.assertIn("qualifying feeder result", wrong_car.stdout)
+
+    def test_manager_offer_rendering_prioritizes_next_step_then_coverage(self):
+        sys.path.insert(0, str(PLUGINS))
+        from manager_advisor import render_offer_list
+
+        html = render_offer_list({
+            "manager_offers": [
+                {
+                    "event_id": "current",
+                    "name": "Current Sponsor",
+                    "target_name": "Current Championship",
+                    "route_rank": 1,
+                    "season_cost": 20000,
+                    "coverage": 0.99,
+                    "sponsor_payouts": "1:10000",
+                },
+                {
+                    "event_id": "next_low",
+                    "name": "Next Step Low Coverage",
+                    "target_name": "Next Championship",
+                    "route_rank": 2,
+                    "next_step": True,
+                    "next_step_edge_type": "promotion",
+                    "next_step_reason": "Move up",
+                    "next_step_minimum_position": 5,
+                    "season_cost": 30000,
+                    "coverage": 0.4,
+                    "manager_penalty": 0.2,
+                    "effective_coverage": 0.32,
+                },
+                {
+                    "event_id": "next_high",
+                    "name": "Next Step High Coverage",
+                    "target_name": "Next Championship",
+                    "route_rank": 2,
+                    "next_step": True,
+                    "next_step_edge_type": "promotion",
+                    "next_step_reason": "Move up",
+                    "next_step_minimum_position": 1,
+                    "season_cost": 45000,
+                    "coverage": 0.8,
+                },
+            ]
+        })
+        self.assertLess(html.index("Next Step High Coverage"), html.index("Next Step Low Coverage"))
+        self.assertLess(html.index("Next Step Low Coverage"), html.index("Current Sponsor"))
+        self.assertIn("Next step", html)
+        self.assertIn("Current championship", html)
+        self.assertIn("Package covers 80% of £45,000 estimated season costs", html)
+        self.assertIn("Result requirement: Win the championship", html)
+        self.assertIn("Result requirement: Finish in the top 5", html)
+        self.assertIn(
+            "Manager-adjusted coverage: 32% (20% influence reduction)", html
+        )
 
     def test_rejection_identifies_package_limit(self):
         result = self.run_plugin(
@@ -202,6 +320,11 @@ class SponsorPluginTests(unittest.TestCase):
             "national",
             "--scope",
             "championship",
+            "--exp",
+            "1000",
+            "--has-agent",
+            "--agent-level",
+            "2",
             "--championships-won",
             "0",
         )
@@ -213,13 +336,19 @@ class SponsorPluginTests(unittest.TestCase):
             "national",
             "--scope",
             "championship",
+            "--exp",
+            "1000",
+            "--has-agent",
+            "--agent-level",
+            "2",
             "--championships-won",
             "3",
         )
         first = json.loads(without_trophies.stdout.splitlines()[0])
         second = json.loads(with_trophies.stdout.splitlines()[0])
         self.assertGreater(second["racer_value"], first["racer_value"])
-        self.assertGreater(second["sponsor_offer_value"], first["sponsor_offer_value"])
+        self.assertGreaterEqual(second["sponsor_offer_value"], first["sponsor_offer_value"])
+        self.assertLessEqual(second["sponsor_offer_value"], second["sponsor_budget"])
 
     def test_manager_level_is_exposed_for_professional_request(self):
         result = self.run_plugin(
@@ -232,6 +361,8 @@ class SponsorPluginTests(unittest.TestCase):
             "championship",
             "--championships-won",
             "5",
+            "--exp",
+            "1000",
             "--has-agent",
             "--agent-level",
             "4",

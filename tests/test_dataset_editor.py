@@ -64,6 +64,19 @@ class DatasetEditorTests(unittest.TestCase):
         self.assertIn("Add-on packs", frontend)
         self.assertIn("Import add-on (.zip)", frontend)
 
+    def test_sponsor_factory_and_placement_fields_are_wired(self):
+        frontend = (ROOT / "src/components/DatasetEditor.tsx").read_text(encoding="utf-8")
+        api = (ROOT / "src/services/tauriApi.ts").read_text(encoding="utf-8")
+        backend = (ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")
+        for field in (
+            "feeder_championship_id",
+            "feeder_car_object_id",
+            "feeder_position_car_object_ids",
+        ):
+            self.assertIn(field, frontend)
+            self.assertIn(field, api)
+            self.assertIn(field, backend)
+
     def test_race_and_championship_reward_and_organizer_fields_are_wired(self):
         frontend = (ROOT / "src/services/tauriApi.ts").read_text(encoding="utf-8")
         backend = (ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")

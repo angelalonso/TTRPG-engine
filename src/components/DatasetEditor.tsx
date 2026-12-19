@@ -107,6 +107,9 @@ type SponsorForm = {
   requires_manager: boolean;
   feeder_win_required: boolean;
   maximum_feeder_level: string;
+  feeder_championship_id: string;
+  feeder_car_object_id: string;
+  feeder_position_car_object_ids: string;
   target_championship_id: string;
   target_car_object_id: string;
   renewal_top_position: string;
@@ -165,8 +168,9 @@ const emptySponsorForm: SponsorForm = {
   name: '', tier: 'local', interested_race_tiers: 'local', preferred_categories: 'race;championship;year',
   base_cash: '0', monthly_payment: '0', repair_value: '0', brand: '', minimum_xp: '0',
   required_license_id: '', requires_manager: false,
-  feeder_win_required: false, maximum_feeder_level: '0', target_championship_id: '',
-  target_car_object_id: '', renewal_top_position: '0',
+  feeder_win_required: false, maximum_feeder_level: '0',
+  feeder_championship_id: '', feeder_car_object_id: '', feeder_position_car_object_ids: '',
+  target_championship_id: '', target_car_object_id: '', renewal_top_position: '0',
 };
 const emptyProgressionEdgeForm: ProgressionEdgeForm = {
   source_id: '', target_id: '', edge_type: 'promotion', minimum_position: '0',
@@ -1338,6 +1342,9 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
       requires_manager: selectedSponsor.requires_manager,
       feeder_win_required: selectedSponsor.feeder_win_required,
       maximum_feeder_level: String(selectedSponsor.maximum_feeder_level),
+      feeder_championship_id: selectedSponsor.feeder_championship_id,
+      feeder_car_object_id: selectedSponsor.feeder_car_object_id,
+      feeder_position_car_object_ids: selectedSponsor.feeder_position_car_object_ids,
       target_championship_id: selectedSponsor.target_championship_id,
       target_car_object_id: selectedSponsor.target_car_object_id,
       renewal_top_position: String(selectedSponsor.renewal_top_position),
@@ -1590,6 +1597,9 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
       requires_manager: sponsorForm.requires_manager,
       feeder_win_required: sponsorForm.feeder_win_required,
       maximum_feeder_level: Number(sponsorForm.maximum_feeder_level),
+      feeder_championship_id: sponsorForm.feeder_championship_id,
+      feeder_car_object_id: sponsorForm.feeder_car_object_id,
+      feeder_position_car_object_ids: sponsorForm.feeder_position_car_object_ids,
       target_championship_id: sponsorForm.target_championship_id,
       target_car_object_id: sponsorForm.target_car_object_id,
       renewal_top_position: Number(sponsorForm.renewal_top_position),
@@ -2067,6 +2077,21 @@ export const DatasetEditor = ({ datasetPath, onExitToMain }: DatasetEditorProps)
               <label><input type="checkbox" checked={sponsorForm.requires_manager} onChange={(event) => setSponsorForm({ ...sponsorForm, requires_manager: event.target.checked })} /> Requires an active manager</label>
               <label><input type="checkbox" checked={sponsorForm.feeder_win_required} onChange={(event) => setSponsorForm({ ...sponsorForm, feeder_win_required: event.target.checked })} /> Requires a previous championship win</label>
               <label>Maximum feeder championship level<input type="number" min="0" step="1" value={sponsorForm.maximum_feeder_level} onChange={(event) => setSponsorForm({ ...sponsorForm, maximum_feeder_level: event.target.value })} /></label>
+              <label>Feeder championship
+                <select value={sponsorForm.feeder_championship_id} onChange={(event) => setSponsorForm({ ...sponsorForm, feeder_championship_id: event.target.value })}>
+                  <option value="">No specific feeder championship</option>
+                  {catalog.championships.map((championship) => <option key={championship.id} value={championship.id}>{championship.name}</option>)}
+                </select>
+              </label>
+              <label>Feeder car
+                <select value={sponsorForm.feeder_car_object_id} onChange={(event) => setSponsorForm({ ...sponsorForm, feeder_car_object_id: event.target.value })}>
+                  <option value="">Any feeder car</option>
+                  {catalog.cars.map((car) => <option key={car.id} value={car.id}>{car.name}</option>)}
+                </select>
+              </label>
+              <label>Finishing positions to supplied car
+                <input value={sponsorForm.feeder_position_car_object_ids} onChange={(event) => setSponsorForm({ ...sponsorForm, feeder_position_car_object_ids: event.target.value })} placeholder="1:car_id;2-5:other_car_id" />
+              </label>
               <label>Target championship
                 <select value={sponsorForm.target_championship_id} onChange={(event) => setSponsorForm({ ...sponsorForm, target_championship_id: event.target.value })}>
                   <option value="">No target championship</option>
