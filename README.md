@@ -478,7 +478,11 @@ above that band, and per-level penalty. The manager type caps the sponsor tiers
 it can reach and produces expiring championship offers inside its band plus any
 configured out-of-band reach. Offers prefer directly connected next-step
 championships from the current route, then rank them by manager-adjusted
-coverage of estimated season costs; without a manager, all negotiations are cold calls. Cold calls start
+coverage of estimated season costs. A manager has a one-time signing fee plus a
+rank-scaled monthly retainer: £750, £1,500, or £2,250 per 30 days. The dashboard
+recommends hiring or upgrading a manager when the primary next step's
+manager-arranged sponsorship is material and the current manager scope cannot
+reach it. Without a manager, all negotiations are cold calls. Cold calls start
 at five percent below the ideal package. Counter-proposals stay within a
 fifteen-percent negotiation band, with manager rank improving the sponsor's
 tolerance and acceptance chance. Out-of-band assignments reduce that manager

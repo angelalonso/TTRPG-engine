@@ -309,6 +309,18 @@ The dashboard also provides an engagement-oriented action layer:
   unrelated distant championships must not be promoted merely because they have
   larger prizes. Goal buttons and their text use a compact size so that three
   goals fit without increasing the section height.
+- **Manager advice** occupies the **Momentum** area's forecast hint slot, the same
+  slot that otherwise shows low-resource warnings or **No hints for the next 30
+  days**. Low-resource warnings take precedence while they are active; when none
+  are active, manager advice replaces the no-hints message. It uses the primary
+  configured next-step edge and the target championship's manager-arranged
+  sponsorship coverage. If the player has no manager or the current manager
+  cannot reach the target, the warning states **You should get a Manager asap**
+  or **You should get a better Manager asap**. It must not show when the current
+  manager already covers the target or when no manager can reach it. The advice
+  is derived from campaign state and does not add persisted goal fields. It is
+  independent of the forecast's 30-day horizon and appears regardless of when
+  the next championship starts.
 
 These are presentation of existing dataset and campaign state. They do not
 add separate persisted goal fields.
@@ -379,6 +391,10 @@ Manager coverage also shows each championship's estimated season cost and
 whether a sponsor's budget covers that cost fully or partially. Season cost
 includes the join fee, event entry fees, scheduled maintenance, and the net
 cost of a provided car, trailer, and upper-class race gear.
+Manager ownership is permanent, but the market price is a one-time signing fee
+and the manager also charges a monthly retainer. The retainer comes from the
+configured `manager_monthly_fee` cost rule and scales with manager rank:
+Regional £750/month, National UK £1,500/month, and International £2,250/month.
 All money values shown by the manager and sponsor views are rounded up to
 multiples of five.
 
@@ -428,6 +444,16 @@ The market supports:
 - every market item has a visible **Buy** button in its HTML detail view,
   alongside its availability or requirement explanation; unavailable items
   keep the button disabled;
+- manager rows show both the one-time signing fee and the monthly retainer, for
+  example `£15,000 + £1,500/month`;
+- clicking a manager in the Companions market category opens the read-only
+  manager view with a host-rendered **Hire** button at the bottom. The button
+  performs the same purchase action as the market table and remains disabled
+  when the manager is unavailable. The button is not embedded in the
+  read-only manager plugin HTML;
+- hiring a manager requires a confirmation dialog showing the signing fee and
+  monthly retainer. The generic **Purchase complete** feedback is suppressed
+  for manager hires; the existing **Manager upgraded** alert is shown instead;
 - insurance purchase and policy switching;
 - unavailable-state explanations;
 - requirement and budget feedback.

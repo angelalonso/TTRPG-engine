@@ -1982,6 +1982,211 @@ fn manager_scope_penalty_for_target(
     rule.scope_penalty(level)
 }
 
+#[derive(Debug, Default, Serialize)]
+struct ManagerAdvice {
+    show: bool,
+    title: String,
+    message: String,
+    target_id: String,
+    target_name: String,
+    target_level: u32,
+    best_coverage: f64,
+    reason: String,
+}
+
+fn manager_type_rules(game: &GameState) -> Vec<ManagerTypeRule> {
+    let path = PathBuf::from(&game.dataset_path).join("manager_types.csv");
+    let Ok(mut reader) = csv::ReaderBuilder::new()
+        .trim(csv::Trim::All)
+        .from_path(path)
+    else {
+        return Vec::new();
+    };
+    let Ok(headers) = reader.headers().cloned() else {
+        return Vec::new();
+    };
+    reader
+        .records()
+        .filter_map(Result::ok)
+        .map(|record| {
+            let value = |key: &str| {
+                headers
+                    .iter()
+                    .position(|header| header == key)
+                    .and_then(|index| record.get(index))
+                    .unwrap_or("")
+                    .trim()
+            };
+            ManagerTypeRule {
+                id: value("id").to_string(),
+                name: value("name").to_string(),
+                min_level: value("min_level").parse().unwrap_or(1),
+                max_level: value("max_level").parse().unwrap_or(1),
+                sponsor_tier: value("sponsor_tier").to_string(),
+                reach_above: value("reach_above").parse().unwrap_or(0),
+                penalty_per_level: value("penalty_per_level").parse().unwrap_or(0.0),
+                factory_access: parse_bool(value("factory_access")),
+            }
+        })
+        .collect()
+}
+
+fn event_requires_manager(game: &GameState, event: &EventData) -> bool {
+    event
+        .required_object_ids
+        .split(';')
+        .map(str::trim)
+        .filter(|object_id| !object_id.is_empty())
+        .any(|object_id| {
+            manager_rank(object_id) > 0
+                || game.catalog.object(object_id).is_some_and(|object| {
+                    object.object_type.eq_ignore_ascii_case("companion")
+                        && manager_rank(&object.id) > 0
+                })
+        })
+}
+
+fn manager_advice(game: &GameState) -> ManagerAdvice {
+    let Some(source_id) = latest_route_id(game) else {
+        return ManagerAdvice::default();
+    };
+    let mut edges = game
+        .catalog
+        .progression_edges
+        .iter()
+        .filter(|edge| edge.source_id == source_id)
+        .collect::<Vec<_>>();
+    edges.sort_by(|left, right| {
+        right
+            .priority
+            .cmp(&left.priority)
+            .then(left.target_id.cmp(&right.target_id))
+    });
+    let Some(edge) = edges.first() else {
+        return ManagerAdvice::default();
+    };
+    let target_id = edge.target_id.clone();
+    let target_name = game
+        .catalog
+        .quests
+        .iter()
+        .find(|quest| quest.id == target_id)
+        .map(|quest| quest.name.clone())
+        .unwrap_or_else(|| target_id.clone());
+    let target_level = game
+        .catalog
+        .quests
+        .iter()
+        .find(|quest| quest.id == target_id)
+        .map(|quest| quest.progression_step.unwrap_or(quest.level))
+        .unwrap_or(0);
+    let mut best_coverage = 0.0_f64;
+    for event in game.catalog.events.iter().filter(|event| {
+        event.event_type.eq_ignore_ascii_case("sponsor")
+            && event.sponsor_quest_id.trim() == target_id.as_str()
+    }) {
+        if !event_requires_manager(game, event) {
+            continue;
+        }
+        let car_override = Some(event.sponsor_object_id.trim())
+            .filter(|value| !value.is_empty());
+        let season_cost = championship_season_cost(game, &target_id, car_override);
+        if season_cost <= 0.0 {
+            continue;
+        }
+        let coverage = sponsor_event_support_value(game, event) / season_cost;
+        best_coverage = best_coverage.max(coverage);
+    }
+    let threshold = config_f64(&game.catalog, "manager_advice_min_coverage", 0.6).clamp(0.0, 1.0);
+    if best_coverage < threshold || target_level == 0 {
+        return ManagerAdvice {
+            target_id,
+            target_name,
+            target_level,
+            best_coverage,
+            ..ManagerAdvice::default()
+        };
+    }
+    let current_manager = active_manager_type(game);
+    let current_reaches = current_manager
+        .as_ref()
+        .and_then(|rule| rule.scope_penalty(target_level))
+        .is_some();
+    let better_exists = manager_type_rules(game).iter().any(|rule| {
+        rule.scope_penalty(target_level).is_some()
+            && current_manager
+                .as_ref()
+                .is_none_or(|current| rule.scope_max_level() > current.scope_max_level())
+    });
+    let (show, reason, title_key, title_default, message_key, message_default) =
+        if current_manager.is_none() && better_exists {
+            (
+                true,
+                "missing_manager",
+                "manager_advice_missing_title",
+                "You should get a Manager asap",
+                "manager_advice_missing_message",
+                "Your next step {target} relies on manager-arranged sponsorship covering {coverage}% of its estimated season costs.",
+            )
+        } else if current_manager.is_some() && !current_reaches && better_exists {
+            (
+                true,
+                "better_manager",
+                "manager_advice_better_title",
+                "You should get a better Manager asap",
+                "manager_advice_better_message",
+                "Your next step {target} needs manager access beyond your current manager. A better manager could arrange sponsorship covering {coverage}% of its estimated season costs.",
+            )
+        } else {
+            (
+                false,
+                "",
+                "",
+                "",
+                "",
+                "",
+            )
+        };
+    if !show {
+        return ManagerAdvice {
+            target_id,
+            target_name,
+            target_level,
+            best_coverage,
+            ..ManagerAdvice::default()
+        };
+    }
+    let title = label(&game.catalog, title_key, title_default);
+    let message = label(&game.catalog, message_key, message_default)
+        .replace("{target}", &target_name)
+        .replace("{coverage}", &format!("{:.0}", best_coverage * 100.0));
+    ManagerAdvice {
+        show,
+        title,
+        message,
+        target_id,
+        target_name,
+        target_level,
+        best_coverage,
+        reason: reason.into(),
+    }
+}
+
+fn manager_monthly_fee_for_rank(game: &GameState, rank: u32) -> f64 {
+    let base = game
+        .catalog
+        .costs
+        .iter()
+        .find(|cost| cost.id == "manager_monthly_fee")
+        .map(|cost| cost.amount.max(0.0))
+        .unwrap_or(0.0);
+    round_calculated_value(game, base * rank.max(1) as f64)
+}
+
+fn manager_monthly_fee_amount(game: &GameState) -> f64 {
+    manager_monthly_fee_for_rank(game, manager_level(game))
+}
+
 fn latest_route_id(game: &GameState) -> Option<&str> {
     game.quest_memberships
         .iter()
@@ -2803,6 +3008,11 @@ fn manager_view_payload(
             "id": &companion.id,
             "name": &companion.name,
             "level": companion.level,
+            "price": companion.price,
+            "monthly_fee": manager_monthly_fee_for_rank(
+                game,
+                manager_rank(&companion.definition_id),
+            ),
             "description_html": &companion.description_html,
             "image_path": companion_image_path,
         },
@@ -2858,6 +3068,12 @@ fn manager_view_companion(
         build_owned_object(&definition, &mut preview_game, false, 0),
         true,
     ))
+}
+
+#[tauri::command]
+fn get_manager_advice(state: State<'_, AppState>) -> Result<ManagerAdvice, String> {
+    let game = state.0.lock().map_err(|error| error.to_string())?;
+    Ok(manager_advice(&game))
 }
 
 #[tauri::command]
@@ -4061,7 +4277,7 @@ fn dynamic_cost_amount(game: &GameState, cost_id: &str, base: f64, source_id: &s
     }
     let id = normalized(cost_id);
     if id == "manager_monthly_fee" {
-        return round_calculated_value(game, base * manager_level(game).max(1) as f64);
+        return manager_monthly_fee_amount(game);
     }
     if matches!(
         id.as_str(),
@@ -15702,6 +15918,7 @@ pub fn run() {
             close_sponsor_negotiation,
             list_sponsors,
             get_manager_view,
+            get_manager_advice,
             open_external_url,
             check_gtr2_requirement_paths,
             get_game_state,
@@ -18787,6 +19004,71 @@ mod manager_band_tests {
     }
 
     #[test]
+    fn manager_advice_identifies_missing_or_insufficient_manager() {
+        let path = Path::new(DATASET).join("saves").join("Angel.db");
+        let connection = Connection::open(&path).expect("save opens");
+        let raw: String = connection
+            .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| row.get(0))
+            .expect("payload");
+        let mut game = migrate_save_payload_to_state(&raw, DATASET).expect("save loads");
+        game.player
+            .characteristics
+            .insert("budget".into(), 1_000_000.0);
+        game.player
+            .inventory
+            .retain(|object| object.definition_id != "manager_national_uk");
+
+        let without_manager = manager_advice(&game);
+        assert!(without_manager.show);
+        assert_eq!(without_manager.reason, "missing_manager");
+        assert_eq!(without_manager.target_id, "radical_sr3_championship");
+        assert_eq!(without_manager.title, "You should get a Manager asap");
+        assert!(without_manager.message.contains("Radical SR3 Championship"));
+        assert!(without_manager.message.contains("72%"));
+        assert!(without_manager.best_coverage >= 0.6);
+
+        buy_object_for_sim(&mut game, "manager_national_uk").expect("national manager");
+        let with_manager = manager_advice(&game);
+        assert!(!with_manager.show);
+        assert_eq!(with_manager.target_id, "radical_sr3_championship");
+    }
+
+    #[test]
+    fn manager_advice_recommends_a_better_manager_for_out_of_scope_steps() {
+        let mut game = new_game_seeded(DATASET, 1);
+        game.player
+            .characteristics
+            .insert("budget".into(), 100_000.0);
+        buy_object_for_sim(&mut game, "manager_regional").expect("regional manager");
+        game.quest_memberships.push(QuestMembership {
+            quest_id: "porsche_cup_championship".into(),
+            joined_day: 1,
+        });
+
+        let advice = manager_advice(&game);
+
+        assert!(advice.show);
+        assert_eq!(advice.reason, "better_manager");
+        assert_eq!(advice.target_id, "fia_n_gt_championship");
+        assert_eq!(advice.title, "You should get a better Manager asap");
+        assert!(advice.message.contains("FIA N-GT Championship"));
+        assert!(advice.best_coverage >= 0.6);
+    }
+
+    #[test]
+    fn manager_monthly_fee_scales_with_manager_rank() {
+        let mut game = new_game_seeded(DATASET, 1);
+        assert_eq!(manager_monthly_fee_amount(&game), 750.0);
+        game.player
+            .characteristics
+            .insert("budget".into(), 100_000.0);
+        buy_object_for_sim(&mut game, "manager_national_uk").expect("national manager");
+        assert_eq!(manager_monthly_fee_amount(&game), 1_500.0);
+        buy_object_for_sim(&mut game, "manager_international").expect("international manager");
+        assert_eq!(manager_monthly_fee_amount(&game), 2_250.0);
+    }
+
+    #[test]
     fn manager_offers_fall_back_to_the_current_championship() {
         let mut game = new_game_seeded(DATASET, 1);
         game.player
@@ -18926,6 +19208,8 @@ mod manager_preview_tests {
             .expect("manager html");
         assert!(html.contains("Manager preview"));
         assert!(html.contains("Championships"));
+        assert!(html.contains("Signing fee £15,000"));
+        assert!(html.contains("Monthly retainer £1,500 per month"));
         assert!(html.contains("Formula Ford Championship"));
         assert!(html.contains("FIA N-GT Championship"));
         assert!(html.contains("extended reach"));

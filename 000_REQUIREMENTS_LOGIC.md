@@ -225,6 +225,12 @@ termination, service, expiration, and temporary unavailability. Prices,
 costs, names, categories, and object-specific requirements come from the
 dataset.
 
+A companion manager's market price is a one-time signing fee. While any
+manager is owned, the configured `manager_monthly_fee` cost rule charges a
+recurring retainer every 30 days, scaled by the highest active manager rank.
+The manager remains owned indefinitely; the monthly retainer is a separate
+campaign cost and is not part of the championship season-cost estimate.
+
 Object definitions may declare prerequisite object IDs through
 `requires_object_ids`. These prerequisites are enforced both when acquiring a
 vehicle and when entering a motorsport event with that vehicle. Selling a
@@ -671,6 +677,24 @@ power, P1 prize, entry fee, field size and event tags; championship visibility
 sums its events plus a level-based championship bonus. Reference values live in
 `visibility_reference.csv` and coefficients in `config.csv`.
 
+### 9.1 Manager dashboard advice
+
+The dashboard may derive a manager recommendation from the current or latest
+route. It is supplied to the resource-forecast hint area in Momentum rather than
+Career Goals and is not limited by the forecast's 30-day horizon. Active
+low-resource warnings take precedence; otherwise manager advice replaces the
+"No hints for the next 30 days" message. The calculation uses the
+highest-priority configured outgoing progression edge as the primary next step,
+then measures the best manager-arranged sponsor offer for that target using the
+same season-cost coverage calculation as manager offers.
+The configured `manager_advice_min_coverage` threshold decides whether the
+manager package is material. If no manager is owned and a configured manager
+type can reach the target, the dashboard recommends hiring one. If a manager is
+owned but its configured scope cannot reach the target while another manager
+type can, the dashboard recommends a better manager. The advice is derived from
+campaign and dataset state; it does not persist new goal state or block the
+route without a manager.
+
 A dataset migration also repairs a missing sponsored-vehicle trailer in saves
 created before that grant was implemented.
 
@@ -703,11 +727,14 @@ The program provides generic plugin integration points for:
 The generic `provide_companion_detail` capability lets a dataset-configured
 plugin provide a read-only companion detail view. For managers, the host supplies
 the authoritative current route, eligible progression edges, offers, promises,
-player status/results, progressions, and sponsor/scope data. The plugin returns a
-self-contained HTML/JS view; the engine validates the plugin envelope and rejects
-malformed output. The plugin may not mutate game state. Manager offers and
-progression eligibility remain engine-authoritative. If the plugin is missing or
-fails, the host falls back to the companion HTML and reports the error.
+player status/results, progressions, sponsor/scope data, signing fee, and
+monthly retainer. The plugin returns a self-contained HTML/JS view; the engine
+validates the plugin envelope and rejects malformed output. The plugin may not
+mutate game state. Manager offers and progression eligibility remain
+engine-authoritative. A market manager detail view may expose a host-rendered
+purchase button outside the plugin content; the plugin itself never receives
+purchase authority. If the plugin is missing or fails, the host falls back to
+the companion HTML and reports the error.
 
 The race-results integration supports selecting a result file, selecting the
 player, reviewing imported racers and standings, pole position, resetting or

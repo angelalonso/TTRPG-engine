@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
-import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ObjectTransactionEligibility, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
+import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ManagerAdvice, ObjectTransactionEligibility, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
 import { sponsorFeederAllowed } from './utils/sponsorEligibility';
 import { getCharacteristic, getLabel } from './types/game';
 import { calendarMode, formatCalendarDay, formatEventDate, formatShortCalendarDay } from './utils/calendar';
@@ -16,6 +16,7 @@ import {
   getCommitmentPreview,
   getQuestJoinEligibility,
   getManagerView,
+  getManagerAdvice,
   getEventEligibility,
   getObjectTransactionEligibility,
   getAppConfig,
@@ -290,6 +291,7 @@ export const App: React.FC = () => {
   const [objectEligibility, setObjectEligibility] = useState<Record<string, ObjectTransactionEligibility>>({});
   const [questEligibility, setQuestEligibility] = useState<Record<string, QuestJoinEligibility>>({});
   const [questEligibilityError, setQuestEligibilityError] = useState('');
+  const [managerAdvice, setManagerAdvice] = useState<ManagerAdvice | null>(null);
   const [confirmation, setConfirmation] = useState<{
     title: string;
     message: string;
@@ -495,6 +497,22 @@ export const App: React.FC = () => {
     });
     return () => { cancelled = true; };
   }, [eligibilityStateKey, showMessage, tab]);
+
+  useEffect(() => {
+    if (!gameState) {
+      setManagerAdvice(null);
+      return;
+    }
+    let cancelled = false;
+    getManagerAdvice()
+      .then((advice) => {
+        if (!cancelled) setManagerAdvice(advice);
+      })
+      .catch(() => {
+        if (!cancelled) setManagerAdvice(null);
+      });
+    return () => { cancelled = true; };
+  }, [eligibilityStateKey]);
 
   const championshipMembershipKey = (gameState?.quest_memberships || [])
     .map((membership) => `${membership.quest_id}:${membership.joined_day}`)
@@ -1398,7 +1416,7 @@ export const App: React.FC = () => {
           <strong>{gameState.event_history.length}</strong>
           <span>results recorded</span>
         </div>
-        <ResourceForecast state={gameState} compact />
+        <ResourceForecast state={gameState} compact managerAdvice={managerAdvice} />
       </section>
       <section className="dashboard-career-goals" style={{ ...styles.dashboardCard, ...styles.careerGoals }}>
         <div style={styles.sectionHeader}>
@@ -2107,6 +2125,29 @@ export const App: React.FC = () => {
               : leftAvailability.localeCompare(rightAvailability);
         return marketSortDirection === 'asc' ? comparison : -comparison;
       });
+    const managerMarketMonthlyFee = (object: (typeof catalog.objects)[number]) => {
+      const base = catalog.costs.find((cost) => cost.id === 'manager_monthly_fee')?.amount || 0;
+      return base * Math.max(1, managerRankOf(object));
+    };
+    const isManagerMarketObject = (object: (typeof catalog.objects)[number]) =>
+      catalogObjectType(object).toLowerCase() === 'companion' && managerRankOf(object) > 0;
+    const managerHireConfirmation = (
+      object: (typeof catalog.objects)[number],
+      onConfirm: () => void,
+    ) => {
+      const price = object.license_fee > 0 ? object.license_fee : object.price;
+      const monthly = managerMarketMonthlyFee(object);
+      const retainer = getLabel(catalog, 'manager_monthly_retainer_name', 'Monthly retainer').toLowerCase();
+      setConfirmation({
+        title: getLabel(catalog, 'manager_hire_confirm_title', 'Hire this manager?'),
+        message: `Hire ${object.name} for ${currency}${price.toLocaleString()}? The ${retainer} is ${currency}${monthly.toLocaleString()} every 30 days.`,
+        confirmLabel: getLabel(catalog, 'manager_hire_action_name', 'Hire'),
+        onConfirm: () => {
+          setConfirmation(null);
+          onConfirm();
+        },
+      });
+    };
     const openMarketObjectDetails = (
       object: (typeof catalog.objects)[number],
       footer: React.ReactNode,
@@ -2130,7 +2171,7 @@ export const App: React.FC = () => {
             title: object.name,
             descriptionPath: '',
             hideDescription: true,
-            footer: null,
+            footer,
             body: (
               <iframe
                 title={`${object.name} progression`}
@@ -2233,6 +2274,7 @@ export const App: React.FC = () => {
                 );
                const isInsurance = catalogObjectType(object).toLowerCase() === 'insurance';
                const isCompanion = catalogObjectType(object).toLowerCase() === 'companion';
+               const isManager = isManagerMarketObject(object);
               const activeInsurance = player.inventory.find((owned) => catalogObjectType(owned).toLowerCase() === 'insurance');
               const activeInsuranceDefinition = activeInsurance
                 ? catalog.objects.find((entry) => entry.id === activeInsurance.definition_id)
@@ -2244,24 +2286,33 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   disabled={unavailable && !canSwitchInsurance}
-                  onClick={async (clickEvent) => {
+                  onClick={(clickEvent) => {
                     clickEvent.stopPropagation();
                     setDetailMessage('');
-                    try {
-                      if (canSwitchInsurance) {
-                        setGameState(await switchInsurance(object.id));
-                        setFeedback({ title: 'Insurance changed', message: `You are now covered by ${object.name}.` });
-                      } else {
-                        setGameState(await buyObject(object.id));
-                        setFeedback({ title: 'Purchase complete', message: `You have purchased ${object.name}.` });
+                    const purchase = async () => {
+                      try {
+                        if (canSwitchInsurance) {
+                          setGameState(await switchInsurance(object.id));
+                          setFeedback({ title: 'Insurance changed', message: `You are now covered by ${object.name}.` });
+                        } else {
+                          setGameState(await buyObject(object.id));
+                          if (!isManager) {
+                            setFeedback({ title: 'Purchase complete', message: `You have purchased ${object.name}.` });
+                          }
+                        }
+                        setSelectedDetail(null);
+                      } catch (error) {
+                        setDetailMessage(formatCarAcquisitionMessage(String(error)));
                       }
-                      setSelectedDetail(null);
-                    } catch (error) {
-                      setDetailMessage(formatCarAcquisitionMessage(String(error)));
+                    };
+                    if (isManager) {
+                      managerHireConfirmation(object, () => { void purchase(); });
+                    } else {
+                      void purchase();
                     }
                   }}
                 >
-                   {isCompanion ? 'Sign' : 'Buy'}
+                   {isManager ? getLabel(catalog, 'manager_hire_action_name', 'Hire') : isCompanion ? 'Sign' : 'Buy'}
                 </button>
               );
               const detailFooter = (
@@ -2293,7 +2344,9 @@ export const App: React.FC = () => {
                   <td style={{ ...styles.dataTableCell, ...styles.numericCell, ...(unavailable && budget < price ? styles.marketUnavailablePrice : {}) }}>
                     {isInsurance
                       ? `up to ${currency}${insurancePolicyDetails(object.id)?.cap.toLocaleString() || price.toLocaleString()}/year`
-                      : `${currency}${price.toLocaleString()}`}
+                      : isManager
+                        ? `${currency}${price.toLocaleString()} + ${currency}${managerMarketMonthlyFee(object).toLocaleString()}/month`
+                        : `${currency}${price.toLocaleString()}`}
                   </td>
                   <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>
                     {player.inventory.filter((owned) => objectMatchesId(owned, object.id)).length}
@@ -2307,22 +2360,31 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       disabled={unavailable && !canSwitchInsurance}
-                      onClick={async () => {
+                      onClick={() => {
                         setMarketError('');
-                        try {
-                          if (canSwitchInsurance) {
-                            setGameState(await switchInsurance(object.id));
-                            setFeedback({ title: 'Insurance changed', message: `You are now covered by ${object.name}.` });
-                          } else {
-                            setGameState(await buyObject(object.id));
-                            setFeedback({ title: 'Purchase complete', message: `You have purchased ${object.name}.` });
+                        const purchase = async () => {
+                          try {
+                            if (canSwitchInsurance) {
+                              setGameState(await switchInsurance(object.id));
+                              setFeedback({ title: 'Insurance changed', message: `You are now covered by ${object.name}.` });
+                            } else {
+                              setGameState(await buyObject(object.id));
+                              if (!isManager) {
+                                setFeedback({ title: 'Purchase complete', message: `You have purchased ${object.name}.` });
+                              }
+                            }
+                          } catch (error) {
+                            setMarketError(String(error));
                           }
-                        } catch (error) {
-                          setMarketError(String(error));
+                        };
+                        if (isManager) {
+                          managerHireConfirmation(object, () => { void purchase(); });
+                        } else {
+                          void purchase();
                         }
                       }}
                     >
-                       {isCompanion ? 'Sign' : 'Buy'}
+                       {isManager ? getLabel(catalog, 'manager_hire_action_name', 'Hire') : isCompanion ? 'Sign' : 'Buy'}
                     </button>
                     {canSwitchInsurance && activeInsuranceDefinition && price < activeInsuranceDefinition.price
                       && gameState.current_day % gameState.days_per_year !== 0 && (

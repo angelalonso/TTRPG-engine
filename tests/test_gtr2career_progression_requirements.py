@@ -102,6 +102,20 @@ class Gtr2CareerProgressionRequirementTests(unittest.TestCase):
         self.assertEqual(events["act_sponsor_btcc"]["required_object_ids"], "manager_national_uk")
         self.assertEqual(events["act_sponsor_hot_hatch_club"]["required_object_ids"], "manager_regional")
 
+    def test_manager_pages_distinguish_signing_fee_from_monthly_retainer(self):
+        expected = {
+            "manager_regional.html": "£750 per month",
+            "manager_national_uk.html": "£1,500 per month",
+            "manager_international.html": "£2,250 per month",
+        }
+        for filename, retainer in expected.items():
+            with self.subTest(filename=filename):
+                html = (DATASET / "html" / filename).read_text(encoding="utf-8")
+                self.assertIn("SIGNING FEE", html)
+                self.assertIn("MONTHLY RETAINER", html)
+                self.assertIn(retainer, html)
+                self.assertNotIn(">Permanent<", html)
+
     def test_event_csv_rows_have_no_unmapped_columns(self):
         with (DATASET / "events.csv").open(encoding="utf-8", newline="") as handle:
             reader = csv.reader(handle)

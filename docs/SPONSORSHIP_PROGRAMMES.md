@@ -437,6 +437,17 @@ the manager keeps at most two offers. This avoids rewarding a high headline
 payout or expensive car that leaves most of the target season unfunded or jumps
 over the configured career route.
 
+### Manager compensation and dashboard advice
+
+A manager purchase is a one-time signing fee followed by a rank-scaled monthly
+retainer. The current dataset uses £5,000 / £15,000 / £30,000 signing fees and
+£750 / £1,500 / £2,250 per 30 days for Regional / National UK / International
+managers. The retainer is separate from the championship season-cost estimate.
+The dashboard uses the primary configured next-step edge and the best
+manager-arranged offer coverage for that target to recommend hiring or
+upgrading a manager only when the configured coverage threshold is met and the
+current manager scope cannot reach the target.
+
 ### Combination I: corporate-group or cross-brand scholarship
 
 **Purpose:** Connect brands that share ownership or technical relationships

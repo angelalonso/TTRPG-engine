@@ -95,6 +95,17 @@ export interface CommitmentPreview {
   accepted_forecast: ResourceForecast | null;
 }
 
+export interface ManagerAdvice {
+  show: boolean;
+  title: string;
+  message: string;
+  target_id: string;
+  target_name: string;
+  target_level: number;
+  best_coverage: number;
+  reason: string;
+}
+
 export interface QuestJoinEligibility {
   quest_id: string; joined: boolean; can_join: boolean; reason: string; reason_codes: string[];
 }

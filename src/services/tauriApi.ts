@@ -17,6 +17,7 @@ import type {
   CommitmentPreview,
   QuestEntryPlan,
   QuestJoinEligibility,
+  ManagerAdvice,
 } from '../types/game';
 import type { ThemeColors } from '../types/theme';
 
@@ -110,6 +111,7 @@ export interface ManagerView {
 }
 export const getManagerView = (companionId: string) =>
   invoke<ManagerView>('get_manager_view', { companionId });
+export const getManagerAdvice = () => invoke<ManagerAdvice>('get_manager_advice');
 export const getAppConfig = () => invoke<AppConfig>('get_app_config');
 export const saveAppConfig = (config: AppConfig) => invoke<AppConfig>('save_app_config', { config });
 export const getThemeColors = () => invoke<ThemeColors>('get_theme_colors');

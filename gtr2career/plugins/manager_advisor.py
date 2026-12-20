@@ -802,6 +802,22 @@ def money(value: float) -> str:
     return f"£{value:,.0f}"
 
 
+def manager_cost_note(companion: dict[str, Any]) -> str:
+    try:
+        signing = float(companion.get("price") or 0)
+        monthly = float(companion.get("monthly_fee") or 0)
+    except (TypeError, ValueError):
+        return ""
+    parts: list[str] = []
+    if signing > 0:
+        parts.append(f"Signing fee {money(signing)}")
+    if monthly > 0:
+        parts.append(f"Monthly retainer {money(monthly)} per month")
+    if not parts:
+        return ""
+    return f'<p class="manager-title-note">{escape(" · ".join(parts))}</p>'
+
+
 def manager_rule(payload: dict[str, Any]) -> dict[str, Any] | None:
     data = payload.get("manager_type")
     if not isinstance(data, dict):
@@ -1126,6 +1142,7 @@ def render_preview_html(payload: dict[str, Any]) -> str:
           <p class="eyebrow">Manager preview</p>
           <h1>{manager_name}</h1>
           <p class="manager-title-note">Championships and career paths this manager can help you through.</p>
+          {manager_cost_note(companion)}
         </div>
       </header>
       <section class="panel manager-preview-panel">
@@ -1187,6 +1204,7 @@ def render_focus_html(payload: dict[str, Any]) -> str:
           <p class="eyebrow">Manager advice</p>
           <h1>{manager_name}</h1>
           <p class="manager-title-note">Current championship: <strong>{current_name}</strong> · Level {current_level} · {current_status}</p>
+          {manager_cost_note(companion)}
         </div>
       </header>
 {coverage}
@@ -1263,6 +1281,7 @@ def render_html(payload: dict[str, Any]) -> str:
           <p class="eyebrow">Manager progression</p>
           <h1>{manager_name}</h1>
           <p class="manager-title-note">Read-only career path for {player_name}. The engine supplies the current route and eligible next steps.</p>
+          {manager_cost_note(companion)}
         </div>
         <div class="manager-stats">
           <div class="stat"><strong>{xp}</strong><span>XP</span></div>
