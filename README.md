@@ -479,7 +479,11 @@ it can reach and produces expiring championship offers inside its band plus any
 configured out-of-band reach. Offers prefer directly connected next-step
 championships from the current route, then rank them by manager-adjusted
 coverage of estimated season costs. A manager has a one-time signing fee plus a
-rank-scaled monthly retainer: £750, £1,500, or £2,250 per 30 days. The dashboard
+rank-scaled annual retainer collected in monthly instalments through living
+costs: £9,000, £18,000, or £27,000 per year. Managers also receive a 10%
+commission from sponsor-funded deals. Sponsor budgets are stored gross with that
+commission reserve; the
+player-facing budget is unchanged from the previous tuned values. The dashboard
 recommends hiring or upgrading a manager when the primary next step's
 manager-arranged sponsorship is material and the current manager scope cannot
 reach it. Without a manager, all negotiations are cold calls. Cold calls start

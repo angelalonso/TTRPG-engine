@@ -1,16 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import type { GameState, ManagerAdvice, ResourceForecast as Forecast } from '../types/game';
+import type { GameState, ResourceForecast as Forecast } from '../types/game';
 import { getLabel } from '../types/game';
 import { getResourceForecast } from '../services/tauriApi';
 
 const HINT_FORECAST_DAYS = 30;
 const LOW_RESOURCE_THRESHOLD = 5;
 
+export interface ForecastHint {
+  title: string;
+  message: string;
+}
+
 export const ResourceForecast: React.FC<{
   state: GameState;
   compact?: boolean;
-  managerAdvice?: ManagerAdvice | null;
-}> = ({ state, compact = false, managerAdvice = null }) => {
+  hint?: ForecastHint | null;
+}> = ({ state, compact = false, hint = null }) => {
   const [forecast, setForecast] = useState<Forecast | null>(null);
   const [error, setError] = useState('');
 
@@ -41,16 +46,15 @@ export const ResourceForecast: React.FC<{
 
   return (
     <div style={compact ? styles.compact : styles.panel}>
-      {!compact && <h2>Hints</h2>}
+      {compact
+        ? <span style={styles.compactTitle}>Hints</span>
+        : <h2>Hints</h2>}
       {error && <p role="alert" style={{ color: 'var(--danger-text)' }}>{text('forecast_error', 'Unable to calculate forecast')}: {error}</p>}
       {!forecast && !error && <p role="status">{text('planning_loading', 'Calculating current rules...')}</p>}
-      {forecast && lowResources.length === 0 && managerAdvice?.show && (
-        <div role="status" style={styles.managerAdvice}>
-          <strong>{managerAdvice.title}</strong>
-          <span>{managerAdvice.message}</span>
-        </div>
+      {forecast && lowResources.length === 0 && hint && (
+        <p role="status">{hint.title}<br />{hint.message}</p>
       )}
-      {forecast && lowResources.length === 0 && !managerAdvice?.show && (
+      {forecast && lowResources.length === 0 && !hint && (
         <p>{text('hints_none', 'No hints for the next 30 days.')}</p>
       )}
       {lowResources.map((resource) => (
@@ -70,18 +74,15 @@ const styles: Record<string, React.CSSProperties> = {
     background: 'var(--surface-background)',
   },
   compact: {
-    marginTop: '1rem',
-    paddingTop: '0.75rem',
-    borderTop: '1px solid var(--surface-border)',
+    minWidth: 0,
   },
-  managerAdvice: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.2rem',
-    padding: '0.55rem 0.7rem',
-    border: '1px solid var(--warning-text)',
-    borderRadius: 8,
-    background: 'var(--warning-background)',
-    color: 'var(--warning-text)',
+  compactTitle: {
+    display: 'block',
+    marginBottom: '0.35rem',
+    color: 'color-mix(in srgb, var(--white-text) 72%, transparent)',
+    fontSize: '0.75rem',
+    fontWeight: 800,
+    letterSpacing: '0.12em',
+    textTransform: 'uppercase',
   },
 };

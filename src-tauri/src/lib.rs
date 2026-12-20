@@ -2187,6 +2187,10 @@ fn manager_monthly_fee_amount(game: &GameState) -> f64 {
     manager_monthly_fee_for_rank(game, manager_level(game))
 }
 
+fn manager_annual_fee_for_rank(game: &GameState, rank: u32) -> f64 {
+    round_up_to_five(manager_monthly_fee_for_rank(game, rank.max(1)) * 12.0)
+}
+
 fn latest_route_id(game: &GameState) -> Option<&str> {
     game.quest_memberships
         .iter()
@@ -3001,6 +3005,7 @@ fn manager_view_payload(
             "reach_above": rule.reach_above,
             "penalty_per_level": rule.penalty_per_level,
             "factory_access": rule.factory_access,
+            "commission_percent": config_f64(&game.catalog, "manager_commission_percent", 0.10),
         })
     });
     serde_json::json!({
@@ -3010,6 +3015,10 @@ fn manager_view_payload(
             "level": companion.level,
             "price": companion.price,
             "monthly_fee": manager_monthly_fee_for_rank(
+                game,
+                manager_rank(&companion.definition_id),
+            ),
+            "annual_fee": manager_annual_fee_for_rank(
                 game,
                 manager_rank(&companion.definition_id),
             ),
@@ -4273,7 +4282,14 @@ fn dynamic_cost_amount(game: &GameState, cost_id: &str, base: f64, source_id: &s
             .find(|object| object.object_type.eq_ignore_ascii_case("insurance"))
             .map(|insurance| insurance_premium(game, &insurance.definition_id) / 12.0)
             .unwrap_or(0.0);
-        return round_up_to_integer(base + garage_value * 0.01 + insurance_monthly);
+        let manager_monthly = if manager_level(game) > 0 {
+            manager_monthly_fee_amount(game)
+        } else {
+            0.0
+        };
+        return round_up_to_integer(
+            base + garage_value * 0.01 + insurance_monthly + manager_monthly,
+        );
     }
     let id = normalized(cost_id);
     if id == "manager_monthly_fee" {
@@ -16703,6 +16719,20 @@ mod tests {
     }
 
     #[test]
+    fn living_costs_include_manager_retainer_instalment() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        assert_eq!(dynamic_cost_amount(&game, "living_cost", 950.0, ""), 950.0);
+        game.player
+            .characteristics
+            .insert("budget".into(), 100_000.0);
+        buy_object_for_sim(&mut game, "manager_national_uk").expect("national manager");
+        assert_eq!(
+            dynamic_cost_amount(&game, "living_cost", 950.0, ""),
+            950.0 + 1_500.0
+        );
+    }
+
+    #[test]
     fn track_days_and_amateur_races_require_helmets_without_requiring_licences() {
         let game = new_game_seeded(dataset_path(), 1);
         let target_events = game.catalog.events.iter().filter(|event| {
@@ -19064,8 +19094,10 @@ mod manager_band_tests {
             .insert("budget".into(), 100_000.0);
         buy_object_for_sim(&mut game, "manager_national_uk").expect("national manager");
         assert_eq!(manager_monthly_fee_amount(&game), 1_500.0);
+        assert_eq!(manager_annual_fee_for_rank(&game, 2), 18_000.0);
         buy_object_for_sim(&mut game, "manager_international").expect("international manager");
         assert_eq!(manager_monthly_fee_amount(&game), 2_250.0);
+        assert_eq!(manager_annual_fee_for_rank(&game, 3), 27_000.0);
     }
 
     #[test]
@@ -19209,7 +19241,7 @@ mod manager_preview_tests {
         assert!(html.contains("Manager preview"));
         assert!(html.contains("Championships"));
         assert!(html.contains("Signing fee £15,000"));
-        assert!(html.contains("Monthly retainer £1,500 per month"));
+        assert!(html.contains("Annual retainer £18,000 per year, charged monthly"));
         assert!(html.contains("Formula Ford Championship"));
         assert!(html.contains("FIA N-GT Championship"));
         assert!(html.contains("extended reach"));

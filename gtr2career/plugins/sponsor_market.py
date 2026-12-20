@@ -223,6 +223,10 @@ class SponsorMarket:
             self.config.get("season_maintenance_tire_sets"), 2.0
         )
         self.living_cost = _float(self.config.get("season_living_cost"), 0.0)
+        self.manager_commission = min(
+            0.8,
+            max(0.0, _float(self.config.get("manager_commission_percent"), 0.10)),
+        )
 
     def _factor(self, value: float, reference: float, exponent: float) -> float:
         if value <= 0 or reference <= 0:
@@ -479,6 +483,7 @@ class SponsorMarket:
         }
 
     def sponsor_budget(self, sponsor: dict[str, str]) -> float:
+        """Gross sponsor budget, including the manager commission reserve."""
         return round_money(
             max(
                 0.0,
@@ -489,6 +494,22 @@ class SponsorMarket:
                 ),
             )
         )
+
+    def available_sponsor_budget(
+        self,
+        sponsor: dict[str, str],
+        commission_percent: float | None = None,
+    ) -> float:
+        """Budget available to the player after the manager commission reserve.
+
+        Sponsor budgets are stored gross so the sponsor can pay the manager's
+        commission without reducing the player-facing package. With no manager
+        the reserve remains unallocated rather than increasing the player offer.
+        """
+        gross = self.sponsor_budget(sponsor)
+        percent = self.manager_commission if commission_percent is None else commission_percent
+        percent = min(0.8, max(0.0, _float(percent, 0.0)))
+        return round_money(gross * (1.0 - percent))
 
     def budget_fit(self, budget: float, fair_value: float) -> str:
         if fair_value <= 0:

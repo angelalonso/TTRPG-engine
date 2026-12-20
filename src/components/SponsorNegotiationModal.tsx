@@ -175,6 +175,14 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
                 ? `${state.manager_level === 1 ? 'regional' : state.manager_level === 2 ? 'national UK' : 'international'} manager support is active; higher leverage and better sponsor access`
                 : 'no manager support; negotiate directly'}
             </p>
+            {Number(state.manager_commission_percent || 0) > 0 && (
+              <p style={styles.muted}>
+                Manager commission: {Math.round(Number(state.manager_commission_percent || 0) * 100)}%
+                of the sponsor&apos;s gross £{Number(state.sponsor_budget_gross || 0).toLocaleString()}
+                budget (£{Number(state.manager_commission || 0).toLocaleString()}) is paid by the sponsor.
+                Your package is capped by the remaining £{Number(state.sponsor_budget || 0).toLocaleString()}.
+              </p>
+            )}
             {(state.scope_penalty || 0) > 0 && (
               <p style={styles.notice}>
                 Out-of-band assignment: manager influence is reduced by {Math.round((state.scope_penalty || 0) * 100)}%.

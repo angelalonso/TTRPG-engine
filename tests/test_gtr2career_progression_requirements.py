@@ -104,15 +104,15 @@ class Gtr2CareerProgressionRequirementTests(unittest.TestCase):
 
     def test_manager_pages_distinguish_signing_fee_from_monthly_retainer(self):
         expected = {
-            "manager_regional.html": "£750 per month",
-            "manager_national_uk.html": "£1,500 per month",
-            "manager_international.html": "£2,250 per month",
+            "manager_regional.html": "£9,000 per year",
+            "manager_national_uk.html": "£18,000 per year",
+            "manager_international.html": "£27,000 per year",
         }
         for filename, retainer in expected.items():
             with self.subTest(filename=filename):
                 html = (DATASET / "html" / filename).read_text(encoding="utf-8")
                 self.assertIn("SIGNING FEE", html)
-                self.assertIn("MONTHLY RETAINER", html)
+                self.assertIn("ANNUAL RETAINER", html)
                 self.assertIn(retainer, html)
                 self.assertNotIn(">Permanent<", html)
 

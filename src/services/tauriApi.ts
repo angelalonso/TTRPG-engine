@@ -251,6 +251,11 @@ export interface SponsorNegotiationState {
   sponsor_skepticism?: number;
   sponsor_skepticism_max?: number;
   cold_call: boolean;
+  sponsor_budget?: number;
+  sponsor_budget_gross?: number;
+  manager_commission_percent?: number;
+  manager_commission?: number;
+  sponsor_commission_reserve?: number;
   proposal: Record<string, number | boolean>;
   ideal_proposal: Record<string, number | boolean>;
   sponsor_dialogue: string;

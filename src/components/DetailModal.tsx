@@ -373,8 +373,9 @@ const styles: Record<string, React.CSSProperties> = {
   empty: { color: 'var(--control-border)', margin: 0 },
   error: { color: 'var(--danger-text)', margin: 0, whiteSpace: 'pre-wrap' },
   footer: {
-    display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'flex-end',
-    padding: '1rem 1.25rem', borderTop: '1px solid var(--surface-border)',
+    display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center',
+    justifyContent: 'flex-end', padding: '1rem 1.25rem',
+    borderTop: '1px solid var(--surface-border)',
   },
 };
 

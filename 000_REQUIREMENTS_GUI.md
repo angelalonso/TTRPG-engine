@@ -269,8 +269,8 @@ resources, including budget and recovery/stamina. The forecast horizon is
 validated to 1–365 days and can be supplied by the dataset through
 `forecast_days`.
 
-Living costs include the active insurance policy's monthly charge as a
-separate visible component.
+Living costs include the active insurance policy's monthly charge and the
+active manager's monthly retainer instalment as visible components.
 
 The program renders the same dashboard for other datasets. The dataset
 defines which characteristics, resource roles, labels, images, and forecast
@@ -300,7 +300,11 @@ The dashboard also provides an engagement-oriented action layer:
   selected event in the Events tab with its full entry/rental detail when an
   opportunity exists;
 - **Momentum** surfaces the latest result, reward change, and compact resource
-  forecast;
+  forecast. The result count is presented under a **Results** label in the same
+  compact uppercase label style as **Momentum**, with the count centred under
+  the **Results** label. The forecast area uses a matching **Hints** label
+  instead of a separator line. The **Momentum**, **Results**, and **Hints**
+  labels align at the top of the card;
 - **Career goals** prioritizes the active championship as the current objective,
   then uses dataset-defined progression relationships and nearby progression
   steps for next and stretch routes. If no active championship exists, the
@@ -312,7 +316,9 @@ The dashboard also provides an engagement-oriented action layer:
 - **Manager advice** occupies the **Momentum** area's forecast hint slot, the same
   slot that otherwise shows low-resource warnings or **No hints for the next 30
   days**. Low-resource warnings take precedence while they are active; when none
-  are active, manager advice replaces the no-hints message. It uses the primary
+  are active, manager advice replaces the no-hints message. Manager advice is
+  rendered in the same plain hint format as the other forecast hints, without a
+  separate warning panel or background. It uses the primary
   configured next-step edge and the target championship's manager-arranged
   sponsorship coverage. If the player has no manager or the current manager
   cannot reach the target, the warning states **You should get a Manager asap**
@@ -388,13 +394,20 @@ may also reach a limited number of championship levels above its native band,
 as configured by `manager_types.csv`; those extended-reach championships are
 shown with their configured influence penalty.
 Manager coverage also shows each championship's estimated season cost and
-whether a sponsor's budget covers that cost fully or partially. Season cost
-includes the join fee, event entry fees, scheduled maintenance, and the net
-cost of a provided car, trailer, and upper-class race gear.
+whether a sponsor's budget covers that cost fully or partially. Coverage uses the
+player-facing budget after the manager commission reserve, while also showing
+the gross sponsor budget and commission. Season cost includes the join fee,
+event entry fees, scheduled maintenance, and the net cost of a provided car,
+trailer, and upper-class race gear.
 Manager ownership is permanent, but the market price is a one-time signing fee
-and the manager also charges a monthly retainer. The retainer comes from the
+and the manager also charges a yearly retainer. The retainer comes from the
 configured `manager_monthly_fee` cost rule and scales with manager rank:
-Regional £750/month, National UK £1,500/month, and International £2,250/month.
+Regional £9,000/year, National UK £18,000/year, and International £27,000/year.
+It is collected in equal monthly instalments through the living-cost charge for
+cash-flow stability. The manager also receives a configurable 10% commission
+from sponsor-funded deals.
+Sponsor budgets are stored gross with a 10% manager commission reserve, so the
+player-facing budget remains the same as before the commission model.
 All money values shown by the manager and sponsor views are rounded up to
 multiples of five.
 
@@ -444,16 +457,20 @@ The market supports:
 - every market item has a visible **Buy** button in its HTML detail view,
   alongside its availability or requirement explanation; unavailable items
   keep the button disabled;
-- manager rows show both the one-time signing fee and the monthly retainer, for
-  example `£15,000 + £1,500/month`;
+- manager rows show both the one-time signing fee and the annual retainer, for
+  example `£15,000 + £18,000/year`;
 - clicking a manager in the Companions market category opens the read-only
   manager view with a host-rendered **Hire** button at the bottom. The button
   performs the same purchase action as the market table and remains disabled
   when the manager is unavailable. The button is not embedded in the
   read-only manager plugin HTML;
-- hiring a manager requires a confirmation dialog showing the signing fee and
-  monthly retainer. The generic **Purchase complete** feedback is suppressed
-  for manager hires; the existing **Manager upgraded** alert is shown instead;
+- hiring a manager requires a confirmation dialog showing the signing fee,
+  annual retainer, and monthly instalment. The generic **Purchase complete**
+  feedback is suppressed for manager hires; the existing **Manager upgraded**
+  alert is shown instead;
+- shared detail-modal footer rows vertically centre status text with their
+  action buttons, so text such as **Available** aligns with **Hire**, **Buy**,
+  **Start**, or **Close**;
 - insurance purchase and policy switching;
 - unavailable-state explanations;
 - requirement and budget feedback.
@@ -653,8 +670,10 @@ requirements, and start/stop actions.
 The Sponsor tab can show sponsor funds, initial payment, recurring payment,
 repair coverage, supplied objects, requirements, and negotiation actions.
 Manager-arranged sponsor offers are limited to at most two simultaneous offers;
-when fewer than two configured offers are available, fewer may be shown. The
-Companion tab preserves the engine's priority order for those offers: a
+when fewer than two configured offers are available, fewer may be shown.
+Selecting **Review offer** opens the sponsor negotiation popup directly rather
+than showing the underlying event/quest HTML first. The Companion tab
+preserves the engine's priority order for those offers: a
 configured next-step championship comes first, followed by estimated
 season-cost coverage, then the current championship if no better next step is
 available. With debug mode enabled, the manager details view lists each offer in
@@ -1052,9 +1071,10 @@ Historical achievement repair on load restores missing trophies/history without
 queuing a new “Championship won” popup.
 
 When manager offers are enabled, the sponsor dialog should expose the
-configured baseline offer, manager contribution, negotiation room, walkaway
-limit, expiry, and activation date. Accepted terms and any pending offer state
-must use the persistence compatibility rules.
+configured baseline offer, manager contribution, manager commission, gross and
+player-facing sponsor budgets, negotiation room, walkaway limit, expiry, and
+activation date. Accepted terms and any pending offer state must use the
+persistence compatibility rules.
 
 The Windows packaging target must use `gtr2career_win.zip` as its base archive
 name, producing matching split volumes named `gtr2career_win.z*`.

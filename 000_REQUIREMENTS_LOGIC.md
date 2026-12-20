@@ -226,10 +226,13 @@ costs, names, categories, and object-specific requirements come from the
 dataset.
 
 A companion manager's market price is a one-time signing fee. While any
-manager is owned, the configured `manager_monthly_fee` cost rule charges a
-recurring retainer every 30 days, scaled by the highest active manager rank.
-The manager remains owned indefinitely; the monthly retainer is a separate
-campaign cost and is not part of the championship season-cost estimate.
+manager is owned, the `manager_monthly_fee` dataset amount is included in the
+monthly living-cost charge as an annual retainer collected in equal monthly
+instalments, scaled by the highest active manager rank. The annual values are
+£9,000, £18,000, and £27,000 for Regional, National UK, and International
+managers. The manager remains owned indefinitely; the retainer is not part of
+the championship season-cost estimate. The manager also receives a configurable
+10% commission from sponsor-funded deals.
 
 Object definitions may declare prerequisite object IDs through
 `requires_object_ids`. These prerequisites are enforced both when acquiring a
@@ -654,12 +657,13 @@ out-of-band negotiations. Higher-ranked managers retain access to lower sponsor
 tiers. Sponsor activation grants the trailer required
 by the sponsored vehicle (for example, an enclosed trailer for a car whose
 prerequisite is enclosed), rather than always granting the basic open trailer.
-Sponsor budget fit compares a sponsor's total budget with the championship's
-estimated season cost. The estimate includes the join fee, event entry fees,
-scheduled maintenance, and the net cost of provided assets: car, required
-trailer, and race gear. Net asset cost is purchase value minus the configured
-initial resale value. From the configured upper-class level onward, the sponsor
-package includes race gear unconditionally.
+Sponsor budget fit compares a sponsor's player-facing budget, after the manager
+commission reserve, with the championship's estimated season cost. The estimate
+includes the join fee, event entry fees, scheduled maintenance, and the net cost
+of provided assets: car, required trailer, and race gear. Net asset cost is
+purchase value minus the configured initial resale value. From the configured
+upper-class level onward, the sponsor package includes race gear
+unconditionally.
 
 The estimate uses `price * (1 - resale_initial_percent)` for cars, trailers and
 gear, rather than the full purchase price. The configured sponsor gear package
@@ -676,6 +680,37 @@ explicit override. Event visibility is derived from level, eligible-car price,
 power, P1 prize, entry fee, field size and event tags; championship visibility
 sums its events plus a level-based championship bonus. Reference values live in
 `visibility_reference.csv` and coefficients in `config.csv`.
+
+### Manager compensation and sponsor commission
+
+The manager compensation model is deliberately simple:
+
+- a one-time signing fee;
+- an annual retainer collected in monthly instalments through living costs;
+- a 10% commission on sponsor-funded deals.
+
+The commission is paid from the sponsor budget, not deducted from the player's
+contract cash. Sponsor budgets are therefore stored gross, including a manager
+commission reserve. The player-facing budget is:
+
+```text
+available_budget = round_up_to_5(gross_budget * (1 - manager_commission_percent))
+```
+
+All existing sponsor budgets were increased by the inverse factor so that the
+resulting available budget remains the previous tuned value. For example, a
+sponsor whose player-facing budget was £165,000 now stores a gross budget of
+£183,330, leaving £165,000 after the 10% manager commission. This preserves the
+current progression economy while allowing the manager to be paid by the
+sponsor. When no manager is active, the reserve is not paid and remains
+unallocated rather than increasing the player package.
+
+This is the most straightforward model that is realistic enough for the game:
+it gives the manager predictable retainer income, rewards them for closing
+deals, avoids charging the player twice for the same support, and avoids the
+complexity of valuing every supplied car, trailer, and equipment item separately
+for commission. Non-cash support remains part of the sponsor package and is not
+individually commissioned.
 
 ### 9.1 Manager dashboard advice
 
@@ -727,8 +762,8 @@ The program provides generic plugin integration points for:
 The generic `provide_companion_detail` capability lets a dataset-configured
 plugin provide a read-only companion detail view. For managers, the host supplies
 the authoritative current route, eligible progression edges, offers, promises,
-player status/results, progressions, sponsor/scope data, signing fee, and
-monthly retainer. The plugin returns a self-contained HTML/JS view; the engine
+player status/results, progressions, sponsor/scope data, signing fee, annual
+retainer, and commission rate. The plugin returns a self-contained HTML/JS view; the engine
 validates the plugin envelope and rejects malformed output. The plugin may not
 mutate game state. Manager offers and progression eligibility remain
 engine-authoritative. A market manager detail view may expose a host-rendered

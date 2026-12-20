@@ -29,10 +29,28 @@ class SponsorMarketTests(unittest.TestCase):
 
     def test_sponsor_budget_fit(self):
         sponsor = next(row for row in self.market.sponsors if row["id"] == "regional_roadstone")
-        self.assertEqual(self.market.sponsor_budget(sponsor), 9000)
+        self.assertEqual(self.market.sponsor_budget(sponsor), 10000)
+        self.assertEqual(self.market.available_sponsor_budget(sponsor), 9000)
+        self.assertEqual(self.market.manager_commission, 0.1)
         self.assertEqual(self.market.budget_fit(11000, 10000), "full")
         self.assertEqual(self.market.budget_fit(6000, 10000), "partial")
         self.assertEqual(self.market.budget_fit(1000, 10000), "insufficient")
+
+    def test_sponsor_budgets_include_manager_commission_without_reducing_player_budget(self):
+        expected_net = {
+            "regional_roadstone": 9000,
+            "national_fuels": 75000,
+            "porsche_ngt_programme": 165000,
+            "porsche_gt_programme": 256000,
+        }
+        for sponsor in self.market.sponsors:
+            with self.subTest(sponsor_id=sponsor["id"]):
+                gross = self.market.sponsor_budget(sponsor)
+                net = self.market.available_sponsor_budget(sponsor)
+                self.assertGreaterEqual(gross, net)
+                self.assertGreater(gross, 0)
+                if sponsor["id"] in expected_net:
+                    self.assertEqual(net, expected_net[sponsor["id"]])
 
     def test_championship_cost_uses_net_assets(self):
         cup = self.market.championship_cost("porsche_cup_championship")

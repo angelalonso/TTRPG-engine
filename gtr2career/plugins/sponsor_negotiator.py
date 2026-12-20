@@ -285,7 +285,14 @@ class Negotiation:
         self.available = self._available_sponsors()
         self.cold_call = args.approach == "cold_call"
         self.sponsor = self._select_sponsor(args.sponsor)
-        self.sponsor_budget = self.market.sponsor_budget(self.sponsor_row(self.sponsor))
+        sponsor_row = self.sponsor_row(self.sponsor)
+        self.sponsor_budget_gross = self.market.sponsor_budget(sponsor_row)
+        self.sponsor_budget = self.market.available_sponsor_budget(sponsor_row)
+        self.manager_commission = (
+            money_amount(self.sponsor_budget_gross - self.sponsor_budget)
+            if self.has_manager
+            else 0
+        )
         self.ideal = self._ideal_terms(self.sponsor)
         self.benchmark_value = min(
             self.sponsor_budget if self.sponsor_budget > 0 else float("inf"),
@@ -392,7 +399,7 @@ class Negotiation:
             and self.race_tier in sponsor.interested_tiers
             and self._license_allows(sponsor)
             and self.market.budget_fit(
-                self.market.sponsor_budget(self.sponsor_row(sponsor)),
+                self.market.available_sponsor_budget(self.sponsor_row(sponsor)),
                 self.target_cost or self.fair_value,
             ) != "insufficient"
         ]
@@ -467,7 +474,7 @@ class Negotiation:
                             f"{sponsor.name} requires licence {sponsor.required_license_id}"
                         )
                     if self.market.budget_fit(
-                        self.market.sponsor_budget(self.sponsor_row(sponsor)),
+                        self.market.available_sponsor_budget(self.sponsor_row(sponsor)),
                         self.target_cost or self.fair_value,
                     ) == "insufficient":
                         raise ValueError(
@@ -486,7 +493,9 @@ class Negotiation:
         cash = money_amount(sponsor.base_cash * scope_factor * performance_factor / tier_factor)
         monthly = money_amount(sponsor.monthly_payment * performance_factor) if self.scope in {"year", "career"} else 0
         request = money_amount(self.args.money_request if self.args.money_request is not None else cash)
-        package_budget = sponsor.budget or money_amount(sponsor.base_cash * scope_factor * performance_factor)
+        package_budget = self.sponsor_budget or money_amount(
+            sponsor.base_cash * scope_factor * performance_factor
+        )
         preference = sponsor.spending_preference
         cash_ratio = {"visibility": 0.35, "minimum_cost": 0.15, "sporting": 0.25, "technical": 0.2}.get(preference, 0.25)
         return {
@@ -648,6 +657,14 @@ class Negotiation:
             "fair_value": money_amount(self.fair_value),
             "season_cost": money_amount(self.target_cost),
             "sponsor_budget": money_amount(self.sponsor_budget),
+            "sponsor_budget_gross": money_amount(self.sponsor_budget_gross),
+            "manager_commission_percent": round(
+                self.market.manager_commission if self.has_manager else 0.0, 3
+            ),
+            "manager_commission": money_amount(self.manager_commission),
+            "sponsor_commission_reserve": money_amount(
+                self.sponsor_budget_gross - self.sponsor_budget
+            ),
             "supplied_car_object_id": self._supplied_car(),
             "cold_call": self.cold_call,
             "proposal_expires": self._expires_on(),
@@ -658,7 +675,9 @@ class Negotiation:
                 "evaluation_races": self.sponsor.evaluation_races,
                 "renewal_top_position": self.sponsor.renewal_top_position,
                 "spending_preference": self.sponsor.spending_preference,
-                "budget": self.sponsor.budget,
+                "budget": money_amount(self.sponsor_budget),
+                "gross_budget": money_amount(self.sponsor_budget_gross),
+                "manager_commission": money_amount(self.manager_commission),
             },
             "ideal_proposal": self.ideal,
             "sponsor_dialogue": self.last_log,
@@ -704,6 +723,9 @@ class Negotiation:
                 "proposal": self.current_terms,
                 "car_object_id": supplied_car,
                 "car": bool(supplied_car),
+                "manager_commission": money_amount(self.manager_commission),
+                "sponsor_budget_gross": money_amount(self.sponsor_budget_gross),
+                "sponsor_budget_available": money_amount(self.sponsor_budget),
             }
         return response
 

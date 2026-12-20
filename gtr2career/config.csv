@@ -207,5 +207,6 @@ manager_advice_better_title,You should get a better Manager asap
 manager_advice_missing_message,Your next step {target} relies on manager-arranged sponsorship covering {coverage}% of its estimated season costs.
 manager_advice_better_message,Your next step {target} needs manager access beyond your current manager. A better manager could arrange sponsorship covering {coverage}% of its estimated season costs.
 manager_hire_action_name,Hire
-manager_monthly_retainer_name,Monthly retainer
+manager_annual_retainer_name,Annual retainer
 manager_hire_confirm_title,Hire this manager?
+manager_commission_percent,0.10

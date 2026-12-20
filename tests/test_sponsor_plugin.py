@@ -350,6 +350,29 @@ class SponsorPluginTests(unittest.TestCase):
         self.assertGreaterEqual(second["sponsor_offer_value"], first["sponsor_offer_value"])
         self.assertLessEqual(second["sponsor_offer_value"], second["sponsor_budget"])
 
+    def test_manager_commission_comes_from_the_gross_sponsor_budget(self):
+        result = self.run_plugin(
+            [],
+            "--dataset-path",
+            str(PLUGIN.parents[1]),
+            "--race-tier",
+            "national",
+            "--scope",
+            "championship",
+            "--exp",
+            "1000",
+            "--has-agent",
+            "--agent-level",
+            "2",
+        )
+        state = json.loads(result.stdout.splitlines()[0])
+        self.assertEqual(state["manager_commission_percent"], 0.1)
+        self.assertGreater(state["sponsor_budget_gross"], state["sponsor_budget"])
+        self.assertEqual(
+            state["manager_commission"],
+            state["sponsor_budget_gross"] - state["sponsor_budget"],
+        )
+
     def test_manager_level_is_exposed_for_professional_request(self):
         result = self.run_plugin(
             [],

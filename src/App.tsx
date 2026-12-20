@@ -965,9 +965,14 @@ export const App: React.FC = () => {
         && obligation.interval === 30)
       .reduce((sum, obligation) => sum + obligation.amount, 0);
   }, 0);
+  const managerMonthlyRetainer = hasManager
+    ? (catalog.costs.find((cost) => cost.id === 'manager_monthly_fee')?.amount || 0)
+      * Math.max(1, managerLevel)
+    : 0;
   const monthlyLivingCostParts = [
     livingCosts,
     ...(insuranceMonthly > 0 ? [insuranceMonthly] : []),
+    ...(managerMonthlyRetainer > 0 ? [managerMonthlyRetainer] : []),
     ...(monthlyLoanPayments > 0 ? [monthlyLoanPayments] : []),
   ];
   const totalMonthlyLivingCosts = monthlyLivingCostParts.reduce((sum, amount) => sum + amount, 0);
@@ -1413,10 +1418,14 @@ export const App: React.FC = () => {
           </p>
         </div>
         <div style={styles.momentumStats}>
+          <span style={styles.eyebrow}>Results</span>
           <strong>{gameState.event_history.length}</strong>
-          <span>results recorded</span>
         </div>
-        <ResourceForecast state={gameState} compact managerAdvice={managerAdvice} />
+        <ResourceForecast
+          state={gameState}
+          compact
+          hint={managerAdvice?.show ? { title: managerAdvice.title, message: managerAdvice.message } : null}
+        />
       </section>
       <section className="dashboard-career-goals" style={{ ...styles.dashboardCard, ...styles.careerGoals }}>
         <div style={styles.sectionHeader}>
@@ -1638,19 +1647,7 @@ export const App: React.FC = () => {
                 <div key={action.id} style={styles.row}>
                   <span>{action.name}</span>
                   <button onClick={() => {
-                    setSelectedDetail({
-                      title: action.name,
-                      descriptionPath: action.description_html,
-                      imagePath: action.image_path,
-                      closeLabel: 'Cancel',
-                      footer: (
-                        <button onClick={() => {
-                        void startSponsorNegotiation(action, undefined, 'proposal');
-                        }}>
-                          Open negotiation
-                        </button>
-                      ),
-                    });
+                    void startSponsorNegotiation(action, undefined, 'proposal');
                   }}>
                     Review offer
                   </button>
@@ -2129,6 +2126,8 @@ export const App: React.FC = () => {
       const base = catalog.costs.find((cost) => cost.id === 'manager_monthly_fee')?.amount || 0;
       return base * Math.max(1, managerRankOf(object));
     };
+    const managerMarketAnnualFee = (object: (typeof catalog.objects)[number]) =>
+      managerMarketMonthlyFee(object) * 12;
     const isManagerMarketObject = (object: (typeof catalog.objects)[number]) =>
       catalogObjectType(object).toLowerCase() === 'companion' && managerRankOf(object) > 0;
     const managerHireConfirmation = (
@@ -2136,11 +2135,12 @@ export const App: React.FC = () => {
       onConfirm: () => void,
     ) => {
       const price = object.license_fee > 0 ? object.license_fee : object.price;
+      const annual = managerMarketAnnualFee(object);
       const monthly = managerMarketMonthlyFee(object);
-      const retainer = getLabel(catalog, 'manager_monthly_retainer_name', 'Monthly retainer').toLowerCase();
+      const retainer = getLabel(catalog, 'manager_annual_retainer_name', 'Annual retainer').toLowerCase();
       setConfirmation({
         title: getLabel(catalog, 'manager_hire_confirm_title', 'Hire this manager?'),
-        message: `Hire ${object.name} for ${currency}${price.toLocaleString()}? The ${retainer} is ${currency}${monthly.toLocaleString()} every 30 days.`,
+        message: `Hire ${object.name} for a ${currency}${price.toLocaleString()} signing fee? The ${retainer} is ${currency}${annual.toLocaleString()} per year, charged monthly at ${currency}${monthly.toLocaleString()}.`,
         confirmLabel: getLabel(catalog, 'manager_hire_action_name', 'Hire'),
         onConfirm: () => {
           setConfirmation(null);
@@ -2345,7 +2345,7 @@ export const App: React.FC = () => {
                     {isInsurance
                       ? `up to ${currency}${insurancePolicyDetails(object.id)?.cap.toLocaleString() || price.toLocaleString()}/year`
                       : isManager
-                        ? `${currency}${price.toLocaleString()} + ${currency}${managerMarketMonthlyFee(object).toLocaleString()}/month`
+                        ? `${currency}${price.toLocaleString()} + ${currency}${managerMarketAnnualFee(object).toLocaleString()}/year`
                         : `${currency}${price.toLocaleString()}`}
                   </td>
                   <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>
@@ -4904,9 +4904,9 @@ const styles: Record<string, React.CSSProperties> = {
   pulseCopy: { margin: 0, color: 'color-mix(in srgb, var(--white-text) 88%, transparent)', lineHeight: 1.35 },
   pulseReward: { margin: '0.3rem 0 0', color: 'color-mix(in srgb, var(--white-text) 72%, transparent)', fontSize: '0.85rem' },
   pulseStatus: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end' },
-  momentumCard: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', padding: '1.1rem 1.35rem', border: '1px solid var(--surface-border)', borderRadius: '12px', background: 'var(--surface-background)' },
+  momentumCard: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', padding: '1.1rem 1.35rem', border: '1px solid var(--surface-border)', borderRadius: '12px', background: 'var(--surface-background)' },
   momentumTitle: { margin: 0, fontSize: '1.15rem' },
-  momentumStats: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', color: 'var(--muted-text)', whiteSpace: 'nowrap' },
+  momentumStats: { display: 'flex', flexDirection: 'column', alignItems: 'center', color: 'var(--muted-text)', whiteSpace: 'nowrap' },
   sectionHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', gridColumn: '1 / -1' },
   sectionTitle: { margin: 0, fontSize: '1.15rem' },
   goalList: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.5rem', gridColumn: '1 / -1' },

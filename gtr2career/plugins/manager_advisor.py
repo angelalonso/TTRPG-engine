@@ -805,14 +805,14 @@ def money(value: float) -> str:
 def manager_cost_note(companion: dict[str, Any]) -> str:
     try:
         signing = float(companion.get("price") or 0)
-        monthly = float(companion.get("monthly_fee") or 0)
+        annual = float(companion.get("annual_fee") or 0)
     except (TypeError, ValueError):
         return ""
     parts: list[str] = []
     if signing > 0:
         parts.append(f"Signing fee {money(signing)}")
-    if monthly > 0:
-        parts.append(f"Monthly retainer {money(monthly)} per month")
+    if annual > 0:
+        parts.append(f"Annual retainer {money(annual)} per year, charged monthly")
     if not parts:
         return ""
     return f'<p class="manager-title-note">{escape(" · ".join(parts))}</p>'
@@ -913,7 +913,7 @@ def render_manager_coverage(payload: dict[str, Any]) -> str:
                 (
                     sponsor,
                     market.budget_fit(
-                        market.sponsor_budget(sponsor),
+                        market.available_sponsor_budget(sponsor),
                         season_cost,
                     ),
                 )
@@ -941,9 +941,12 @@ def render_manager_coverage(payload: dict[str, Any]) -> str:
                         else ""
                     )
                     car_note = f" · supplies {escape(car_name)}" if car_name else ""
+                    gross_budget = market.sponsor_budget(sponsor)
+                    available_budget = market.available_sponsor_budget(sponsor)
                     sponsor_items.append(
                         f'<li><strong>{escape(sponsor.get("name") or sponsor.get("id") or "Sponsor")}</strong>'
-                        f'<small>{escape(sponsor.get("tier") or "")} · budget {money(market.sponsor_budget(sponsor))} · {escape(fit)}{car_note}</small></li>'
+                        f'<small>{escape(sponsor.get("tier") or "")} · budget {money(available_budget)} available '
+                        f'(gross {money(gross_budget)}, {market.manager_commission:.0%} manager commission) · {escape(fit)}{car_note}</small></li>'
                     )
                 sponsor_list = "".join(sponsor_items)
                 packages = f'<ul class="coverage-sponsors">{sponsor_list}</ul>'
@@ -1052,7 +1055,10 @@ def render_budget_bundles(
         target = str(sponsor.get("target_championship_id") or "").strip()
         if target and target not in championship_ids:
             continue
-        bundle = market.best_bundle(market.sponsor_budget(sponsor), opportunities)
+        bundle = market.best_bundle(
+            market.available_sponsor_budget(sponsor),
+            opportunities,
+        )
         if not bundle["items"]:
             continue
         candidates.append((bundle["visibility"], sponsor, bundle))
@@ -1068,7 +1074,8 @@ def render_budget_bundles(
         lines.append("<li>")
         lines.append(f"<strong>{escape(sponsor.get('name') or sponsor.get('id') or 'Sponsor')}</strong>")
         lines.append(
-            f"<small>Budget {money(market.sponsor_budget(sponsor))} · "
+            f"<small>Budget {money(market.available_sponsor_budget(sponsor))} available "
+            f"(gross {money(market.sponsor_budget(sponsor))}) · "
             f"best visibility {visibility:g} · cost {money(bundle['cost'])}</small>"
         )
         lines.append(f"<small>{escape(display)}</small>")
