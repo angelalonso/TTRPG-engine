@@ -257,6 +257,7 @@ export interface SponsorNegotiationState {
   manager_commission?: number;
   sponsor_commission_reserve?: number;
   proposal: Record<string, number | boolean>;
+  proposal_value?: number;
   ideal_proposal: Record<string, number | boolean>;
   sponsor_dialogue: string;
   last_action_log: string;

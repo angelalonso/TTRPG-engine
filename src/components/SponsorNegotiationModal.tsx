@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   closeSponsorNegotiation,
+  listSponsors,
   sponsorNegotiationAction,
   type SponsorNegotiationState,
 } from '../services/tauriApi';
@@ -61,21 +62,37 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
   const vehicleOptions = state.vehicle_options || [];
   const selectedCarValue = vehicleOptions.find((option) => option.name === car)?.price || 0;
   const dnfPenaltyCap = selectedCarValue > 0 ? selectedCarValue / 2 : undefined;
+  const editableProposal = useMemo<Proposal>(() => ({
+    initial_money: Number(proposal.initial_money || 0),
+    monthly_payment: Number(proposal.monthly_payment || 0),
+    maintenance: Boolean(proposal.maintenance),
+    entry_fees: Boolean(proposal.entry_fees),
+    gear: Boolean(proposal.gear),
+    result_bonus: Number(proposal.result_bonus || 0),
+    dnf_penalty: Number(proposal.dnf_penalty || 0),
+    car: car !== 'No car included',
+  }), [proposal, car]);
 
   const proposalValue = useMemo(() => {
-    const initial = Number(proposal.initial_money || 0);
-    const monthly = Number(proposal.monthly_payment || 0) * 12;
-    const bonuses = Number(proposal.result_bonus || 0) * 3;
-    const penalties = Number(proposal.dnf_penalty || 0) * 2;
+    const initial = Number(editableProposal.initial_money || 0);
+    const monthly = Number(editableProposal.monthly_payment || 0) * 12;
+    const bonuses = Number(editableProposal.result_bonus || 0) * 3;
+    const penalties = Number(editableProposal.dnf_penalty || 0) * 2;
     return initial
       + monthly
       + bonuses
       - penalties
-      + (proposal.gear ? 3000 : 0)
-      + (car !== 'No car included' || proposal.car ? selectedCarValue || 17000 : 0)
-      + (proposal.maintenance ? 5000 : 0)
-      + (proposal.entry_fees ? 2500 : 0);
-  }, [proposal, selectedCarValue, car]);
+      + (editableProposal.gear ? 3000 : 0)
+      + (editableProposal.car ? selectedCarValue || 17000 : 0)
+      + (editableProposal.maintenance ? 5000 : 0)
+      + (editableProposal.entry_fees ? 2500 : 0);
+  }, [editableProposal, selectedCarValue]);
+
+  const lastResponseProposal = state.proposal || {};
+  const proposalChanged = [
+    'initial_money', 'monthly_payment', 'maintenance', 'entry_fees',
+    'gear', 'result_bonus', 'dnf_penalty', 'car',
+  ].some((key) => editableProposal[key] !== lastResponseProposal[key]);
 
   const sponsorOfferValue = Number(state.sponsor_offer_value || 0);
   const playerWalkaway = Number(state.player_walkaway || 0);
@@ -86,8 +103,20 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
   useEffect(() => {
     let cancelled = false;
     setLogoSrc('');
-    if (!sponsorLogoPath?.trim()) return () => { cancelled = true; };
-    loadCachedDatasetAsset(datasetAssetPath(sponsorLogoPath))
+    const loadLogo = async () => {
+      let path = sponsorLogoPath?.trim() || '';
+      if (!path && state.sponsor_id) {
+        try {
+          const sponsors = await listSponsors();
+          path = sponsors.find((sponsor) => sponsor.id === state.sponsor_id)?.logo_image_path?.trim() || '';
+        } catch {
+          path = '';
+        }
+      }
+      if (!path || cancelled) return;
+      return loadCachedDatasetAsset(datasetAssetPath(path));
+    };
+    loadLogo()
       .then((src) => { if (!cancelled) setLogoSrc(src); })
       .catch(() => { if (!cancelled) setLogoSrc(''); });
     return () => { cancelled = true; };
@@ -97,7 +126,14 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
     const mergedState = { ...state, ...nextState };
     setState(mergedState);
     onGameState(gameState);
-    setProposal(nextState.proposal || {});
+    // Terminal/error responses may omit proposal. Keep the player's draft so
+    // a rejected counter-proposal does not erase the controls they just set.
+    setProposal((current) => {
+      const returnedProposal = nextState.proposal;
+      return returnedProposal && Object.keys(returnedProposal).length > 0
+        ? returnedProposal
+        : current;
+    });
     setTarget(nextState.selected_target || target);
     setCar(nextState.selected_car || car);
     setError(nextState.error || '');
@@ -138,7 +174,6 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
       <section style={styles.modal} onClick={(event) => event.stopPropagation()}>
         <header style={styles.header}>
           <div>
-            <span style={styles.eyebrow}>TTRPG ENGINE / DRIVER SERVICES</span>
             <h2 style={styles.title}>Fund your racing</h2>
           </div>
         </header>
@@ -151,8 +186,8 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
         }}>
           <div style={styles.contractHeader}>
             <div>
-              <span style={styles.contractKicker}>SPONSORSHIP AGREEMENT / NEGOTIATION DRAFT</span>
               <h3 style={styles.paperTitle}>{state.sponsor_name}</h3>
+              <span style={styles.contractKicker}>{state.sponsor_tier.toUpperCase()} / {state.sponsor_brand || 'PARTNERSHIP'}</span>
             </div>
             <div style={styles.logoColumn}>
               {logoSrc ? <img src={logoSrc} alt={`${state.sponsor_name} logo`} style={styles.sponsorLogo} /> : <span style={styles.logoFallback}>{state.sponsor_name.slice(0, 2).toUpperCase()}</span>}
@@ -160,7 +195,6 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
             </div>
           </div>
           <div style={styles.contractPaper}>
-            <span style={styles.contractKicker}>{state.sponsor_tier.toUpperCase()} / {state.sponsor_brand || 'PARTNERSHIP'}</span>
             <p><strong>{state.sponsor_name}</strong> agrees to sponsor <strong>{playerName}</strong> for <strong>{state.selected_target || (state.scope === 'career' ? 'the career programme' : state.scope)}</strong>{state.applies_next_year ? <> starting next <strong>{activationDate}</strong></> : null}.</p>
             <p><strong>{state.sponsor_name}</strong> will provide:</p>
             <ul style={styles.contractList}>
@@ -207,14 +241,14 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
               onClick={() => void act({
                 action: 'counter_proposal',
                 car_object_id: vehicleOptions.find((option) => option.name === car)?.id || '',
-                proposal: { ...proposal, car: car !== 'No car included' },
+                proposal: editableProposal,
               })}
             >
               {state.cold_call ? 'Send proposal' : 'Send counter-proposal'}
             </button>
             <button
               type="button"
-              disabled={busy || terminal || !proposalSent}
+              disabled={busy || terminal || !proposalSent || proposalChanged}
               onClick={() => void act({ action: 'accept_proposal' })}
             >
               Accept current offer
@@ -302,8 +336,8 @@ const styles: Record<string, React.CSSProperties> = {
   contractKicker: { color: '#755437', fontSize: '0.72rem', letterSpacing: '0.12em' },
   paperTitle: { margin: '0.3rem 0', color: '#5A3925', fontFamily: 'Georgia, serif', fontSize: '1.5rem' },
   logoColumn: { minWidth: '120px', display: 'grid', justifyItems: 'center', gap: '0.35rem', color: '#5A3925', fontSize: '0.8rem', textAlign: 'center' },
-  sponsorLogo: { width: '92px', height: '64px', objectFit: 'contain', background: '#fff', border: '1px solid #C5A477', padding: '0.25rem' },
-  logoFallback: { display: 'grid', placeItems: 'center', width: '92px', height: '64px', background: '#e2c89b', border: '1px solid #C5A477', color: '#5A3925', fontSize: '1.5rem', fontWeight: 700 },
+  sponsorLogo: { width: '180px', height: '51px', aspectRatio: '512 / 144', objectFit: 'contain', background: '#fff', border: '1px solid #C5A477', padding: '0.25rem' },
+  logoFallback: { display: 'grid', placeItems: 'center', width: '180px', height: '51px', aspectRatio: '512 / 144', background: '#e2c89b', border: '1px solid #C5A477', color: '#5A3925', fontSize: '1.5rem', fontWeight: 700 },
   contractIntro: { display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(260px, 0.75fr)', gap: '1rem', margin: '0.9rem 0', padding: '0.85rem', background: '#F3E4C7', color: '#5A3925', border: '1px solid #C5A477' },
   paperHeading: { margin: '0 0 0.35rem', fontFamily: 'Georgia, serif' },
   contractFacts: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.5rem' },
@@ -318,8 +352,6 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '1.4rem 1.6rem',
     background: '#F3E4C7',
     color: '#5A3925',
-    border: '1px solid #C5A477',
-    boxShadow: '0 5px 14px rgb(0 0 0 / 24%)',
     fontFamily: '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive',
     lineHeight: 1.55,
   },

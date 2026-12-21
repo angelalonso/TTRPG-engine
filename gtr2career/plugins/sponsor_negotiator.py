@@ -577,9 +577,15 @@ class Negotiation:
             self.sponsor_offer_value - self.player_request_value
         )
 
-    def _player_walkaway_error(self, package_value: float) -> dict[str, Any]:
+    def _player_walkaway_error(
+        self,
+        package_value: float,
+        terms: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         return {
             "status": "BELOW_RESERVATION",
+            "proposal": dict(terms or self.current_terms),
+            "proposal_value": money_amount(package_value),
             "error": (
                 "The proposed package is below your minimum acceptable value "
                 f"(package {money_amount(package_value)}, "
@@ -824,7 +830,7 @@ class Negotiation:
                 candidate_terms["monthly_payment"] = 0
             candidate_value = self._proposal_value(candidate_terms)
             if candidate_value < self.player_reservation:
-                return self._player_walkaway_error(candidate_value)
+                return self._player_walkaway_error(candidate_value, candidate_terms)
             self.current_terms = candidate_terms
             self.round += 1
             self.player_request_value = self._proposal_value(self.current_terms)
@@ -850,7 +856,7 @@ class Negotiation:
             accepted_terms = self._terms_at_value(self.sponsor_offer_value)
             accepted_value = self._proposal_value(accepted_terms)
             if accepted_value < self.player_reservation:
-                return self._player_walkaway_error(accepted_value)
+                return self._player_walkaway_error(accepted_value, accepted_terms)
             self.current_terms = accepted_terms
             self.player_request_value = self.sponsor_offer_value
             return self._resolution("SIGNED", "You accepted the sponsor's proposal.", 1.0)

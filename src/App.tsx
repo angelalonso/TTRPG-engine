@@ -467,6 +467,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const needsSponsors = activityTab === 'sponsor'
+      || tab === 'companions'
       || (tab === 'inventory' && inventoryTab === 'drivers_room');
     if (!gameState || !needsSponsors) return;
     let cancelled = false;
@@ -654,7 +655,14 @@ export const App: React.FC = () => {
       : 'gtr2career';
     const stateWithDatasetPath = { ...state, dataset_path: datasetPath };
     rememberDatasetPath(datasetPath);
-    if (showIntro) resetHintsForNewGame(datasetPath);
+    if (showIntro) {
+      resetHintsForNewGame(datasetPath);
+      // A new game should always open on its dashboard rather than retaining
+      // the tab that was active in a previous session.
+      setTab('dashboard');
+      setPendingOpenEventId(null);
+      setSelectedDetail(null);
+    }
     setMessage('');
     setMessageIsWarning(false);
     const config = await getAppConfig();

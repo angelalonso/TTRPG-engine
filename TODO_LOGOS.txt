@@ -1,4 +1,4 @@
-Sponsors currently using the shared placeholder ./img/sponsors.jpeg instead of their own logo:
+Sponsor-specific logo paths have now been assigned in sponsors.csv:
 
 - world_horizon — Horizon Automotive Group (target: ./img/world_horizon_logo.jpeg)
 - local_tyre_services — Pembrey Tyre & Service (target: ./img/local_tyre_services_logo.jpeg)
