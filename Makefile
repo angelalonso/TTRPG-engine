@@ -4,6 +4,7 @@
 CARGO     ?= cargo
 TAURI     ?= cargo tauri
 TAURI_DIR ?= src-tauri
+CARGO_TARGET_DIR ?= /tmp/opencode/ttrpg-engine-target
 WINDOWS_TARGET ?= x86_64-pc-windows-gnu
 ANDROID_SDK ?= $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT))
 WINDOWS_BUNDLES ?= none
@@ -57,7 +58,7 @@ RELEASE_PLATFORM ?= $(shell uname -s | tr '[:upper:]' '[:lower:]')-$(shell uname
 RELEASE_DIR ?= release
 RELEASE_NAME ?= ttrpg-engine-$(RELEASE_VERSION)-$(RELEASE_PLATFORM)
 
-.PHONY: all help release-help check platform-check fmt-check lint test frontend-build editor-check editor-tests dataset-check dataset-capabilities preview-check proof-fixtures run playtest playtest-prepare playtest-train playtest-evaluate playtest-collect perf rl-build rl-smoke build build-desktop build-linux build-windows prepare-windows-webview2 build-android build-all release setup-windows setup-android clean
+.PHONY: all help release-help check platform-check fmt-check lint test frontend-deps frontend-build editor-check editor-tests dataset-check dataset-capabilities preview-check proof-fixtures run playtest playtest-prepare playtest-train playtest-evaluate playtest-collect perf rl-build rl-smoke build build-desktop build-linux build-windows prepare-windows-webview2 build-android build-all release setup-windows setup-android clean
 .PHONY: playtest-manual playtest-random playtest-report playtest-tests playtest-gui
 
 # Default target
@@ -149,7 +150,13 @@ test:
 	cd $(TAURI_DIR) && $(CARGO) test
 
 # Single target to perform both linting and testing
-frontend-build:
+frontend-deps:
+	@if [ ! -x node_modules/.bin/tsc ]; then \
+		echo "--> Installing frontend dependencies..."; \
+		npm ci; \
+	fi
+
+frontend-build: frontend-deps
 	@echo "--> Building frontend..."
 	npm run build
 
@@ -399,11 +406,11 @@ build-android: setup-android
 	@echo "--> Android binary ready in main folder!"
 
 # Build native standalone executable (no packaging/bundling)
-build-desktop:
+build-desktop: frontend-deps
 	@echo "--> Compiling standalone executable..."
-	$(TAURI) build --no-bundle
+	CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(TAURI) build --no-bundle
 	@echo "--> Copying executable to main directory..."
-	@cp $(TAURI_DIR)/target/release/ttrpg-engine . 2>/dev/null || cp $(TAURI_DIR)/target/release/ttrpg-engine.exe . 2>/dev/null || true
+	@cp "$(CARGO_TARGET_DIR)/release/ttrpg-engine" . 2>/dev/null || cp "$(CARGO_TARGET_DIR)/release/ttrpg-engine.exe" . 2>/dev/null || true
 	@echo "--> Standalone executable ready in main folder: ./ttrpg-engine"
 
 # Alias to build default native desktop binary

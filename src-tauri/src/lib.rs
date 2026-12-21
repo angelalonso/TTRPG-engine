@@ -10376,6 +10376,7 @@ fn enrich_sponsor_negotiation_state(
     state: &mut serde_json::Value,
     game: &GameState,
     selected_target: &str,
+    selected_target_id: &str,
     selected_car_id: &str,
 ) {
     let selected_car = if selected_car_id.trim().is_empty() {
@@ -10408,40 +10409,47 @@ fn enrich_sponsor_negotiation_state(
             .map(|event| serde_json::json!({ "id": event.id, "name": event.name }))
             .collect()
     };
-    let target_id = if scope.eq_ignore_ascii_case("championship") {
+    let target_id = if !selected_target_id.trim().is_empty() {
+        Some(selected_target_id.trim().to_string())
+    } else if scope.eq_ignore_ascii_case("championship") {
         game.catalog
             .quests
             .iter()
             .find(|quest| quest.name == selected_target || quest.id == selected_target)
-            .map(|quest| quest.id.as_str())
+            .map(|quest| quest.id.clone())
     } else {
         game.catalog
             .events
             .iter()
             .find(|event| event.name == selected_target || event.id == selected_target)
-            .map(|event| event.id.as_str())
+            .map(|event| event.id.clone())
     };
+    let target_championship_id = target_id.as_deref().and_then(|id| {
+        game.catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == id)
+            .map(|quest| quest.id.as_str())
+    });
     let required_vehicle_ids: std::collections::HashSet<&str> =
-        if scope.eq_ignore_ascii_case("year") || scope.eq_ignore_ascii_case("career") {
-            std::collections::HashSet::new()
-        } else {
-            game.catalog
-                .events
-                .iter()
-                .filter(|event| {
-                    if scope.eq_ignore_ascii_case("championship") {
-                        target_id.is_some_and(|id| event.quest_id == id)
-                    } else {
-                        target_id.is_some_and(|id| event.id == id)
-                    }
-                })
-                .flat_map(|event| event.required_object_ids.split(';'))
-                .map(str::trim)
-                .filter(|id| !id.is_empty())
-                .collect()
-        };
+        game.catalog
+            .events
+            .iter()
+            .filter(|event| {
+                if let Some(championship_id) = target_championship_id {
+                    event.quest_id == championship_id
+                } else if scope.eq_ignore_ascii_case("year") || scope.eq_ignore_ascii_case("career") {
+                    false
+                } else {
+                    target_id.as_deref().is_some_and(|id| event.id == id)
+                }
+            })
+            .flat_map(|event| event.required_object_ids.split(';'))
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .collect();
     let vehicle_options: Vec<serde_json::Value> =
-        if !scope.eq_ignore_ascii_case("year") && target_id.is_none() {
+        if target_id.is_none() {
             Vec::new()
         } else {
             game.catalog
@@ -10480,7 +10488,7 @@ fn enrich_sponsor_negotiation_state(
     };
     let applies_next_year = scope.eq_ignore_ascii_case("year") || scope.eq_ignore_ascii_case("career")
         || (scope.eq_ignore_ascii_case("championship")
-            && target_id.is_some_and(|id| {
+            && target_id.as_deref().is_some_and(|id| {
                 let day = (game.current_day.saturating_sub(1) % game.days_per_year) + 1;
                 game.catalog
                     .events
@@ -10724,7 +10732,10 @@ fn open_sponsor_negotiation(
         .iter()
         .find(|event| event.id == event_id)
         .map(|event| {
-            if scope == "championship" {
+            let sponsor_target = event.sponsor_quest_id.trim();
+            if !sponsor_target.is_empty() {
+                sponsor_target.to_string()
+            } else if scope == "championship" {
                 event.quest_id.clone()
             } else {
                 event.id.clone()
@@ -10734,7 +10745,7 @@ fn open_sponsor_negotiation(
     let target_id = target_id_override
         .filter(|value| !value.trim().is_empty())
         .unwrap_or(default_target_id);
-    let default_target_name = if scope == "championship" {
+    let default_target_name = if game.catalog.quests.iter().any(|quest| quest.id == target_id) {
         game.catalog
             .quests
             .iter()
@@ -10893,9 +10904,9 @@ fn open_sponsor_negotiation(
         &mut initial_state,
         &game,
         &target_name,
+        &process.target_id,
         &process.car_object_id,
     );
-    consume_manager_sponsor_offer(&mut game, &process.event_id);
     *active_process = Some(process);
     eprintln!(
         "[sponsor-negotiator-plugin] started sponsor={} scope={} race_tier={} manager_level={}",
@@ -10998,8 +11009,16 @@ fn sponsor_negotiation_action(
         &mut response,
         &game,
         &selected_target,
+        &process.target_id,
         &process.car_object_id,
     );
+    let terminal_status = matches!(
+        response.get("status").and_then(serde_json::Value::as_str),
+        Some("SIGNED") | Some("REJECTED") | Some("BANNED")
+    );
+    if terminal_status {
+        consume_manager_sponsor_offer(&mut game, &process.event_id);
+    }
     if response.get("status").and_then(serde_json::Value::as_str) == Some("SIGNED") {
         let mut agreement = response
             .get("agreement")
@@ -11037,6 +11056,8 @@ fn sponsor_negotiation_action(
         }
         let stamina_cost = process.stamina_cost;
         apply_sponsor_agreement(&mut game, &agreement, stamina_cost)?;
+    }
+    if terminal_status {
         if let Some(process) = process_guard.take() {
             let mut child = process.child;
             let _ = child.kill();

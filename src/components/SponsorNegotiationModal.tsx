@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   closeSponsorNegotiation,
   sponsorNegotiationAction,
@@ -6,12 +6,16 @@ import {
 } from '../services/tauriApi';
 import type { GameState } from '../types/game';
 import { formatShortCalendarDay } from '../utils/calendar';
+import { loadCachedDatasetAsset } from '../services/datasetAssetCache';
+import { datasetAssetPath } from '../utils/assets';
 
 interface SponsorNegotiationModalProps {
   initialState: SponsorNegotiationState;
   playerName: string;
   daysPerYear: number;
+  currentDay: number;
   calendarLabels: Record<string, string>;
+  sponsorLogoPath?: string;
   onGameState: (state: GameState) => void;
   onClose: () => void;
 }
@@ -34,7 +38,9 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
   initialState,
   playerName,
   daysPerYear,
+  currentDay,
   calendarLabels,
+  sponsorLogoPath,
   onGameState,
   onClose,
 }) => {
@@ -44,11 +50,14 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
   const [car, setCar] = useState(initialState.selected_car || 'No car included');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [logoSrc, setLogoSrc] = useState('');
   const terminal = ['SIGNED', 'REJECTED', 'BANNED'].includes(state.status);
   const activationDate = state.activation_day
     ? formatShortCalendarDay(state.activation_day, daysPerYear, calendarLabels)
     : 'the first day';
   const proposalSent = state.cold_call ? state.round > 0 : true;
+  const expiryDay = Number(state.proposal_expires || 0);
+  const daysRemaining = expiryDay > 0 ? Math.max(0, expiryDay - currentDay) : null;
   const vehicleOptions = state.vehicle_options || [];
   const selectedCarValue = vehicleOptions.find((option) => option.name === car)?.price || 0;
   const dnfPenaltyCap = selectedCarValue > 0 ? selectedCarValue / 2 : undefined;
@@ -74,11 +83,15 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
   const sponsorFlexibility = sponsorWalkaway > 0
     ? sponsorOfferValue / sponsorWalkaway > 0.9 ? 'Limited' : sponsorOfferValue / sponsorWalkaway > 0.75 ? 'Moderate' : 'Room to improve'
     : 'Unknown';
-  const sponsorGoal = state.sponsor_brand === 'vehicle maintenance'
-    ? 'They want visible, reliable racing that puts their vehicle-support brand in front of other drivers.'
-    : state.sponsor_brand === 'hospitality'
-      ? 'They want positive race-weekend visibility and a driver who represents their brand well.'
-      : `They want visibility and positive results from your ${state.race_tier}-level racing.`;
+  useEffect(() => {
+    let cancelled = false;
+    setLogoSrc('');
+    if (!sponsorLogoPath?.trim()) return () => { cancelled = true; };
+    loadCachedDatasetAsset(datasetAssetPath(sponsorLogoPath))
+      .then((src) => { if (!cancelled) setLogoSrc(src); })
+      .catch(() => { if (!cancelled) setLogoSrc(''); });
+    return () => { cancelled = true; };
+  }, [sponsorLogoPath]);
 
   const applyResponse = (nextState: SponsorNegotiationState, gameState: GameState) => {
     const mergedState = { ...state, ...nextState };
@@ -128,115 +141,65 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
             <span style={styles.eyebrow}>TTRPG ENGINE / DRIVER SERVICES</span>
             <h2 style={styles.title}>Fund your racing</h2>
           </div>
-          <div style={styles.tier}>{state.sponsor_tier.toUpperCase()} / {state.sponsor_brand || 'PARTNERSHIP'}</div>
         </header>
         {error && <p role="alert" style={styles.error}>{error}</p>}
-        <div style={styles.columns}>
-          <section style={styles.panel}>
-            <h3 style={styles.sectionTitle}>{state.sponsor_name}</h3>
-            <p style={styles.dialogue}>{state.sponsor_dialogue}</p>
-            <div style={styles.metrics}>
-              <Metric label="Why they are interested" value={`${Number(state.attraction_score || 0).toFixed(0)}% fit`} />
-              <Metric label="Racing reach" value={`${state.race_tier} level`} />
-              <Metric label="Conversation" value={`Round ${String(state.round || 0)}`} />
-              <Metric label="Status" value={state.status === 'BELOW_RESERVATION' ? 'Needs more value' : state.status} />
+        <section style={{
+          ...styles.contractArea,
+          ...(state.status === 'SIGNED' ? styles.signed : {}),
+          ...(state.status === 'REJECTED' ? styles.rejected : {}),
+          ...(state.status === 'BELOW_RESERVATION' ? styles.needsValue : {}),
+        }}>
+          <div style={styles.contractHeader}>
+            <div>
+              <span style={styles.contractKicker}>SPONSORSHIP AGREEMENT / NEGOTIATION DRAFT</span>
+              <h3 style={styles.paperTitle}>{state.sponsor_name}</h3>
             </div>
-            <NegotiationMeter
-              label="Your negotiating position"
-              value={Number(state.player_leverage || 0)}
-              maximum={Number(state.player_leverage_max || 100)}
-              tone="success"
-            />
-            <NegotiationMeter
-              label="Sponsor confidence"
-              value={Number(state.sponsor_skepticism || 0)}
-              maximum={Number(state.sponsor_skepticism_max || 100)}
-              tone="warning"
-            />
-            <p style={state.status === 'REJECTED' ? styles.rejectedLog : styles.log}>
-              {state.final_log || state.last_action_log || ''}
-            </p>
-          </section>
-          <aside style={styles.panel}>
-            <h3 style={styles.sectionTitle}>Sponsor brief</h3>
-            <p>{sponsorGoal}</p>
-            <p style={styles.muted}>{state.objection}</p>
-            <div style={styles.metrics}>
-              <Metric label="Their current offer" value={`£${sponsorOfferValue.toLocaleString()}`} />
-              <Metric label="Sponsor flexibility" value={sponsorFlexibility} />
-              <Metric label="Your minimum deal" value={`£${playerWalkaway.toLocaleString()}`} />
-              <Metric
-                label="Offer expiry"
-                value={state.proposal_expires ? String(state.proposal_expires) : 'Open negotiation'}
-              />
+            <div style={styles.logoColumn}>
+              {logoSrc ? <img src={logoSrc} alt={`${state.sponsor_name} logo`} style={styles.sponsorLogo} /> : <span style={styles.logoFallback}>{state.sponsor_name.slice(0, 2).toUpperCase()}</span>}
+              <strong>{daysRemaining === null ? 'Open negotiation' : `${daysRemaining} day${daysRemaining === 1 ? '' : 's'} left`}</strong>
             </div>
-            <p style={styles.muted}>
-              Manager contribution: {state.manager_level
-                ? `${state.manager_level === 1 ? 'regional' : state.manager_level === 2 ? 'national UK' : 'international'} manager support is active; higher leverage and better sponsor access`
-                : 'no manager support; negotiate directly'}
-            </p>
-            {Number(state.manager_commission_percent || 0) > 0 && (
-              <p style={styles.muted}>
-                Manager commission: {Math.round(Number(state.manager_commission_percent || 0) * 100)}%
-                of the sponsor&apos;s gross £{Number(state.sponsor_budget_gross || 0).toLocaleString()}
-                budget (£{Number(state.manager_commission || 0).toLocaleString()}) is paid by the sponsor.
-                Your package is capped by the remaining £{Number(state.sponsor_budget || 0).toLocaleString()}.
+          </div>
+          <div style={styles.contractPaper}>
+            <span style={styles.contractKicker}>{state.sponsor_tier.toUpperCase()} / {state.sponsor_brand || 'PARTNERSHIP'}</span>
+            <p><strong>{state.sponsor_name}</strong> agrees to sponsor <strong>{playerName}</strong> for <strong>{state.selected_target || (state.scope === 'career' ? 'the career programme' : state.scope)}</strong>{state.applies_next_year ? <> starting next <strong>{activationDate}</strong></> : null}.</p>
+            <p><strong>{state.sponsor_name}</strong> will provide:</p>
+            <ul style={styles.contractList}>
+              <li>Vehicle: <select value={car} disabled={busy || terminal || (state.scope !== 'year' && state.scope !== 'career' && !target)} onChange={(event) => selectCar(event.target.value)}><option value="No car included">No car included</option>{vehicleOptions.map((option) => <option key={option.id} value={option.name}>{option.name}</option>)}</select></li>
+              <li>Maintenance for the car: <input type="checkbox" checked={Boolean(proposal.maintenance)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, maintenance: event.target.checked }))} /></li>
+              <li>Race gear needed: <input type="checkbox" checked={Boolean(proposal.gear)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, gear: event.target.checked }))} /></li>
+              <li>Event(s) entry fees: <input type="checkbox" checked={Boolean(proposal.entry_fees)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, entry_fees: event.target.checked }))} /></li>
+              <li>Upfront amount: <input type="number" min="0" step="25" value={Number(proposal.initial_money || 0)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, initial_money: Number(event.target.value || 0) }))} /></li>
+              <li>Monthly salary: <input type="number" min="0" step="25" value={Number(proposal.monthly_payment || 0)} disabled={busy || terminal || !['year', 'career'].includes(state.scope)} onChange={(event) => setProposal((current) => ({ ...current, monthly_payment: Number(event.target.value || 0) }))} /></li>
+            </ul>
+            <p>This agreement depends on the following:</p>
+            <ul style={styles.contractList}>
+              <li>{playerName} will receive a bonus of <input type="number" min="0" step="25" value={Number(proposal.result_bonus || 0)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, result_bonus: Number(event.target.value || 0) }))} /> for each event won.</li>
+              <li>{playerName} will receive a monetary penalty of <input type="number" min="0" step="25" max={dnfPenaltyCap} value={Number(proposal.dnf_penalty || 0)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, dnf_penalty: dnfPenaltyCap !== undefined ? Math.min(Number(event.target.value || 0), dnfPenaltyCap) : Number(event.target.value || 0) }))} /> for each event failed to finish.</li>
+            </ul>
+            {dnfPenaltyCap !== undefined && <small>Maximum DNF penalty: £{dnfPenaltyCap.toLocaleString()}</small>}
+          </div>
+          {(state.scope_penalty || 0) > 0 && <p style={styles.notice}>Out-of-band assignment: manager influence is reduced by {Math.round((state.scope_penalty || 0) * 100)}%.</p>}
+        </section>
+        <section style={styles.dealBar} aria-label="Deal quality">
+          <span><small>My minimum</small><strong>£{playerWalkaway.toLocaleString()}</strong></span>
+          <span style={styles.dealCurrent}><small>Deal</small><strong>£{proposalValue.toLocaleString()}</strong></span>
+          <span><small>Sponsor potential</small><strong>{sponsorFlexibility}</strong></span>
+        </section>
+        <section style={styles.detailsArea}>
+          <div style={styles.metrics}>
+            <Metric label="Fit" value={`${Number(state.attraction_score || 0).toFixed(0)}%`} />
+            {Number(state.manager_commission || 0) > 0 && (
+              <p style={styles.managerCommission}>
+                {state.manager_level === 1 ? 'Regional' : state.manager_level === 2 ? 'National UK' : 'International'} Manager&apos;s commission: £{Number(state.manager_commission || 0).toLocaleString()}
               </p>
             )}
-            {(state.scope_penalty || 0) > 0 && (
-              <p style={styles.notice}>
-                Out-of-band assignment: manager influence is reduced by {Math.round((state.scope_penalty || 0) * 100)}%.
-              </p>
-            )}
-            <p style={styles.muted}>Your deal must cover at least your minimum acceptable value. The sponsor&apos;s exact limit is not revealed.</p>
-            {state.applies_next_year && (
-              <p style={styles.notice}>
-                This agreement applies from next year ({activationDate}).
-                Any included car is unavailable until then.
-              </p>
-            )}
-            {state.agreement && <p style={styles.success}>Agreement signed. Close this panel to return to the game.</p>}
-          </aside>
-        </div>
-        <div style={styles.toolbar}>
-          <span style={styles.toolbarLabel}>
-            Sponsorship period
-            <strong>{state.scope === 'career' ? 'Career / factory programme' : state.scope}</strong>
-          </span>
-          {state.selected_target && (
-            <span style={styles.toolbarLabel}>
-              Racing opportunity
-              <strong>{state.selected_target}</strong>
-            </span>
-          )}
-          <span style={styles.manager}>{state.manager_level ? `MANAGER · ${state.manager_level === 1 ? 'REGIONAL' : state.manager_level === 2 ? 'NATIONAL UK' : 'INTERNATIONAL'}` : 'NO MANAGER'}</span>
-        </div>
-         <section style={{
-           ...styles.panel,
-           ...styles.packagePanel,
-           ...(state.status === 'SIGNED' ? styles.signed : {}),
-           ...(state.status === 'REJECTED' ? styles.rejected : {}),
-           ...(state.status === 'BELOW_RESERVATION' ? styles.needsValue : {}),
-         }}>
-           <div style={styles.contractPaper}>
-             <p><strong>{state.sponsor_name}</strong> agrees to sponsor <strong>{playerName}</strong> for <strong>{state.selected_target || (state.scope === 'career' ? 'the career programme' : state.scope)}</strong>.</p>
-             <p>As agreed, <strong>{state.sponsor_name}</strong> will provide:</p>
-             <ul style={styles.contractList}>
-               <li>Vehicle: <select value={car} disabled={busy || terminal || (state.scope !== 'year' && state.scope !== 'career' && !target)} onChange={(event) => selectCar(event.target.value)}><option value="No car included">No car included</option>{vehicleOptions.map((option) => <option key={option.id} value={option.name}>{option.name}</option>)}</select></li>
-               <li>Maintenance for the car: <input type="checkbox" checked={Boolean(proposal.maintenance)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, maintenance: event.target.checked }))} /></li>
-               <li>Race gear needed: <input type="checkbox" checked={Boolean(proposal.gear)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, gear: event.target.checked }))} /></li>
-               <li>Event(s) entry fees: <input type="checkbox" checked={Boolean(proposal.entry_fees)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, entry_fees: event.target.checked }))} /></li>
-               <li>Upfront amount: <input type="number" min="0" step="25" value={Number(proposal.initial_money || 0)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, initial_money: Number(event.target.value || 0) }))} /></li>
-               <li>Monthly salary: <input type="number" min="0" step="25" value={Number(proposal.monthly_payment || 0)} disabled={busy || terminal || !['year', 'career'].includes(state.scope)} onChange={(event) => setProposal((current) => ({ ...current, monthly_payment: Number(event.target.value || 0) }))} /></li>
-             </ul>
-             <p>This agreement depends on the following:</p>
-             <ul style={styles.contractList}>
-               <li>{playerName} will receive a bonus of <input type="number" min="0" step="25" value={Number(proposal.result_bonus || 0)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, result_bonus: Number(event.target.value || 0) }))} /> for each event won.</li>
-               <li>{playerName} will receive a monetary penalty of <input type="number" min="0" step="25" max={dnfPenaltyCap} value={Number(proposal.dnf_penalty || 0)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, dnf_penalty: dnfPenaltyCap !== undefined ? Math.min(Number(event.target.value || 0), dnfPenaltyCap) : Number(event.target.value || 0) }))} /> for each event failed to finish.</li>
-             </ul>
-             {dnfPenaltyCap !== undefined && <small>Maximum DNF penalty: £{dnfPenaltyCap.toLocaleString()}</small>}
-           </div>
-           <p style={styles.total}>Estimated deal value: £{proposalValue.toLocaleString()} <span style={styles.muted}>(cash, support, bonuses and expected costs)</span></p>
+          </div>
+          <NegotiationMeter label="Negotiation position" value={Number(state.player_leverage || 0)} maximum={Number(state.player_leverage_max || 100)} tone="success" />
+          <NegotiationMeter label="Sponsor confidence" value={Number(state.sponsor_skepticism || 0)} maximum={Number(state.sponsor_skepticism_max || 100)} tone="warning" />
+          <p style={state.status === 'REJECTED' ? styles.rejectedLog : styles.log}>{state.final_log || state.last_action_log || ''}</p>
+          {state.agreement && <p style={styles.success}>Agreement signed. Close this panel to return to the game.</p>}
+        </section>
+        <section style={styles.actionArea}>
           <div style={styles.actions}>
             <button
               type="button"
@@ -334,6 +297,22 @@ const styles: Record<string, React.CSSProperties> = {
   notice: { border: '1px solid #d6b85a', background: '#2b2613', padding: '0.7rem', color: '#fff59d' },
   success: { color: '#b9f0ab' },
   error: { border: '1px solid #ff5960', background: '#3a1518', padding: '0.7rem', color: '#fff' },
+  contractArea: { marginTop: '1rem', padding: '1rem', background: '#F3E4C7', color: '#5A3925', border: '1px solid #C5A477', boxShadow: '0 5px 14px rgb(0 0 0 / 24%)' },
+  contractHeader: { display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'start', paddingBottom: '0.8rem', borderBottom: '1px solid #b49770' },
+  contractKicker: { color: '#755437', fontSize: '0.72rem', letterSpacing: '0.12em' },
+  paperTitle: { margin: '0.3rem 0', color: '#5A3925', fontFamily: 'Georgia, serif', fontSize: '1.5rem' },
+  logoColumn: { minWidth: '120px', display: 'grid', justifyItems: 'center', gap: '0.35rem', color: '#5A3925', fontSize: '0.8rem', textAlign: 'center' },
+  sponsorLogo: { width: '92px', height: '64px', objectFit: 'contain', background: '#fff', border: '1px solid #C5A477', padding: '0.25rem' },
+  logoFallback: { display: 'grid', placeItems: 'center', width: '92px', height: '64px', background: '#e2c89b', border: '1px solid #C5A477', color: '#5A3925', fontSize: '1.5rem', fontWeight: 700 },
+  contractIntro: { display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(260px, 0.75fr)', gap: '1rem', margin: '0.9rem 0', padding: '0.85rem', background: '#F3E4C7', color: '#5A3925', border: '1px solid #C5A477' },
+  paperHeading: { margin: '0 0 0.35rem', fontFamily: 'Georgia, serif' },
+  contractFacts: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.5rem' },
+  contractNote: { color: '#755437', fontSize: '0.88rem' },
+  managerCommission: { alignSelf: 'center', margin: 0, color: '#d4d7da', fontSize: '0.88rem' },
+  dealBar: { display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: '1rem', marginTop: '0.8rem', padding: '0.75rem 1rem', background: '#18231a', border: '1px solid #55785a', color: '#d4d7da' },
+  dealCurrent: { padding: '0.35rem 1.2rem', borderLeft: '1px solid #8ed081', borderRight: '1px solid #8ed081', color: '#fff' },
+  detailsArea: { marginTop: '0.8rem', padding: '1rem', background: '#111316', border: '1px solid #3b4045' },
+  actionArea: { marginTop: '0.8rem', padding: '1rem', background: '#111316', border: '1px solid #3b4045' },
   packagePanel: { marginTop: '1rem' },
   contractPaper: {
     padding: '1.4rem 1.6rem',

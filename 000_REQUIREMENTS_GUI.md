@@ -696,8 +696,22 @@ the negotiation instead of defaulting to local racing.
 The negotiation form shows and enforces the maximum DNF penalty allowed for
 the selected sponsored vehicle: half of that vehicle's configured value.
 
-Sponsor negotiation presents the sponsor call/negotiation brief first,
-sponsorship period and target controls next, and the proposed package last.
+Sponsor negotiation is presented as stacked areas: a paper-contract area at
+the top, a compact deal-quality bar below it, negotiation details and visual
+meters below the deal bar, and the existing action buttons at the bottom. The
+paper contract places the sponsor tier/brand label inside the paper using the
+contract heading typography and retains the sponsorship period, target,
+manager, vehicle/support,
+upfront and monthly payments, win bonus, and DNF penalty. It does not show a
+separate sponsor-brief or opening-dialogue panel. The
+sponsor logo is shown in the paper contract's upper-right corner with the
+number of days remaining until offer expiry beneath it. The deal-quality bar
+shows the player's minimum on the left, current estimated deal value in the
+center, and sponsor flexibility/potential on the right.
+When an agreement begins in the next year, the contract sentence itself states
+the start day; a separate activation notice is not shown. Vehicle choices in
+the contract are restricted to vehicles allowed by the selected event or
+championship.
 If a championship has already started, or a year sponsorship is negotiated,
 the dialog states that the agreement and any loaned car begin next year.
 

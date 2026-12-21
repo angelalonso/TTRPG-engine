@@ -4620,7 +4620,9 @@ export const App: React.FC = () => {
           initialState={sponsorNegotiation}
           playerName={player.name}
           daysPerYear={gameState.days_per_year}
+          currentDay={gameState.current_day}
           calendarLabels={catalog.labels.values}
+          sponsorLogoPath={sponsors.find((sponsor) => sponsor.id === sponsorNegotiation.sponsor_id)?.logo_image_path}
           onGameState={setGameState}
           onClose={() => setSponsorNegotiation(null)}
         />
