@@ -52,6 +52,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [logoSrc, setLogoSrc] = useState('');
+  const [draftDirty, setDraftDirty] = useState(false);
   const terminal = ['SIGNED', 'REJECTED', 'BANNED'].includes(state.status);
   const activationDate = state.activation_day
     ? formatShortCalendarDay(state.activation_day, daysPerYear, calendarLabels)
@@ -93,6 +94,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
     'initial_money', 'monthly_payment', 'maintenance', 'entry_fees',
     'gear', 'result_bonus', 'dnf_penalty', 'car',
   ].some((key) => editableProposal[key] !== lastResponseProposal[key]);
+  const draftChanged = draftDirty || proposalChanged;
 
   const sponsorOfferValue = Number(state.sponsor_offer_value || 0);
   const playerWalkaway = Number(state.player_walkaway || 0);
@@ -122,7 +124,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
     return () => { cancelled = true; };
   }, [sponsorLogoPath]);
 
-  const applyResponse = (nextState: SponsorNegotiationState, gameState: GameState) => {
+  const applyResponse = (nextState: SponsorNegotiationState, gameState: GameState, proposalSubmitted = false) => {
     const mergedState = { ...state, ...nextState };
     setState(mergedState);
     onGameState(gameState);
@@ -134,6 +136,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
         ? returnedProposal
         : current;
     });
+    if (proposalSubmitted) setDraftDirty(false);
     setTarget(nextState.selected_target || target);
     setCar(nextState.selected_car || car);
     setError(nextState.error || '');
@@ -144,7 +147,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
     setError('');
     try {
       const response = await sponsorNegotiationAction(action);
-      applyResponse(response.state, response.game_state);
+      applyResponse(response.state, response.game_state, action.action === 'counter_proposal' || action.action === 'accept_proposal');
     } catch (caught) {
       setError(String(caught));
     } finally {
@@ -153,6 +156,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
   };
 
   const selectCar = (nextCar: string) => {
+    setDraftDirty(true);
     setCar(nextCar);
     void act({
       action: 'select_car',
@@ -177,7 +181,14 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
             <h2 style={styles.title}>Fund your racing</h2>
           </div>
         </header>
-        {error && <p role="alert" style={styles.error}>{error}</p>}
+        {error && (
+          <div role="alert" style={styles.error}>
+            <p style={{ margin: 0 }}>{error}</p>
+            {typeof state.proposal_value === 'number' && (
+              <small>Backend-calculated package value: £{Number(state.proposal_value).toLocaleString()}</small>
+            )}
+          </div>
+        )}
         <section style={{
           ...styles.contractArea,
           ...(state.status === 'SIGNED' ? styles.signed : {}),
@@ -199,16 +210,16 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
             <p><strong>{state.sponsor_name}</strong> will provide:</p>
             <ul style={styles.contractList}>
               <li>Vehicle: <select value={car} disabled={busy || terminal || (state.scope !== 'year' && state.scope !== 'career' && !target)} onChange={(event) => selectCar(event.target.value)}><option value="No car included">No car included</option>{vehicleOptions.map((option) => <option key={option.id} value={option.name}>{option.name}</option>)}</select></li>
-              <li>Maintenance for the car: <input type="checkbox" checked={Boolean(proposal.maintenance)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, maintenance: event.target.checked }))} /></li>
-              <li>Race gear needed: <input type="checkbox" checked={Boolean(proposal.gear)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, gear: event.target.checked }))} /></li>
-              <li>Event(s) entry fees: <input type="checkbox" checked={Boolean(proposal.entry_fees)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, entry_fees: event.target.checked }))} /></li>
-              <li>Upfront amount: <input type="number" min="0" step="25" value={Number(proposal.initial_money || 0)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, initial_money: Number(event.target.value || 0) }))} /></li>
-              <li>Monthly salary: <input type="number" min="0" step="25" value={Number(proposal.monthly_payment || 0)} disabled={busy || terminal || !['year', 'career'].includes(state.scope)} onChange={(event) => setProposal((current) => ({ ...current, monthly_payment: Number(event.target.value || 0) }))} /></li>
+              <li>Maintenance for the car: <input type="checkbox" checked={Boolean(proposal.maintenance)} disabled={busy || terminal} onChange={(event) => { setDraftDirty(true); setProposal((current) => ({ ...current, maintenance: event.target.checked })); }} /></li>
+              <li>Race gear needed: <input type="checkbox" checked={Boolean(proposal.gear)} disabled={busy || terminal} onChange={(event) => { setDraftDirty(true); setProposal((current) => ({ ...current, gear: event.target.checked })); }} /></li>
+              <li>Event(s) entry fees: <input type="checkbox" checked={Boolean(proposal.entry_fees)} disabled={busy || terminal} onChange={(event) => { setDraftDirty(true); setProposal((current) => ({ ...current, entry_fees: event.target.checked })); }} /></li>
+              <li>Upfront amount: <input type="number" min="0" step="25" value={Number(proposal.initial_money || 0)} disabled={busy || terminal} onChange={(event) => { setDraftDirty(true); setProposal((current) => ({ ...current, initial_money: Number(event.target.value || 0) })); }} /></li>
+              <li>Monthly salary: <input type="number" min="0" step="25" value={Number(proposal.monthly_payment || 0)} disabled={busy || terminal || !['year', 'career'].includes(state.scope)} onChange={(event) => { setDraftDirty(true); setProposal((current) => ({ ...current, monthly_payment: Number(event.target.value || 0) })); }} /></li>
             </ul>
             <p>This agreement depends on the following:</p>
             <ul style={styles.contractList}>
-              <li>{playerName} will receive a bonus of <input type="number" min="0" step="25" value={Number(proposal.result_bonus || 0)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, result_bonus: Number(event.target.value || 0) }))} /> for each event won.</li>
-              <li>{playerName} will receive a monetary penalty of <input type="number" min="0" step="25" max={dnfPenaltyCap} value={Number(proposal.dnf_penalty || 0)} disabled={busy || terminal} onChange={(event) => setProposal((current) => ({ ...current, dnf_penalty: dnfPenaltyCap !== undefined ? Math.min(Number(event.target.value || 0), dnfPenaltyCap) : Number(event.target.value || 0) }))} /> for each event failed to finish.</li>
+              <li>{playerName} will receive a bonus of <input type="number" min="0" step="25" value={Number(proposal.result_bonus || 0)} disabled={busy || terminal} onChange={(event) => { setDraftDirty(true); setProposal((current) => ({ ...current, result_bonus: Number(event.target.value || 0) })); }} /> for each event won.</li>
+              <li>{playerName} will receive a monetary penalty of <input type="number" min="0" step="25" max={dnfPenaltyCap} value={Number(proposal.dnf_penalty || 0)} disabled={busy || terminal} onChange={(event) => { setDraftDirty(true); setProposal((current) => ({ ...current, dnf_penalty: dnfPenaltyCap !== undefined ? Math.min(Number(event.target.value || 0), dnfPenaltyCap) : Number(event.target.value || 0) })); }} /> for each event failed to finish.</li>
             </ul>
             {dnfPenaltyCap !== undefined && <small>Maximum DNF penalty: £{dnfPenaltyCap.toLocaleString()}</small>}
           </div>
@@ -222,9 +233,9 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
         <section style={styles.detailsArea}>
           <div style={styles.metrics}>
             <Metric label="Fit" value={`${Number(state.attraction_score || 0).toFixed(0)}%`} />
-            {Number(state.manager_commission || 0) > 0 && (
+            {Number(state.manager_commission_percent || 0) > 0 && (
               <p style={styles.managerCommission}>
-                {state.manager_level === 1 ? 'Regional' : state.manager_level === 2 ? 'National UK' : 'International'} Manager&apos;s commission: £{Number(state.manager_commission || 0).toLocaleString()}
+                {state.manager_level === 1 ? 'Regional' : state.manager_level === 2 ? 'National UK' : 'International'} Manager&apos;s commission: £{Math.round(proposalValue * Number(state.manager_commission_percent || 0)).toLocaleString()} ({Math.round(Number(state.manager_commission_percent || 0) * 100)}%)
               </p>
             )}
           </div>
@@ -248,7 +259,7 @@ export const SponsorNegotiationModal: React.FC<SponsorNegotiationModalProps> = (
             </button>
             <button
               type="button"
-              disabled={busy || terminal || !proposalSent || proposalChanged}
+              disabled={busy || terminal || !proposalSent || draftChanged}
               onClick={() => void act({ action: 'accept_proposal' })}
             >
               Accept current offer

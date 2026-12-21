@@ -500,16 +500,13 @@ class SponsorMarket:
         sponsor: dict[str, str],
         commission_percent: float | None = None,
     ) -> float:
-        """Budget available to the player after the manager commission reserve.
+        """Player-facing package budget.
 
-        Sponsor budgets are stored gross so the sponsor can pay the manager's
-        commission without reducing the player-facing package. With no manager
-        the reserve remains unallocated rather than increasing the player offer.
+        Manager commission is paid on top of the negotiated package and is not
+        deducted from the value used for player negotiations.
         """
         gross = self.sponsor_budget(sponsor)
-        percent = self.manager_commission if commission_percent is None else commission_percent
-        percent = min(0.8, max(0.0, _float(percent, 0.0)))
-        return round_money(gross * (1.0 - percent))
+        return gross
 
     def budget_fit(self, budget: float, fair_value: float) -> str:
         if fair_value <= 0:

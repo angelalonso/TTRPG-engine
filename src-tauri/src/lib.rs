@@ -10951,9 +10951,27 @@ fn sponsor_negotiation_action(
         .and_then(serde_json::Value::as_str)
     {
         process.car_object_id = car_object_id.to_string();
+        let car_value = state
+            .0
+            .lock()
+            .map_err(|error| error.to_string())?
+            .catalog
+            .objects
+            .iter()
+            .find(|object| object.id == car_object_id)
+            .map(|object| object.price);
+        if let Some(car) = car_value {
+            plugin_action["car_value"] = serde_json::Value::from(car);
+        }
     }
     if !action_name.is_empty() {
         plugin_action["action_id"] = serde_json::Value::String(action_name.clone());
+    }
+    if action_name == "counter_proposal" {
+        eprintln!(
+            "[sponsor-negotiator] counter proposal payload: {}",
+            plugin_action
+        );
     }
     let request = serde_json::to_string(&plugin_action)
         .map_err(|error| format!("Invalid sponsor negotiation action: {error}"))?;

@@ -367,10 +367,12 @@ class SponsorPluginTests(unittest.TestCase):
         )
         state = json.loads(result.stdout.splitlines()[0])
         self.assertEqual(state["manager_commission_percent"], 0.1)
-        self.assertGreater(state["sponsor_budget_gross"], state["sponsor_budget"])
-        self.assertEqual(
+        self.assertEqual(state["sponsor_budget_gross"], state["sponsor_budget"])
+        self.assertAlmostEqual(
             state["manager_commission"],
-            state["sponsor_budget_gross"] - state["sponsor_budget"],
+            round(state["sponsor_budget"] * state["manager_commission_percent"]),
+            delta=1,
+            msg="commission remains the configured percentage of the gross package",
         )
 
     def test_manager_level_is_exposed_for_professional_request(self):

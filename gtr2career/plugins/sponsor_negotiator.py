@@ -252,6 +252,7 @@ class Negotiation:
     def __init__(self, args: argparse.Namespace):
         self.rng = random.Random(args.seed)
         self.args = args
+        self.car_value = 17000.0
         self.sponsors = load_sponsors(args.dataset_path)
         self.license_levels = load_license_levels(args.dataset_path)
         self.results = clamp(args.results, 0, 100)
@@ -289,7 +290,7 @@ class Negotiation:
         self.sponsor_budget_gross = self.market.sponsor_budget(sponsor_row)
         self.sponsor_budget = self.market.available_sponsor_budget(sponsor_row)
         self.manager_commission = (
-            money_amount(self.sponsor_budget_gross - self.sponsor_budget)
+            money_amount(self.sponsor_budget * self.market.manager_commission)
             if self.has_manager
             else 0
         )
@@ -524,7 +525,7 @@ class Negotiation:
         }
         fixed_terms.update({key: terms[key] for key in ("scope", "race_tier", "car", "entry_fees", "gear", "maintenance")})
         optional_value = (
-            ("car", 17000),
+            ("car", self.car_value),
             ("maintenance", 5000),
             ("gear", 3000),
             ("entry_fees", 2500),
@@ -557,7 +558,7 @@ class Negotiation:
         value = terms["initial_money"] + terms["monthly_payment"] * 12
         value += terms["result_bonus"] * 3
         value += 3000 if terms["gear"] else 0
-        value += 17000 if terms["car"] else 0
+        value += self.car_value if terms["car"] else 0
         value += 5000 if terms["maintenance"] else 0
         value += 2500 if terms["entry_fees"] else 0
         value -= terms["dnf_penalty"] * 2
@@ -792,6 +793,11 @@ class Negotiation:
     def apply(self, request: dict[str, Any]) -> dict[str, Any]:
         if self.finished:
             return {"status": "ERROR", "error": "negotiation has already ended"}
+        if request.get("car_value") is not None:
+            try:
+                self.car_value = max(0.0, float(request["car_value"]))
+            except (TypeError, ValueError):
+                pass
         action_id = request.get("action_id")
         if action_id == "new_session":
             scope = request.get("scope")
