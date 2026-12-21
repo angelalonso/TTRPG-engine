@@ -410,6 +410,43 @@ class SponsorPluginTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("not interested in local races", result.stdout)
 
+    def test_counterproposal_keeps_vehicle_and_terms_when_sponsor_accepts(self):
+        base = [
+            sys.executable, str(PLUGIN), "--json", "--seed", "7",
+            "--dataset-path", str(PLUGIN.parents[1]),
+            "--sponsor", "national_fuels", "--race-tier", "national",
+            "--scope", "year", "--approach", "proposal",
+            "--exp", "1000", "--license-level", "7",
+            "--has-agent", "--agent-level", "2",
+        ]
+        initial_result = subprocess.run(
+            base, input="", text=True, capture_output=True, check=False
+        )
+        initial = json.loads(initial_result.stdout.splitlines()[0])
+        proposal = {
+            **initial["proposal"],
+            "car": True,
+            "dnf_penalty": 30000,
+        }
+        request = json.dumps({
+            "action_id": "counter_proposal",
+            "car_object_id": "btcc_1997_bmw_320i",
+            "car_value": 60000,
+            "proposal": proposal,
+        }) + "\n"
+        result = subprocess.run(
+            base, input=request, text=True, capture_output=True, check=False
+        )
+        messages = [json.loads(line) for line in result.stdout.splitlines()]
+        signed = messages[-1]
+        self.assertEqual(signed["status"], "SIGNED")
+        self.assertTrue(signed["proposal"]["car"])
+        self.assertEqual(signed["proposal"]["dnf_penalty"], 30000)
+        self.assertTrue(signed["agreement"]["car"])
+        self.assertEqual(
+            signed["agreement"]["car_object_id"], "btcc_1997_bmw_320i"
+        )
+
     def test_counterproposal_below_player_walkaway_is_not_signed(self):
         result = subprocess.run(
             [

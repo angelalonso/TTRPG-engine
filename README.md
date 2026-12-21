@@ -481,9 +481,8 @@ championships from the current route, then rank them by manager-adjusted
 coverage of estimated season costs. A manager has a one-time signing fee plus a
 rank-scaled annual retainer collected in monthly instalments through living
 costs: £9,000, £18,000, or £27,000 per year. Managers also receive a 10%
-commission from sponsor-funded deals. Sponsor budgets are stored gross with that
-commission reserve; the
-player-facing budget is unchanged from the previous tuned values. The dashboard
+commission from sponsor-funded deals. The commission is paid by the sponsor on
+top of the negotiated package and does not reduce the player-facing budget. The dashboard
 recommends hiring or upgrading a manager when the primary next step's
 manager-arranged sponsorship is material and the current manager scope cannot
 reach it. Without a manager, all negotiations are cold calls. Cold calls start

@@ -635,6 +635,13 @@ Sponsor negotiation must cap a signed DNF penalty at no more than half the
 purchase value of the selected sponsored vehicle. The negotiation UI and
 engine validation both enforce this limit.
 
+A player counter-proposal is the authoritative requested package. If the
+sponsor accepts that value, the signed agreement must preserve the submitted
+terms, including the selected vehicle and DNF penalty, rather than replacing
+them with an automatically generated settlement package. A sponsor counteroffer
+that does not immediately enter the agreement zone remains a separate package
+for the player to accept or revise.
+
 Successfully obtaining a sponsor always awards charisma. The award is
 monotonic with the sponsor's initial or configured monetary value and uses the
 dataset `sponsor_charisma_per_1000` scale, with a minimum positive award.
@@ -657,8 +664,8 @@ out-of-band negotiations. Higher-ranked managers retain access to lower sponsor
 tiers. Sponsor activation grants the trailer required
 by the sponsored vehicle (for example, an enclosed trailer for a car whose
 prerequisite is enclosed), rather than always granting the basic open trailer.
-Sponsor budget fit compares a sponsor's player-facing budget, after the manager
-commission reserve, with the championship's estimated season cost. The estimate
+Sponsor budget fit compares a sponsor's player-facing budget with the
+championship's estimated season cost. The estimate
 includes the join fee, event entry fees, scheduled maintenance, and the net cost
 of provided assets: car, required trailer, and race gear. Net asset cost is
 purchase value minus the configured initial resale value. From the configured
@@ -689,21 +696,11 @@ The manager compensation model is deliberately simple:
 - an annual retainer collected in monthly instalments through living costs;
 - a 10% commission on sponsor-funded deals.
 
-The commission is paid from the sponsor budget, not deducted from the player's
-contract cash. Sponsor budgets are therefore stored gross, including a manager
-commission reserve. The player-facing budget is:
-
-```text
-available_budget = round_up_to_5(gross_budget * (1 - manager_commission_percent))
-```
-
-All existing sponsor budgets were increased by the inverse factor so that the
-resulting available budget remains the previous tuned value. For example, a
-sponsor whose player-facing budget was £165,000 now stores a gross budget of
-£183,330, leaving £165,000 after the 10% manager commission. This preserves the
-current progression economy while allowing the manager to be paid by the
-sponsor. When no manager is active, the reserve is not paid and remains
-unallocated rather than increasing the player package.
+The commission is paid by the sponsor on top of the negotiated package. It is
+not deducted from the player's contract cash or from the sponsor budget used for
+the player-facing package. The sponsor budget is therefore the player-facing
+ceiling, and the manager commission is an additional sponsor cost calculated
+from the configured percentage.
 
 This is the most straightforward model that is realistic enough for the game:
 it gives the manager predictable retainer income, rewards them for closing

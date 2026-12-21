@@ -394,11 +394,11 @@ may also reach a limited number of championship levels above its native band,
 as configured by `manager_types.csv`; those extended-reach championships are
 shown with their configured influence penalty.
 Manager coverage also shows each championship's estimated season cost and
-whether a sponsor's budget covers that cost fully or partially. Coverage uses the
-player-facing budget after the manager commission reserve, while also showing
-the gross sponsor budget and commission. Season cost includes the join fee,
-event entry fees, scheduled maintenance, and the net cost of a provided car,
-trailer, and upper-class race gear.
+whether a sponsor's budget covers that cost fully or partially. The manager
+commission is paid by the sponsor on top of the player-facing package and does
+not reduce the sponsor budget used for that package. Season cost includes the
+join fee, event entry fees, scheduled maintenance, and the net cost of a
+provided car, trailer, and upper-class race gear.
 Manager ownership is permanent, but the market price is a one-time signing fee
 and the manager also charges a yearly retainer. The retainer comes from the
 configured `manager_monthly_fee` cost rule and scales with manager rank:

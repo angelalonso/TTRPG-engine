@@ -253,6 +253,7 @@ class Negotiation:
         self.rng = random.Random(args.seed)
         self.args = args
         self.car_value = 17000.0
+        self.selected_car_object_id = ""
         self.sponsors = load_sponsors(args.dataset_path)
         self.license_levels = load_license_levels(args.dataset_path)
         self.results = clamp(args.results, 0, 100)
@@ -720,7 +721,9 @@ class Negotiation:
             "final_log": log,
         }
         if status == "SIGNED":
-            supplied_car = self._supplied_car() if self.current_terms.get("car") else ""
+            supplied_car = ""
+            if self.current_terms.get("car"):
+                supplied_car = self.selected_car_object_id or self._supplied_car()
             response["agreement"] = {
                 "sponsor_id": self.sponsor.id,
                 "sponsor_name": self.sponsor.name,
@@ -799,6 +802,8 @@ class Negotiation:
             except (TypeError, ValueError):
                 pass
         action_id = request.get("action_id")
+        if request.get("car_object_id") is not None:
+            self.selected_car_object_id = str(request.get("car_object_id") or "").strip()
         if action_id == "new_session":
             scope = request.get("scope")
             if scope not in {"race", "championship", "year", "career"}:
@@ -806,8 +811,12 @@ class Negotiation:
             values = vars(self.args).copy()
             values["scope"] = scope
             self.__init__(argparse.Namespace(**values))
+            self.selected_car_object_id = ""
             return self.initial()
-        if action_id in {"select_target", "select_car"}:
+        if action_id == "select_target":
+            self.selected_car_object_id = ""
+            return self.initial()
+        if action_id == "select_car":
             return self.initial()
         if action_id in LEGACY_ACTIONS:
             return self._legacy_apply(action_id)
@@ -837,12 +846,14 @@ class Negotiation:
             candidate_value = self._proposal_value(candidate_terms)
             if candidate_value < self.player_reservation:
                 return self._player_walkaway_error(candidate_value, candidate_terms)
+            requested_terms = dict(candidate_terms)
             self.current_terms = candidate_terms
             self.round += 1
             self.player_request_value = self._proposal_value(self.current_terms)
             if self.player_request_value > self.sponsor_reservation * 1.02:
                 return self._resolution("REJECTED", self._walkaway_rejection())
             if self.sponsor_offer_value >= self.player_request_value:
+                self.current_terms = requested_terms
                 return self._resolution("SIGNED", "Both sides accepted the negotiated package.", 1.0)
             concession = max(1.0, self.benchmark_value * 0.10 * (0.75 ** self.round))
             self.sponsor_offer_value = money_amount(min(
@@ -851,8 +862,11 @@ class Negotiation:
             ))
             self.current_terms = self._terms_at_value(self.sponsor_offer_value)
             if self.sponsor_offer_value >= self.player_request_value:
-                self.current_terms = self._terms_at_value(self._settlement_value())
-                return self._resolution("SIGNED", "The sponsor's counteroffer entered the agreement zone.", 1.0)
+                # The sponsor met the requested value. Keep the player's explicit
+                # package (including a selected vehicle and DNF terms) instead of
+                # replacing it with an automatically generated settlement package.
+                self.current_terms = requested_terms
+                return self._resolution("SIGNED", "The sponsor accepted the negotiated package.", 1.0)
             if self.round >= 6:
                 return self._resolution("REJECTED", "The negotiation reached its limit without agreement.")
             return self._ongoing("The sponsor countered with a revised package.")

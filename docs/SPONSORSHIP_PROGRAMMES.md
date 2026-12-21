@@ -447,15 +447,12 @@ The manager also receives a
 10% commission from sponsor-funded deals. The retainer is separate from the
 championship season-cost estimate.
 
-The commission is paid by the sponsor. Sponsor budgets are stored gross with a
-10% manager commission reserve, and the player-facing budget is the net amount
-after that reserve. Every budget was increased by the inverse factor so the net
-player-facing value remains the previously tuned amount and the progression
-economy is unchanged. With no manager the reserve is not paid and is not added
-to the player's package. This is the most straightforward model that remains
-realistic enough: it keeps manager income predictable, rewards deal-making,
-avoids charging the player twice, and avoids separately valuing supplied cars,
-trailers, and equipment for commission.
+The commission is paid by the sponsor on top of the negotiated package. It does
+not reduce the player-facing sponsor budget or the player's contract cash. This
+is the most straightforward model that remains realistic enough: it keeps
+manager income predictable, rewards deal-making, avoids charging the player
+twice, and avoids separately valuing supplied cars, trailers, and equipment for
+commission.
 
 The dashboard uses the primary configured next-step edge and the best
 manager-arranged offer coverage for that target to recommend hiring or
