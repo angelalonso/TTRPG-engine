@@ -1,14 +1,127 @@
+Legend: ✅ 100% doable in the game today · ⚠️ partially doable · ❌ not possible yet (what is missing is noted below each phrase).
+
 - First steps
 We start selecting a new game.
-Then we are lead to believe that if we dont get a job, it will be game over soon. We get a job.
-We wait and save some money, and once we have the basic amount of money, we start buying the race gear we need, maybe the licence. Then enter a track day and rent a car. We save some more.
-Maybe we get a loan and save or get a harder job to speed things up until we buy our first car. We enter a couple races where we barely win some money even if we win all races. There are some races where we can actually grind for some time to make enough.
-Enough in this case means we get to compete on the amateur championship. The penalty for breaking the car is too big and so we race carefully. 
+→ ✅ 100% doable (startup screen: dataset selection, player name, portrait).
+
+We are lead to believe that if we dont get a job, it will be game over soon.
+→ ✅ 100% doable: the resource forecast warns you will run out of budget, the first dashboard hint tells you to make money before month end, and unpaid debt after the grace period ends the career.
+
+We get a job.
+→ ✅ 100% doable (work activities with recurring pay and stamina costs).
+
+We wait and save some money.
+→ ✅ 100% doable.
+
+Once we have the basic amount of money, we start buying the race gear we need, maybe the licence.
+→ ✅ 100% doable (dealer/market sells gear and licences).
+
+Then enter a track day and rent a car.
+→ ✅ 100% doable (track-day events support the car-rental flow).
+
+We save some more.
+→ ✅ 100% doable.
+
+Maybe we get a loan and save or get a harder job to speed things up until we buy our first car.
+→ ✅ 100% doable (finance events provide loans; several jobs with different pay/stamina trade-offs; cars in the market).
+
+We enter a couple races where we barely win some money even if we win all races.
+→ ✅ 100% doable mechanically (prize money per finishing position); how "barely" it is comes from dataset tuning.
+
+There are some races where we can actually grind for some time to make enough.
+→ ✅ 100% doable when understood as grinding through different races: the Events tab lists every upcoming race, and entering whichever race comes next builds results, XP and charisma that feed sponsor fit ("getting noticed"). Note each race still requires an eligible car; rentals cover the track days.
+
+Enough in this case means we get to compete on the amateur championship.
+→ ✅ 100% doable (amateur-level championships exist and are joinable with the right licence).
+
+The penalty for breaking the car is too big and so we race carefully.
+→ ✅ 100% doable (accident damage costs applied from race results; the conserve/balanced/push approach exists). How "too big" it is comes from dataset tuning.
+
 If we dont win at first its ok, we just try to manager the money to be able to retry next year.
+→ ✅ 100% doable (championships recur every year and can be re-enrolled).
+
 - Wanting more.
-After winning our first championship we go for a championship with a bit more money involved. Change to a better car, look for a low-level sponsor that leaves us some leftover money at the end of the year and join the championship. We still need to be careful because any accident will ruin the money we plan on doing. So its either fiesta cup, civic, or HH200. We still can get deals with sponsors at this level, but this is above to change.
+After winning our first championship we go for a championship with a bit more money involved.
+→ ✅ 100% doable (progression edges and career goals point at the next step).
 
+Change to a better car, look for a low-level sponsor that leaves us some leftover money at the end of the year and join the championship.
+→ ✅ 100% doable (market for the car; sponsor negotiation with an editable package; whether money is left over depends on the negotiated deal).
 
+We still need to be careful because any accident will ruin the money we plan on doing.
+→ ✅ 100% doable (accident damage costs hit the budget directly).
+
+So its either fiesta cup, civic, or HH200.
+→ ✅ 100% doable (all three championships exist and are sponsorable at this level).
+
+We still can get deals with sponsors at this level, but this is about to change.
+→ ✅ 100% doable (sponsor access is tier- and manager-gated).
+
+When we fail to make the top ten in this championship our only option is to regroup on the amateur championship and save money for a future try.
+→ ✅ 100% doable as emergent gameplay: without the required result the step up stays blocked and lower championships remain joinable (nothing forces you, but it is the only sensible route).
+
+If we land above the 10th, we may be able to repeat season and on position 3,2 or 1 we just see opportunities for higher leagues open to us...
+→ ✅ 100% doable (edge minimum-position requirements; career goals and manager offers react to the final classification).
+
+- Becoming a real professional
+... but everyone is trying to scam us. Sponsors approach us with offers that dont cover a reasonable amount of the costs and we need a manager to help us.
+→ ✅ 100% doable (opening offers are budget-capped and can undershoot the season; the offer table now shows the coverage percentage so the "scam" is visible; higher tiers require manager access).
+
+After getting the cheapest one, we can start negotiating a proper season where we can at least cover the costs (which still is hard/undoable unless we won the previous championship).
+→ ✅ 100% doable as design (managers are bought in the market; packages negotiate up to the sponsor budget; the budget-fit gate blocks sponsors that cannot even partially cover the target). How "hard" it is comes from dataset balance.
+
+We need to get a trailer and higher licences for this semi-professional phase of our career.
+→ ✅ 100% doable (trailers are chained requirements of the cars; licences ladder up).
+
+We run our first championship but we dont win on the first try,
+→ ✅ 100% doable.
+
+so we ask our manager for ideas.
+→ ✅ 100% doable: Crew → manager → "Review career options" opens the manager's view of the options (championship coverage and the ranked offers). How those options are presented can still be polished, but the click-to-see flow exists.
+
+He proposes to try again and gets us a sponsor for that season.
+→ ✅ 100% doable (manager offers include current-championship retry sponsors; the offer row itself is the proposal).
+
+This time we do win it but there is no clear path to the higher leagues.
+→ ✅ 100% doable now: dead-end championships are detected and career goals say so and suggest lateral moves. Whether a path exists at all is dataset edge coverage.
+
+- Struggling and pushing
+We join a new championship on the same level which uses a different car.
+→ ✅ 100% doable (lateral moves are now explicit in career goals; the different car comes from the market).
+
+We dont make it into the top 5 but we get enough money to try again with a sponsor.
+→ ✅ 100% doable (prize money by position; sponsors can be re-negotiated).
+
+Then we try again and this time we dont even get a sponsor, so we need a bank loan.
+→ ✅ 100% doable (offers can be empty due to cooldowns/eligibility; finance events provide loans).
+
+We retry and this time win the championship, our manager proposes just another side quest: we will run the porsche cup, this time with all costs sponsored and a salary to come out of the championship richer.
+→ ✅ 100% doable (next-step edge offers, persisted manager promises, and full-cost packages — car, entry fees, maintenance and salary — are all negotiable).
+
+- Getting serious
+So we start the season well but every race we are almost out of stamina from working during the week.
+→ ✅ 100% doable (work obligations drain stamina alongside race weekends).
+
+One day we get sick and that makes us miss a race and pay a huge penalty for that.
+→ ⚠️ Partially — sickness exists, and a missed championship round simply scores as a non-finish in the standings, but it is not automatically treated as a DNF by the sponsor contract. Missing: a small rule (or dataset obligation) that counts a missed championship round as a DNF for the penalty — the concept is a well-defined rule rather than a new system.
+
+We quit the job to continue racing.
+→ ✅ 100% doable (activities can be stopped; the income source is removed).
+
+We end up top 5 and get an offer from Porsche motorsport to race the next season on N-GT with one of the porsches as a factory driver.
+→ ✅ 100% doable with a nuance: the N-GT programme gates on feeder results (a win plus podiums in the Porsche Cup with the 996), not on a single top-5 — the narrative's earlier cup win satisfies it.
+
+We win the championship and get to the next level, running a porsche on the FIA GT championship.
+→ ✅ 100% doable (N-GT → GT progression via the Porsche GT programme).
+
+- Final steps
+Our first season on the FIA GT does not go well: our car is too slow for these machines.
+→ ✅ 100% doable (results come from your sim driving, so an uncompetitive car shows in your results).
+
+Our manager gets us a test with the Maserati Team: it is a race that we can only join by invitation.
+→ ✅ 100% doable as a dataset design with one small rule: the invitation object is granted after completing an FIA GT season without a top-3 finish. That grant rule is the only piece that might need engine support (if effect conditions cannot read championship finishing positions, it becomes a small engine rule); everything else — the invitation objects, the test events, and the programmes — is pure dataset content. The same pattern extends to Lister, Lamborghini, Saleen, Prodrive (Ferrari 550) and Viper.
+
+We win the race and get sponsorship from Maserati for the next FIA GT season, which we also win.
+→ ✅ 100% doable as a dataset design, following the invitation piece above: model each test as a one-round championship gated by its invitation, and add a manufacturer programme sponsor per marque whose feeder requirement is winning that round — Lister, Lamborghini, Saleen, Prodrive (Ferrari 550), Viper, and a Ferrari factory driver programme for the 575 mirroring Porsche's. The manager then shows the programme as an offer once the test is won, exactly as the narrative tells it. (Winning the following FIA GT season itself is doable.)
 
 
 -- Obvious improvements:
