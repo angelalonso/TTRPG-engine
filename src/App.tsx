@@ -883,6 +883,54 @@ export const App: React.FC = () => {
         .map((id) => catalog.objects.find((object) => objectMatchesId(object, id))?.name || id)
         .join(' / '),
   );
+  // The race-gear item that will need replacement soonest, described by its
+  // gear type (boots, suit, gloves, helmet) rather than its brand name. The
+  // candidates are exactly the owned items that satisfy each readiness group,
+  // following the same requirement-group chain as the readiness check itself.
+  const objectsSatisfyingReadinessGroup = (group: string[]) => {
+    const requirementGroup = readinessGroupRequirementGroup(group);
+    return player.inventory.filter((owned) =>
+      group.some((id) => objectMatchesId(owned, id))
+      || Boolean(requirementGroup && catalog.objects
+        .find((definition) => objectMatchesId(owned, definition.id))
+        ?.requirement_group?.trim() === requirementGroup),
+    );
+  };
+  const gearTypeLabel = (object: (typeof player.inventory)[number]) => {
+    const definition = catalog.objects.find((candidate) => objectMatchesId(object, candidate.id));
+    const knownTypes: Record<string, string> = {
+      helmet: 'helmet',
+      gloves: 'gloves',
+      boots: 'boots',
+      shoes: 'boots',
+      race_boots: 'boots',
+      suit: 'suit',
+      track_suit: 'suit',
+      tracksuit: 'suit',
+      race_suit: 'suit',
+    };
+    const group = definition?.requirement_group?.trim().toLowerCase()
+      || readinessGroups
+        .find((candidates) => candidates.some((id) => objectMatchesId(object, id)))
+        ?.[0]?.toLowerCase();
+    if (group && knownTypes[group]) return knownTypes[group];
+    const words = (definition?.name || object.name || '').trim().split(/\s+/);
+    return (words[words.length - 1] || 'gear').toLowerCase();
+  };
+  const nextGearReplacement = (() => {
+    const GEAR_REPLACEMENT_WINDOW_DAYS = 100;
+    const candidates = readinessGroups.flatMap((group) =>
+      objectsSatisfyingReadinessGroup(group))
+      .filter((object) => object.lifetime_days > 0 && object.expires_day > gameState.current_day)
+      .filter((object) => catalogObjectType(object).toLowerCase() !== 'insurance');
+    const next = candidates.sort((left, right) => left.expires_day - right.expires_day)[0];
+    if (!next) return null;
+    const days = next.expires_day - gameState.current_day;
+    if (days > GEAR_REPLACEMENT_WINDOW_DAYS) return null;
+    const type = gearTypeLabel(next);
+    const pluralType = type.endsWith('s') ? type : `${type}s`;
+    return `Go shopping for ${pluralType} before ${days} day${days === 1 ? '' : 's'}`;
+  })();
   const ownedVehicles = Array.from(
     new Map(
       player.inventory
@@ -997,6 +1045,35 @@ export const App: React.FC = () => {
     ...(monthlyLoanPayments > 0 ? [monthlyLoanPayments] : []),
   ];
   const totalMonthlyLivingCosts = monthlyLivingCostParts.reduce((sum, amount) => sum + amount, 0);
+  // Income sources normalized to a monthly amount: recurring payouts use the
+  // game's own intervals (30-day months), yearly incomes count as 1/12.
+  const monthlyIncomeParts = player.active_events
+    .map((active) => catalog.events.find((entry) => entry.id === active.event_id))
+    .filter((event): event is EventData => Boolean(event)
+      && event.payout_freq_type.trim().toLowerCase() === 'recurring'
+      && event.payout > 0)
+    .map((event) => {
+      const unit = event.payout_freq_unit.trim().toLowerCase();
+      const freq = Math.max(1, Math.floor(event.payout_freq || 1));
+      const intervalDays = unit.startsWith('day') ? freq
+        : unit.startsWith('week') ? freq * 7
+        : unit.startsWith('month') ? freq * 30
+        : unit.startsWith('year') ? freq * 365
+        : freq;
+      const monthly = unit.startsWith('year')
+        ? event.payout / 12
+        : intervalDays > 0
+          ? (event.payout * 30) / intervalDays
+          : event.payout;
+      return { name: event.name, monthly: Math.round(monthly) };
+    });
+  const totalMonthlyIncome = monthlyIncomeParts.reduce((sum, part) => sum + part.monthly, 0);
+  const incomeSourcesValue = monthlyIncomeParts.length > 0
+    ? `${currency}${totalMonthlyIncome.toLocaleString()} (${monthlyIncomeParts.map((part) => `${currency}${part.monthly.toLocaleString()}`).join(' + ')})`
+    : `${currency}0`;
+  const incomeSourcesTooltip = monthlyIncomeParts
+    .map((part) => `${part.name}: ${currency}${part.monthly.toLocaleString()}/month`)
+    .join('\n');
   const costReference = (object: (typeof player.inventory)[number], index: number) =>
     (object[`cost_${index}`] as string || '').trim();
   const costFor = (object: (typeof player.inventory)[number], index: number) =>
@@ -1553,12 +1630,17 @@ export const App: React.FC = () => {
                   <th style={styles.characterLabel}>{equipmentReadinessLabel}</th>
                   <td style={{ ...styles.characterValue, color: equipmentReady ? 'var(--success-text)' : 'var(--error-text)' }}>
                     {equipmentReady
-                      ? equipmentReadyMessage
+                      ? `${equipmentReadyMessage}${nextGearReplacement ? `. ${nextGearReplacement}` : ''}`
                       : `${equipmentNotReadyMessage}: ${missingReadinessNames.join(', ')}`}
                   </td>
                 </tr>
               )}
-              <tr><th style={styles.characterLabel}>{incomeSourcesLabel}</th><td style={styles.characterValue}>{player.active_events.length}</td></tr>
+              <tr>
+                <th style={styles.characterLabel}>{incomeSourcesLabel}</th>
+                <td style={styles.characterValue} title={incomeSourcesTooltip}>
+                  {incomeSourcesValue}
+                </td>
+              </tr>
               <tr>
                 <th style={styles.characterLabel}>Living costs / month</th>
                 <td style={styles.characterValue}>
@@ -1653,25 +1735,23 @@ export const App: React.FC = () => {
       <div style={styles.grid}>
         <section style={{ ...styles.card, ...styles.stickyControls, gridColumn: '1 / -1' }}>
           <h2>{companionTabName}</h2>
-          <p style={styles.muted}>
-            Companions are dataset-defined. Their costs and benefits are applied
-            by the same rules as other game objects.
-          </p>
         </section>
         {companionObjects.map((companion) => (
           <section key={companion.id} style={styles.card}>
+            <DatasetImage
+              path={inventoryImagePath(companion)}
+              alt={companion.name}
+              style={styles.companionImage}
+              thumbnail={false}
+            />
             <h3>{companion.name}</h3>
-            <p>{companion.description_html ? 'Active companion' : 'Companion'}</p>
-            {hasManager && objectMatchesId(companion, managerObjectId) && (
-              <p style={styles.successMessage}>
-                {getLabel(catalog, 'manager_active_message', 'Your manager brings sponsor offers to you.')}
-              </p>
-            )}
             <button
               style={styles.linkButton}
               onClick={() => openCompanionDetails(companion)}
             >
-              View details
+              {hasManager && objectMatchesId(companion, managerObjectId)
+                ? 'Review career options'
+                : 'View details'}
             </button>
           </section>
         ))}
@@ -4873,6 +4953,15 @@ const styles: Record<string, React.CSSProperties> = {
   questPlanItem: { margin: 0 },
   managerOfferIdentity: { display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 },
   managerOfferValue: { display: 'block', color: 'var(--muted-text)', fontSize: '0.85rem' },
+  companionImage: {
+    width: '100%',
+    maxHeight: 160,
+    objectFit: 'contain',
+    objectPosition: 'center',
+    borderRadius: 8,
+    background: 'var(--app-background)',
+    marginBottom: '0.5rem',
+  },
   serviceReadyButton: {
     minWidth: '5.5rem',
     background: 'var(--success-text)',

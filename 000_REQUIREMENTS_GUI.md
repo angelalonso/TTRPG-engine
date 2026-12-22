@@ -251,7 +251,15 @@ The dashboard renders a generic player overview:
 - XP;
 - configured characteristics;
 - currency/budget;
-- income-source count;
+- income sources as the monthly income total with its per-source parts, for
+  example `£1,950 (£4,286 + £833)`, where recurring payouts are normalized
+  with the game's 30-day month and yearly payouts count as 1/12; a hover
+  tooltip names each source with its monthly amount;
+- race-gear readiness, and when ready it appends the soonest gear expiry as
+  `Go shopping for <gear type> before <N> day(s)`, using the gear type
+  (helmets, boots, gloves, suits) rather than the brand name. The hint only
+  appears when the soonest expiry is within 100 days, and the candidate items
+  follow the same requirement-group chain as the readiness check itself;
 - living costs;
 - race/paddock reputation when configured;
 - highest licence when applicable;
@@ -624,8 +632,7 @@ Championship details can show:
 - join fee;
 - event prizes by position;
 - final prizes by position;
-- sponsor or manager requirements;
-- current standings;
+- sponsor or manager requirements;- current standings;
 - race status;
 - finishing positions;
 - received rewards.
