@@ -123,7 +123,3 @@ Our manager gets us a test with the Maserati Team: it is a race that we can only
 We win the race and get sponsorship from Maserati for the next FIA GT season, which we also win.
 → ✅ 100% doable as a dataset design, following the invitation piece above: model each test as a one-round championship gated by its invitation, and add a manufacturer programme sponsor per marque whose feeder requirement is winning that round — Lister, Lamborghini, Saleen, Prodrive (Ferrari 550), Viper, and a Ferrari factory driver programme for the 575 mirroring Porsche's. The manager then shows the programme as an offer once the test is won, exactly as the narrative tells it. (Winning the following FIA GT season itself is doable.)
 
-
--- Obvious improvements:
-- Button for GTR2 requirements on first screen already
-- Automatic installer, with cleanup script
