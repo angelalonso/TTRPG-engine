@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
-import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ManagerAdvice, ObjectTransactionEligibility, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
+import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ManagerAdvice, ObjectTransactionEligibility, QuestEntryPlan, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
 import { sponsorFeederAllowed } from './utils/sponsorEligibility';
 import { getCharacteristic, getLabel } from './types/game';
 import { calendarMode, formatCalendarDay, formatEventDate, formatShortCalendarDay } from './utils/calendar';
@@ -15,6 +15,8 @@ import {
   getGameState,
   getCommitmentPreview,
   getQuestJoinEligibility,
+  getQuestEntryPlan,
+  getManagerSponsorOfferMetrics,
   getManagerView,
   getManagerAdvice,
   getEventEligibility,
@@ -53,6 +55,7 @@ import {
   resolveEncounterTurn,
   rememberDatasetPath,
   type SaveSlot,
+  type ManagerOfferMetrics,
 } from './services/tauriApi';
 import { loadCachedDatasetAsset, loadCachedDescription } from './services/datasetAssetCache';
 
@@ -317,6 +320,7 @@ export const App: React.FC = () => {
   const [activitySort, setActivitySort] = useState<'name' | 'type' | 'cost' | 'success' | 'pay' | 'frequency' | 'return'>('name');
   const [activitySortDirection, setActivitySortDirection] = useState<SortDirection>('asc');
   const [sponsors, setSponsors] = useState<SponsorData[]>([]);
+  const [managerOfferMetrics, setManagerOfferMetrics] = useState<Record<string, ManagerOfferMetrics>>({});
   const catalogObjectById = useMemo(
     () => new Map((gameState?.catalog.objects || []).map((object) => [object.id, object])),
     [gameState?.catalog.objects],
@@ -478,6 +482,15 @@ export const App: React.FC = () => {
       .catch((error) => {
         if (!cancelled) showMessage(`Unable to load sponsors: ${String(error)}`);
       });
+    if (tab === 'companions') {
+      getManagerSponsorOfferMetrics()
+        .then((entries) => {
+          if (!cancelled) setManagerOfferMetrics(Object.fromEntries(entries.map((entry) => [entry.activity_id, entry])));
+        })
+        .catch(() => {
+          if (!cancelled) setManagerOfferMetrics({});
+        });
+    }
     return () => {
       cancelled = true;
     };
@@ -1002,6 +1015,19 @@ export const App: React.FC = () => {
     if (objectName && label.toLowerCase().startsWith(objectName.toLowerCase())) {
       label = label.slice(objectName.length).replace(/^[\s\-–—:]+/, '');
     }
+    const genericLabels = [
+      'Race Tire Set',
+      'Racing Oil Change',
+      'Engine Rebuild',
+      'Gearbox Rebuild',
+      'Brake Service',
+      'Cosmetic Repair',
+      'Bolt-On Repair',
+      'Factory Rebuild',
+    ];
+    const normalized = label.toLowerCase();
+    const genericLabel = genericLabels.find((candidate) => normalized.endsWith(candidate.toLowerCase()));
+    if (genericLabel) label = genericLabel;
     return label.replace(/\b[a-z]/g, (character) => character.toUpperCase());
   };
   const needsService = (object: (typeof player.inventory)[number], index: number) =>
@@ -1285,6 +1311,14 @@ export const App: React.FC = () => {
           edgeTargets.set(edge.target_id, edge);
         }
       });
+    const hasOutgoingPath = (questId: string) =>
+      progressionEdges.some((edge) => edge.source_id === questId);
+    const deadEndBaseline = Boolean(
+      currentMembership
+      && goalBaselineQuest
+      && progressionEdges.length > 0
+      && !hasOutgoingPath(goalBaselineQuest.id),
+    );
     const nextGoals = catalog.quests
       .filter((quest) => quest.type === 'championship' && quest.id !== goalBaselineQuest?.id)
       .map((quest) => {
@@ -1293,11 +1327,13 @@ export const App: React.FC = () => {
         const paddockCred = questPaddockCred(quest.id);
         return { quest, level, firstPrize, paddockCred, edge: edgeTargets.get(quest.id) };
       })
-      .filter((goal) => goal.edge
-        || !goalBaselineQuest
-        || goal.level <= baselineLevel + 1
-        || goal.firstPrize > baselineFirstPrize
-        || goal.paddockCred > baselinePaddockCred)
+      .filter((goal) => deadEndBaseline
+        ? goal.edge || hasOutgoingPath(goal.quest.id)
+        : (goal.edge
+          || !goalBaselineQuest
+          || goal.level <= baselineLevel + 1
+          || goal.firstPrize > baselineFirstPrize
+          || goal.paddockCred > baselinePaddockCred))
       .sort((left, right) =>
         Number(Boolean(right.edge)) - Number(Boolean(left.edge))
         || (right.edge?.priority || 0) - (left.edge?.priority || 0)
@@ -1310,7 +1346,14 @@ export const App: React.FC = () => {
         const events = catalog.events.filter((event) => event.quest_id === quest.id);
         const completed = gameState.event_history.filter((history) => events.some((event) => event.id === history.event_id)).length;
         const eligibility = questEligibility[quest.id];
-        const metrics = `Level ${level} · 1st reward ${currency}${firstPrize.toLocaleString()} · ${paddockCred.toLocaleString()} paddock cred`;
+        const economics = eligibility?.economics;
+        const economicsNote = economics && economics.season_cost > 0
+          ? economics.economic_ready
+            ? ` · Season ${currency}${Math.round(economics.season_cost).toLocaleString()} affordable`
+            : ` · Season ${currency}${Math.round(economics.season_cost).toLocaleString()} out of reach`
+          : '';
+        const metrics = `Level ${level} · 1st reward ${currency}${firstPrize.toLocaleString()} · ${paddockCred.toLocaleString()} paddock cred${economicsNote}`;
+        const lateralNote = deadEndBaseline ? 'Lateral move · ' : '';
         const edgeRequirement = edge
           ? `${edge.minimum_position === 1 ? 'Requires a win' : edge.minimum_position > 0 ? `Requires top-${edge.minimum_position}` : ''}${edge.reason ? `${edge.minimum_position > 0 ? ' · ' : ''}${edge.reason}` : ''}`
           : '';
@@ -1325,13 +1368,13 @@ export const App: React.FC = () => {
           return {
             id: `join:${quest.id}`,
             title: `Enter ${quest.name}`,
-             detail: `${edgeRequirement ? `${edgeRequirement} · ` : ''}${metrics}`,
+             detail: `${lateralNote}${edgeRequirement ? `${edgeRequirement} · ` : ''}${metrics}`,
           };
         }
         return {
           id: `prepare:${quest.id}`,
           title: `Prepare for ${quest.name}`,
-           detail: `${edgeRequirement ? `${edgeRequirement} · ` : ''}${metrics}`,
+           detail: `${lateralNote}${edgeRequirement ? `${edgeRequirement} · ` : ''}${metrics}`,
         };
       });
     const careerGoals = currentMembership && goalBaselineQuest
@@ -1440,6 +1483,11 @@ export const App: React.FC = () => {
           <div>
             <span style={styles.eyebrow}>Career goals</span>
             <h2 style={styles.sectionTitle}>Choose what to pursue next</h2>
+            {deadEndBaseline && goalBaselineQuest && (
+              <p style={styles.muted}>
+                {goalBaselineQuest.name} has no next step on the progression map — move sideways to a championship that leads upward.
+              </p>
+            )}
           </div>
           <button type="button" onClick={() => setTab('championships')}>View all</button>
         </div>
@@ -1651,16 +1699,54 @@ export const App: React.FC = () => {
             </p>
             {sponsorActions.length === 0
               ? <p>{getLabel(catalog, 'no_manager_offers_message', 'No sponsor offers are currently available.')}</p>
-              : sponsorActions.map((action) => (
-                <div key={action.id} style={styles.row}>
-                  <span>{action.name}</span>
-                  <button onClick={() => {
-                    void startSponsorNegotiation(action, undefined, 'proposal');
-                  }}>
-                    Review offer
-                  </button>
-                </div>
-              ))}
+              : sponsorActions.map((action) => {
+                const offerSponsor = sponsors.find((sponsor) =>
+                  Boolean(sponsor.target_championship_id)
+                  && Boolean(action.sponsor_quest_id)
+                  && sponsor.target_championship_id === action.sponsor_quest_id);
+                return (
+                  <div key={action.id} style={styles.row}>
+                    <span style={styles.managerOfferIdentity}>
+                      {offerSponsor?.logo_image_path ? (
+                        <DatasetImage
+                          path={offerSponsor.logo_image_path}
+                          alt={`${offerSponsor.name} logo`}
+                          style={styles.managerOfferLogo}
+                          thumbnail={false}
+                        />
+                      ) : (
+                        <span style={styles.managerOfferLogoFallback} aria-hidden="true">
+                          {(offerSponsor?.name || action.name).slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
+                      <span>
+                        {offerSponsor
+                          ? `${action.name.replace(/\s+Sponsor$/i, '')} with ${offerSponsor.name}`
+                          : action.name}
+                      </span>
+                      {(() => {
+                        const metrics = managerOfferMetrics[action.id];
+                        if (!metrics || metrics.season_cost <= 0) return null;
+                        const offerValue = metrics.sponsor_budget > 0
+                          ? metrics.sponsor_budget
+                          : metrics.support_value;
+                        const coveragePercent = Math.round((offerValue / metrics.season_cost) * 100);
+                        return (
+                          <span style={styles.managerOfferValue}>
+                            {currency}{Math.round(offerValue).toLocaleString()}
+                            {' · covers '}{coveragePercent}% of the {currency}{Math.round(metrics.season_cost).toLocaleString()} season
+                          </span>
+                        );
+                      })()}
+                    </span>
+                    <button onClick={() => {
+                      void startSponsorNegotiation(action, undefined, 'proposal');
+                    }}>
+                      Review offer
+                    </button>
+                  </div>
+                );
+              })}
           </section>
         )}
       </div>
@@ -1748,27 +1834,40 @@ export const App: React.FC = () => {
                 .replace('{day}', formatHeaderDay(object.expires_day))}
             </p>
           )}
-          {definedCosts(object).map(({ index, id, cost }) => (
-            <div key={index} style={styles.row}>
-              <span>
-                {cost
-                  ? `${serviceCostLabel(object, cost.name)} - ${currency}${cost.amount.toLocaleString()}`
-                  : `${id} (missing cost definition)`}:
-                {' '}{needsService(object, index)
-                  ? getLabel(catalog, 'required_status_name', 'Required')
-                  : getLabel(catalog, 'ready_status_name', 'Ready')}
-              </span>
-              <button
-                disabled={!needsService(object, index) || !cost || budget < cost.amount}
-                onClick={() => run(
-                  () => serviceObject(object.id, `Service${index}` as ServiceType),
-                  `${cost?.name || `Cost ${index}`} completed.`,
-                )}
-              >
-                {getLabel(catalog, 'service_action_name', 'Service')}
-              </button>
-            </div>
-          ))}
+          {definedCosts(object).map(({ index, id, cost }) => {
+            const required = needsService(object, index);
+            const affordable = Boolean(cost) && budget >= (cost?.amount ?? 0);
+            return (
+              <div key={index} style={styles.row}>
+                <span>
+                  {cost
+                    ? serviceCostLabel(object, cost.name)
+                    : `${id} (missing cost definition)`}
+                </span>
+                <button
+                  disabled={!required || !cost || !affordable}
+                  title={required
+                    ? (cost
+                      ? (affordable
+                        ? `Service now for ${currency}${cost.amount.toLocaleString()}`
+                        : `Service costs ${currency}${cost.amount.toLocaleString()} — not enough budget`)
+                      : 'Missing cost definition')
+                    : getLabel(catalog, 'ready_status_name', 'Ready')}
+                  style={required
+                    ? styles.serviceRequiredButton
+                    : styles.serviceReadyButton}
+                  onClick={() => run(
+                    () => serviceObject(object.id, `Service${index}` as ServiceType),
+                    `${cost?.name || `Cost ${index}`} completed.`,
+                  )}
+                >
+                  {required
+                    ? (cost ? `${currency}${cost.amount.toLocaleString()}` : getLabel(catalog, 'service_action_name', 'Service'))
+                    : getLabel(catalog, 'ready_status_name', 'Ready')}
+                </button>
+              </div>
+            );
+          })}
           {isChampionshipTrophy ? null : sellBlockedReason ? (
             <p style={styles.muted}>{sellBlockedReason}</p>
           ) : (
@@ -3837,6 +3936,7 @@ export const App: React.FC = () => {
                 questId: quest.id,
                 descriptionPath: quest.description_html,
                 imagePath: quest.image_path,
+                body: <QuestPlanChecklist questId={quest.id} currency={currency} />,
                 footer: (
                   <>
                     <span>{progressText}</span>
@@ -3908,6 +4008,7 @@ export const App: React.FC = () => {
                     questId: quest.id,
                     descriptionPath: quest.description_html,
                     imagePath: quest.image_path,
+                    body: <QuestPlanChecklist questId={quest.id} currency={currency} />,
                     footer: <span>{progressText}</span>,
                   });
                 }}
@@ -3946,6 +4047,29 @@ export const App: React.FC = () => {
                 <span style={styles.muted}>{getLabel(catalog, 'progress_name', 'Progress')}</span>
                 <span style={styles.championshipMetaValue}>{progressText}</span>
               </div>
+              {(() => {
+                const economics = eligibility?.economics;
+                if (!economics || economics.season_cost <= 0) return null;
+                const seasonCost = `${currency}${Math.round(economics.season_cost).toLocaleString()}`;
+                return economics.economic_ready ? (
+                  <div style={styles.championshipMetaRow}>
+                    <span style={styles.muted}>Season</span>
+                    <span style={{ ...styles.championshipMetaValue, color: 'var(--success-text)' }}>
+                      {seasonCost} affordable
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    style={styles.championshipMetaRow}
+                    title={economics.economic_reasons.join('\n')}
+                  >
+                    <span style={styles.muted}>Season</span>
+                    <span style={{ ...styles.championshipMetaValue, color: 'var(--danger-text)' }}>
+                      {seasonCost} out of reach: {economics.economic_reasons.join('; ')}
+                    </span>
+                  </div>
+                );
+              })()}
               <div style={styles.championshipColumnActions}>
                 {!joined && (
                   <button
@@ -4668,7 +4792,126 @@ export const App: React.FC = () => {
   );
 };
 
+const QuestPlanChecklist: React.FC<{ questId: string; currency: string }> = ({ questId, currency }) => {
+  const [plan, setPlan] = useState<QuestEntryPlan | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    setPlan(null);
+    setError('');
+    getQuestEntryPlan(questId)
+      .then((loaded) => { if (!cancelled) setPlan(loaded); })
+      .catch((reason) => { if (!cancelled) setError(String(reason)); });
+    return () => { cancelled = true; };
+  }, [questId]);
+
+  if (error) return <p style={styles.muted}>Season plan unavailable: {error}</p>;
+  if (!plan) return <p style={styles.muted}>Calculating season plan...</p>;
+  const firstEvent = plan.events[0];
+  const economics = plan.eligibility?.economics;
+  return (
+    <div style={styles.questPlan}>
+      <h3 style={styles.questPlanTitle}>Season plan checklist</h3>
+      <p style={plan.first_event_ready ? styles.questPlanReady : styles.questPlanBlocked}>
+        {plan.first_event_ready
+          ? 'Ready to enter the next event'
+          : 'Not ready for the next event yet'}
+      </p>
+      {plan.readiness_reasons.length > 0 && (
+        <ul style={styles.questPlanList}>
+          {plan.readiness_reasons.map((reason, index) => (
+            <li key={index} style={styles.questPlanItem}>{reason}</li>
+          ))}
+        </ul>
+      )}
+      {economics && economics.season_cost > 0 && (
+        <p style={styles.questPlanItem}>
+          Season cost {currency}{Math.round(economics.season_cost).toLocaleString()}
+          {' '}· budget {currency}{Math.round(economics.budget).toLocaleString()}
+          {' '}· sponsorship {currency}{Math.round(economics.sponsor_support).toLocaleString()}
+          {economics.accident_cost > 0 && ` · accident bills ${currency}${Math.round(economics.accident_cost).toLocaleString()}`}
+          {economics.waste_cost > 0 && ` · off-path spending ${currency}${Math.round(economics.waste_cost).toLocaleString()}`}
+        </p>
+      )}
+      {firstEvent && (
+        <>
+          <p style={styles.questPlanItem}>
+            Next event: <strong>{firstEvent.name}</strong> (day {firstEvent.next_day})
+            {firstEvent.preparations.length > 0 && ' · preparations:'}
+          </p>
+          {firstEvent.preparations.map((preparation, index) => (
+            <div key={index} style={styles.questPlanItem}>
+              <strong>{preparation.selection_name}</strong>
+              {preparation.purchases.map((purchase) => (
+                <div key={purchase.object_id}>
+                  {purchase.name} — {currency}{Math.round(purchase.cost).toLocaleString()}
+                </div>
+              ))}
+              {preparation.blockers.length > 0 && (
+                <div style={styles.questPlanBlocked}>{preparation.blockers.join(' · ')}</div>
+              )}
+            </div>
+          ))}
+        </>
+      )}
+      {plan.first_event_budget_shortfall > 0 && (
+        <p style={styles.questPlanBlocked}>
+          Budget shortfall for the first event: {currency}{Math.round(plan.first_event_budget_shortfall).toLocaleString()}
+        </p>
+      )}
+    </div>
+  );
+};
+
 const styles: Record<string, React.CSSProperties> = {
+  questPlan: { display: 'grid', gap: '0.5rem', padding: '0.9rem 1rem', border: '1px solid var(--surface-border)', borderRadius: 10, background: 'var(--surface-background)' },
+  questPlanTitle: { margin: 0 },
+  questPlanReady: { margin: 0, color: 'var(--success-text)', fontWeight: 700 },
+  questPlanBlocked: { margin: 0, color: 'var(--warning-text)' },
+  questPlanList: { margin: 0, paddingLeft: '1.2rem' },
+  questPlanItem: { margin: 0 },
+  managerOfferIdentity: { display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 },
+  managerOfferValue: { display: 'block', color: 'var(--muted-text)', fontSize: '0.85rem' },
+  serviceReadyButton: {
+    minWidth: '5.5rem',
+    background: 'var(--success-text)',
+    borderColor: 'var(--success-text)',
+    color: 'var(--app-background)',
+    cursor: 'default',
+  },
+  serviceRequiredButton: {
+    minWidth: '5.5rem',
+    background: 'var(--danger-text)',
+    borderColor: 'var(--danger-text)',
+    color: 'var(--app-background)',
+    fontWeight: 700,
+  },  managerOfferLogo: {
+    flex: '0 0 auto',
+    width: '180px',
+    height: '51px',
+    aspectRatio: '512 / 144',
+    objectFit: 'contain',
+    objectPosition: 'center',
+    padding: '2px',
+    background: 'var(--app-background)',
+    border: '1px solid var(--surface-border)',
+    borderRadius: 4,
+  },
+  managerOfferLogoFallback: {
+    flex: '0 0 auto',
+    display: 'grid',
+    placeItems: 'center',
+    width: '180px',
+    height: '51px',
+    aspectRatio: '512 / 144',
+    color: 'var(--muted-text)',
+    fontSize: '1.2rem',
+    fontWeight: 700,
+    background: 'var(--app-background)',
+    border: '1px solid var(--surface-border)',
+    borderRadius: 4,
+  },
   gameOverOverlay: { position: 'fixed', inset: 0, zIndex: 1000, display: 'grid', placeItems: 'center', background: 'rgba(0, 0, 0, 0.82)', padding: '2rem' },
   gameOverPanel: { maxWidth: '32rem', width: 'min(32rem, 92vw)', padding: '2rem', textAlign: 'center', background: 'var(--surface-background)', border: '1px solid var(--surface-border)', borderRadius: '14px', boxShadow: '0 18px 45px var(--modal-overlay)' },
   overlay: { position: 'fixed', inset: 0, zIndex: 2100, display: 'grid', placeItems: 'center', padding: '1rem', background: 'var(--modal-overlay)', backdropFilter: 'blur(4px)' },

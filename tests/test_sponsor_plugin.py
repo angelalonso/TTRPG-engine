@@ -471,6 +471,43 @@ class SponsorPluginTests(unittest.TestCase):
         self.assertEqual(messages[1]["status"], "BELOW_RESERVATION")
         self.assertIn("minimum acceptable value", messages[1]["error"])
 
+    def test_sponsor_counter_preserves_the_player_term_mix(self):
+        result = subprocess.run(
+            [
+                sys.executable, str(PLUGIN), "--json", "--dataset-path",
+                str(PLUGIN.parents[1]), "--sponsor", "national_apex_dynamics",
+                "--race-tier", "national", "--scope", "championship",
+                "--target-id", "porsche_cup_championship",
+                "--target-name", "Porsche Cup Championship",
+                "--exp", "400", "--license-level", "7",
+                "--has-agent", "--agent-level", "2",
+                "--seed", "11",
+            ],
+            input=json.dumps({
+                "action_id": "counter_proposal",
+                "proposal": {
+                    "initial_money": 27000, "monthly_payment": 0,
+                    "maintenance": False, "entry_fees": False, "gear": False,
+                    "car": False, "result_bonus": 0, "dnf_penalty": 0,
+                },
+            }) + "\n",
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        messages = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertEqual(messages[0]["sponsor_id"], "national_apex_dynamics")
+        self.assertEqual(messages[1]["status"], "ONGOING")
+        counter = messages[1]["proposal"]
+        # The player asked for cash only: the sponsor's counter keeps the same
+        # mix (no car, no support) and scales the cash toward its value.
+        self.assertFalse(counter["car"])
+        self.assertFalse(counter["maintenance"])
+        self.assertFalse(counter["entry_fees"])
+        self.assertFalse(counter["gear"])
+        self.assertGreater(counter["initial_money"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

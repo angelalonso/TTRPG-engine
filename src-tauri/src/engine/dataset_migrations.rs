@@ -188,10 +188,17 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(
             definitions,
-            vec!["manager_regional", "manager_national_uk", "manager_international", "helmet"]
+            vec![
+                "manager_regional",
+                "manager_national_uk",
+                "manager_international",
+                "helmet"
+            ]
         );
         assert_eq!(inventory[1]["id"], "manager_level_3_3");
-        let frozen = migrated["frozen_definitions"]["objects"].as_array().unwrap();
+        let frozen = migrated["frozen_definitions"]["objects"]
+            .as_array()
+            .unwrap();
         assert_eq!(frozen.len(), 1);
         assert_eq!(frozen[0]["id"], "helmet");
     }

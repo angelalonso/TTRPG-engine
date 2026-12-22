@@ -635,6 +635,55 @@ Sponsor negotiation must cap a signed DNF penalty at no more than half the
 purchase value of the selected sponsored vehicle. The negotiation UI and
 engine validation both enforce this limit.
 
+Sponsor fit (affinity) combines completed races, XP, poles/podiums/wins and
+championship titles scaled by the racing tier, manager level with any
+out-of-band penalty, and charisma. It is calculated as:
+
+```
+fit = min(races, 100) * 0.55
+    + min(XP, 500) * 0.08
+    + achievement * tier_multiplier
+    + (manager_level * 8 + 8) * (1 - scope_penalty)
+    + min(charisma, 20) * 1.5
+
+achievement = poles * 1.0 + podiums * 1.8 + wins * 3.5 + championships_won * 10.0
+tier_multiplier = 1.0 local, 2.5 regional, 5.0 national, 10.0 continental, 25.0 world
+```
+
+Fit raises the player's minimum acceptable value
+(`benchmark * (1 - min(0.25, 0.08 + fit / 1000))`) and negotiation leverage,
+and it scales the opening proposals in both directions through the fit factor:
+
+```
+fit_factor = clamp(1 + (fit - 100) / 1000, 0.8, 1.3)
+```
+
+A cold call's opening request (`benchmark * 1.05`) and a manager-arranged
+sponsor's opening offer (`benchmark * 0.98`) are both multiplied by the same
+fit factor and capped by the sponsor's budget.
+
+Manager-arranged negotiations are deterministic per offer: the engine seeds
+the negotiation RNG from the offer's identity (dataset, sponsor activity, and
+target), and it pins the championship's programme sponsor — the sponsor row
+whose `target_championship_id` matches the activity's `sponsor_quest_id`.
+Reopening an offer therefore shows the same business and the same opening
+package. If the pinned sponsor is not currently eligible, or the plugin
+rejects it (for example a feeder rule), the engine retries with a random
+eligible sponsor. Sponsor counteroffers anchor to the player's submitted
+package: the sponsor scales the player's numeric terms toward its value so
+the term mix is preserved, falling back to the sponsor's own package mix only
+when the requested support alone already exceeds the sponsor's limit.
+
+The bargaining formula is isolated in
+`gtr2career/plugins/sponsor_negotiation_model.py` (`NegotiationCore`): the
+package value function, fit and fit factor, reservations, openings, and the
+counter/accept/walk-away loop live there as pure functions with no dataset or
+protocol access. `sponsor_negotiator.py` is the structural adapter — JSON
+protocol, dataset loading, sponsor selection, term plumbing, and state
+serialization. The negotiation model can be replaced or extended (multi-issue
+tradeoffs, personalities, deadlines, reputation) without changing the host,
+UI, save format, or protocol.
+
 A player counter-proposal is the authoritative requested package. If the
 sponsor accepts that value, the signed agreement must preserve the submitted
 terms, including the selected vehicle and DNF penalty, rather than replacing
@@ -655,6 +704,19 @@ Manager-arranged professional offers are filtered through the same licence,
 object, and manager-type requirement checks used for direct event entry. They
 are ordered by configured next-step route first, then season-cost coverage as
 specified in section 4.4, and at most two offers are active at once.
+
+Winning a championship grants economic access to the next level. The step is
+economically ready when the budget plus the target championship's sponsor
+support covers its season cost, unless accident bills or off-path spending
+from the current season exceed 20% of that season cost. Accident costs are
+ledger entries whose cost belongs to a damage rule; off-path spending counts
+only race vehicles bought this season that the target championship, the
+championship being raced, and any configured next step do not require.
+Trailers, helmets and other riding gear, managers, trophies, licences, and
+loaned cars are never counted as waste. When
+a championship has no configured next step on the progression map, career
+goals pivot to lateral championships at the same level that do have an
+outgoing path.
 The three manager types have native championship bands: Regional for level 1,
 National UK for levels 2–3, and International for levels 4–5. `manager_types.csv`
 defines each native band, sponsor tier, out-of-band reach above the band, and a

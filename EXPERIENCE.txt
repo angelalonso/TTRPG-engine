@@ -1,0 +1,10 @@
+We start selecting a new game 
+
+
+
+
+-- Obvious improvements:
+- Button for GTR2 requirements on first screen already
+- Automatic installer, with cleanup script
+
+- On garage > service bay we have one line for each "maintenance" item inside each car's "card". each one follows the same format as: "Tire Set - £800: Ready" and then the "service" button. I want that text to be modified to something like "Tire Set", and then the "service" button should have either a green background and its text would say "Ready", with the button disabled, OR a red-ish background, the button would be clickable and the button text would say the price as in "£800", and if we click it would have the same effect as right now clicking on the "service" button. 

@@ -106,8 +106,19 @@ export interface ManagerAdvice {
   reason: string;
 }
 
+export interface ProgressionEconomics {
+  season_cost: number;
+  budget: number;
+  sponsor_support: number;
+  accident_cost: number;
+  waste_cost: number;
+  economic_ready: boolean;
+  economic_reasons: string[];
+}
+
 export interface QuestJoinEligibility {
   quest_id: string; joined: boolean; can_join: boolean; reason: string; reason_codes: string[];
+  economics?: ProgressionEconomics;
 }
 
 export interface QuestEntryPlan {

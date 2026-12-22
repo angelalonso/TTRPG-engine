@@ -104,6 +104,17 @@ export const getCommitmentPreview = (eventId: string) =>
   invoke<CommitmentPreview>('get_commitment_preview', { eventId });
 export const getQuestEntryPlan = (questId: string) =>
   invoke<QuestEntryPlan>('get_quest_entry_plan', { questId });
+export interface ManagerOfferMetrics {
+  activity_id: string;
+  season_cost: number;
+  support_value: number;
+  sponsor_budget: number;
+  coverage: number;
+  manager_penalty: number;
+  effective_coverage: number;
+}
+export const getManagerSponsorOfferMetrics = () =>
+  invoke<ManagerOfferMetrics[]>('get_manager_sponsor_offer_metrics');
 export const getQuestJoinEligibility = () =>
   invoke<QuestJoinEligibility[]>('get_quest_join_eligibility');
 export interface ManagerView {

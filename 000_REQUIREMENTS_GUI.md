@@ -671,6 +671,23 @@ The Sponsor tab can show sponsor funds, initial payment, recurring payment,
 repair coverage, supplied objects, requirements, and negotiation actions.
 Manager-arranged sponsor offers are limited to at most two simultaneous offers;
 when fewer than two configured offers are available, fewer may be shown.
+Each manager-arranged offer row shows the championship's programme sponsor
+logo and business name next to the activity name; the same business is used
+when the negotiation opens.
+
+Championship cards show the season economics: the season cost marked
+affordable (green) when budget plus sponsorship support covers it, or marked
+out of reach (red) with the economic reasons — season cost above available
+funds, accident bills above 20% of the season cost, or off-path vehicle
+purchases above 20% of the season cost. The full reason list is available as
+a hover tooltip. Manager offer rows show the pinned sponsor's budget and the
+percentage of the target season cost it covers. Opening a championship shows
+a season plan
+checklist computed by the same rules as play: overall readiness, readiness
+reasons, season economics, the next event with its day, and the purchases
+still required for it. When the player's current championship has no next
+step on the progression map, career goals state this and list lateral
+championships that lead upward.
 Selecting **Review offer** opens the sponsor negotiation popup directly rather
 than showing the underlying event/quest HTML first. The Companion tab
 preserves the engine's priority order for those offers: a
@@ -714,6 +731,14 @@ the contract are restricted to vehicles allowed by the selected event or
 championship.
 If a championship has already started, or a year sponsorship is negotiated,
 the dialog states that the agreement and any loaned car begin next year.
+The negotiation loop is: a manager-arranged sponsor opening offer (or a cold
+call draft) is shown; the player reviews it and can send counter-proposals,
+accept the sponsor's latest counteroffer, or walk away. Editing any contract
+field disables **Accept current offer** until a counter-proposal is sent and
+the sponsor responds. Each sponsor response returns a revised package; the
+player can keep countering or accept, and walking away ends the negotiation
+for good. A below-minimum response is a soft rejection: the entered package is
+preserved so the player can revise and resend without losing the draft.
 
 When a sponsor rejects a package beyond its walkaway limit, the result message
 is shown in red with a larger, prominent font.

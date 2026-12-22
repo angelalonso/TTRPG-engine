@@ -25,6 +25,16 @@ from pathlib import Path
 from typing import Any
 
 from sponsor_market import SponsorMarket, sponsor_feeder_allowed, sponsor_supplied_car
+from sponsor_negotiation_model import (
+    CoreConfig,
+    NegotiationCore,
+    TIER_MULTIPLIER,
+    attraction_score,
+    clamp,
+    fit_factor,
+    money_amount,
+    package_value,
+)
 
 
 LOGGER = logging.getLogger("sponsor_negotiator")
@@ -36,13 +46,6 @@ TIER_LEVEL = {tier: index for index, tier in enumerate(TIERS)}
 SUCCESS_STATUSES = {"SIGNED"}
 MONEY_INCREMENT = 25
 LEGACY_ACTIONS = {"aggressive_pitch", "charm", "logic_rebuttal"}
-TIER_MULTIPLIER = {
-    "local": 1.0,
-    "regional": 2.5,
-    "national": 5.0,
-    "continental": 10.0,
-    "world": 25.0,
-}
 
 
 @dataclass(frozen=True)
@@ -201,16 +204,6 @@ def positive_int(value: str) -> int:
     return parsed
 
 
-def money_amount(value: Any) -> int:
-    try:
-        numeric = float(value)
-    except (TypeError, ValueError) as error:
-        raise ValueError("money amounts must be numeric") from error
-    if not math.isfinite(numeric):
-        raise ValueError("money amounts must be finite")
-    return max(0, int(math.ceil(numeric / 5.0) * 5))
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run sponsor matchmaking and negotiation.")
     parser.add_argument("--exp", type=positive_int, default=0)
@@ -242,10 +235,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--interactive", action="store_true")
     parser.add_argument("--help-effects", action="store_true")
     return parser
-
-
-def clamp(value: float, minimum: float, maximum: float) -> float:
-    return max(minimum, min(maximum, value))
 
 
 class Negotiation:
@@ -300,62 +289,117 @@ class Negotiation:
             self.sponsor_budget if self.sponsor_budget > 0 else float("inf"),
             max(self._benchmark_value(self.sponsor), self.fair_value),
         )
-        self.sponsor_reservation = money_amount(
-            self.benchmark_value
-            * (1 + min(0.25, 0.08 + self.manager_level * 0.01 * (1 - self.scope_penalty)))
-        )
-        self.player_reservation = money_amount(
-            self.benchmark_value * (1 - min(0.25, 0.08 + self.attraction / 1000))
-        )
-        hard_cap = self.sponsor_budget if self.sponsor_budget > 0 else float("inf")
-        self.sponsor_offer_value = min(
-            money_amount(self.benchmark_value * (0.78 if self.cold_call else 0.98)),
-            hard_cap,
-        )
-        self.player_request_value = min(
-            money_amount(self.benchmark_value * (1.05 if self.cold_call else 1.15)),
-            hard_cap,
-        )
-        self.leverage_ratio = self._leverage_ratio()
-        self.current_terms = self._terms_at_value(
-            self.player_request_value if self.cold_call else self.sponsor_offer_value
-        )
-        self.round = 0
-        self.finished = False
-        self.objection = "Your recent results must justify this package."
-        self.last_log = (
-            "You are calling the sponsor without an existing proposal."
-            if self.cold_call
-            else "The sponsor has approached you with an opening proposal."
-        )
+        # The bargaining formula lives in sponsor_negotiation_model; this class
+        # only adapts it to the plugin protocol.
+        self.core = NegotiationCore(CoreConfig(
+            benchmark_value=self.benchmark_value,
+            sponsor_budget=self.sponsor_budget,
+            ideal_terms=self.ideal,
+            scope=self.scope,
+            cold_call=self.cold_call,
+            attraction=self.attraction,
+            manager_level=self.manager_level,
+            charisma=self.charisma,
+            scope_penalty=self.scope_penalty,
+            results=self.results,
+            sponsor_tier=self.sponsor.tier,
+            car_value=self.car_value,
+            rng=self.rng,
+        ))
 
-        # Compatibility state for the original action buttons.
-        self.leverage = 100
-        self.skepticism = 50 + (10 if self.cold_call else 0)
-        self.max_skepticism = self.skepticism
+    # Negotiation-state delegates (kept so the serialization layer is stable).
+    @property
+    def sponsor_reservation(self) -> float:
+        return self.core.sponsor_reservation
+
+    @property
+    def player_reservation(self) -> float:
+        return self.core.player_reservation
+
+    @property
+    def sponsor_offer_value(self) -> float:
+        return self.core.sponsor_offer_value
+
+    @property
+    def player_request_value(self) -> float:
+        return self.core.player_request_value
+
+    @property
+    def leverage_ratio(self) -> float:
+        return self.core.ratio
+
+    @property
+    def current_terms(self) -> dict[str, Any]:
+        return self.core.current_terms
+
+    @current_terms.setter
+    def current_terms(self, terms: dict[str, Any]) -> None:
+        self.core.current_terms = terms
+
+    @property
+    def round(self) -> int:
+        return self.core.round
+
+    @round.setter
+    def round(self, value: int) -> None:
+        self.core.round = value
+
+    @property
+    def finished(self) -> bool:
+        return self.core.finished
+
+    @finished.setter
+    def finished(self, value: bool) -> None:
+        self.core.finished = value
+
+    @property
+    def leverage(self) -> int:
+        return self.core.leverage
+
+    @property
+    def skepticism(self) -> int:
+        return self.core.skepticism
+
+    @property
+    def max_skepticism(self) -> int:
+        return self.core.max_skepticism
+
+    @property
+    def objection(self) -> str:
+        return self.core.objection
+
+    @objection.setter
+    def objection(self, value: str) -> None:
+        self.core.objection = value
+
+    @property
+    def last_log(self) -> str:
+        return self.core.last_log
+
+    @last_log.setter
+    def last_log(self, value: str) -> None:
+        self.core.last_log = value
+
+    def _fit_factor(self) -> float:
+        return fit_factor(self.attraction)
+
+    def _proposal_value(self, terms: dict[str, Any]) -> float:
+        return package_value(terms, self.car_value)
 
     def _attraction(self) -> float:
-        achievement = (
-            self.args.poles * 1.0
-            + self.args.podiums * 1.8
-            + self.args.wins * 3.5
-            + self.args.championships_won * 10.0
+        return attraction_score(
+            results=self.results,
+            exp=self.args.exp,
+            poles=self.args.poles,
+            podiums=self.args.podiums,
+            wins=self.args.wins,
+            championships_won=self.args.championships_won,
+            race_tier=self.race_tier,
+            manager_level=self.manager_level,
+            has_manager=self.has_manager,
+            scope_penalty=self.scope_penalty,
+            charisma=self.charisma,
         )
-        return (
-            self.results * 0.55
-            + min(self.args.exp, 500) * 0.08
-            + achievement * TIER_MULTIPLIER[self.race_tier]
-            + (self.manager_level * 8 + (8 if self.has_manager else 0)) * (1 - self.scope_penalty)
-            + min(self.charisma, 20) * 1.5
-        )
-
-    def _leverage_ratio(self) -> float:
-        """Sponsored party's share of an agreement-zone settlement."""
-        ratio = 0.5
-        ratio += (self.attraction - 100.0) / 1000.0
-        ratio += self.manager_level * 0.01 * (1 - self.scope_penalty)
-        ratio += min(self.charisma, 20) * 0.005
-        return clamp(ratio, 0.2, 0.8)
 
     def _maximum_sponsor_tier(self) -> int:
         if not self.has_manager:
@@ -516,37 +560,8 @@ class Negotiation:
         }
 
     def _terms_at_value(self, value: float) -> dict[str, Any]:
-        terms = dict(self.ideal)
-        target = max(0.0, value)
-        fixed_terms = {
-            "initial_money": 0,
-            "monthly_payment": 0,
-            "result_bonus": 0,
-            "dnf_penalty": 0,
-        }
-        fixed_terms.update({key: terms[key] for key in ("scope", "race_tier", "car", "entry_fees", "gear", "maintenance")})
-        optional_value = (
-            ("car", self.car_value),
-            ("maintenance", 5000),
-            ("gear", 3000),
-            ("entry_fees", 2500),
-        )
-        for key, contribution in optional_value:
-            if fixed_terms[key] and self._proposal_value(fixed_terms) > target:
-                fixed_terms[key] = False
-        fixed_value = self._proposal_value(fixed_terms)
-        numeric_value = self._proposal_value(self.ideal) - self._proposal_value({
-            **self.ideal,
-            "initial_money": 0,
-            "monthly_payment": 0,
-            "result_bonus": 0,
-            "dnf_penalty": 0,
-        })
-        ratio = max(0.0, (target - fixed_value) / max(1.0, numeric_value))
-        terms.update(fixed_terms)
-        for key in ("initial_money", "monthly_payment", "result_bonus", "dnf_penalty"):
-            terms[key] = money_amount(self.ideal[key] * ratio)
-        return terms
+        from sponsor_negotiation_model import shape_terms_from_ideal
+        return shape_terms_from_ideal(self.ideal, value, self.car_value)
 
     @staticmethod
     def _adjust_terms(terms: dict[str, Any], percentage: float) -> dict[str, Any]:
@@ -555,45 +570,9 @@ class Negotiation:
             adjusted[key] = money_amount(adjusted[key] * (1 + percentage))
         return adjusted
 
-    def _proposal_value(self, terms: dict[str, Any]) -> float:
-        value = terms["initial_money"] + terms["monthly_payment"] * 12
-        value += terms["result_bonus"] * 3
-        value += 3000 if terms["gear"] else 0
-        value += self.car_value if terms["car"] else 0
-        value += 5000 if terms["maintenance"] else 0
-        value += 2500 if terms["entry_fees"] else 0
-        value -= terms["dnf_penalty"] * 2
-        return float(value)
-
-    def _walkaway_rejection(self) -> str:
-        package_value = money_amount(self._proposal_value(self.current_terms))
-        limit = money_amount(self.sponsor_reservation)
-        excess = max(0, package_value - limit)
-        return (
-            "The requested package exceeds the sponsor limit "
-            f"(package {package_value}, limit {limit}, excess {excess})."
-        )
-
-    def _settlement_value(self) -> float:
-        return self.player_request_value + self.leverage_ratio * (
-            self.sponsor_offer_value - self.player_request_value
-        )
-
-    def _player_walkaway_error(
-        self,
-        package_value: float,
-        terms: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        return {
-            "status": "BELOW_RESERVATION",
-            "proposal": dict(terms or self.current_terms),
-            "proposal_value": money_amount(package_value),
-            "error": (
-                "The proposed package is below your minimum acceptable value "
-                f"(package {money_amount(package_value)}, "
-                f"minimum {money_amount(self.player_reservation)})."
-            ),
-        }
+    def _terms_near(self, terms: dict[str, Any], target: float) -> dict[str, Any]:
+        from sponsor_negotiation_model import scale_terms_toward
+        return scale_terms_toward(terms, target, self.car_value)
 
     def _acceptance_ratio(self) -> float:
         return self._proposal_value(self.current_terms) / max(1.0, self.benchmark_value)
@@ -648,6 +627,7 @@ class Negotiation:
             "race_tier": self.race_tier,
             "scope": self.scope,
             "attraction_score": round(self.attraction, 2),
+            "fit_factor": round(self._fit_factor(), 3),
             "racer_value": round(self._racer_value(), 2),
             "median_benchmark": money_amount(self.benchmark_value),
             "sponsor_walkaway": money_amount(self.sponsor_reservation),
@@ -745,53 +725,28 @@ class Negotiation:
         state["phase"] = "negotiation"
         return state
 
-    def _legacy_apply(self, action_id: str) -> dict[str, Any]:
-        self.round += 1
-        roll = self.rng.randint(1, 20)
-        if roll == 1:
-            return self._resolution(
-                "BANNED",
-                "A critical misunderstanding ended the negotiation.",
-                0,
-                {"charisma": -1},
-            )
-        if roll == 20:
-            self.current_terms = self._terms_at_value(self.sponsor_reservation)
-            return self._resolution("SIGNED", "A perfect pitch closed the deal at the sponsor's maximum package.", 1.5)
-        step = max(1.0, self.benchmark_value * 0.10 * (0.75 ** self.round))
-        if action_id == "aggressive_pitch":
-            self.player_request_value = money_amount(self.player_request_value + step * 0.35)
-            self.leverage = max(0, self.leverage - (7 if self.sponsor.tier != "local" else 3))
-            log = "You pushed hard for a larger package, but spent some leverage."
-        elif action_id == "charm":
-            self.player_request_value = money_amount(
-                self.player_request_value - step * (0.45 + min(self.charisma, 10) / 40)
-            )
-            log = "Your presentation improved the sponsor's confidence."
-        else:
-            self.player_request_value = money_amount(
-                self.player_request_value - step * (0.65 if self.results >= 60 else 0.35)
-            )
-            log = "You tied the package to measurable results and race level."
-        luck = self.rng.gauss(0, self.benchmark_value * 0.015)
-        sponsor_step = max(1.0, step * (0.9 + self.manager_level * 0.03)) + luck
-        self.sponsor_offer_value = money_amount(min(
-            self.sponsor_reservation,
-            self.sponsor_offer_value + max(0.0, sponsor_step),
-        ))
-        self.current_terms = self._terms_at_value(
-            min(self.sponsor_offer_value, self.player_request_value)
+    def _outcome_response(self, outcome: "object") -> dict[str, Any]:
+        """Translate a model outcome into a protocol response."""
+        if outcome.status == "below_reservation":
+            return {
+                "status": "BELOW_RESERVATION",
+                "proposal": dict(outcome.attempted_terms),
+                "proposal_value": money_amount(outcome.package_value),
+                "error": outcome.message,
+            }
+        if outcome.status == "ongoing":
+            return self._ongoing(outcome.log)
+        protocol_status = {
+            "signed": "SIGNED",
+            "rejected": "REJECTED",
+            "banned": "BANNED",
+        }[outcome.status]
+        return self._resolution(
+            protocol_status,
+            outcome.log,
+            outcome.multiplier,
+            outcome.stat_changes or None,
         )
-        if self.sponsor_offer_value >= self.player_request_value:
-            final_value = self._settlement_value()
-            self.current_terms = self._terms_at_value(final_value)
-            return self._resolution("SIGNED", "The negotiation reached a fair agreement.", 1.0)
-        if self.leverage == 0 or self.round >= 8:
-            return self._resolution("REJECTED", "The meeting ended without an agreement.")
-        self.objection = (
-            "The sponsor still questions whether the results justify the requested package."
-        )
-        return self._ongoing(log)
 
     def apply(self, request: dict[str, Any]) -> dict[str, Any]:
         if self.finished:
@@ -799,6 +754,7 @@ class Negotiation:
         if request.get("car_value") is not None:
             try:
                 self.car_value = max(0.0, float(request["car_value"]))
+                self.core.set_car_value(self.car_value)
             except (TypeError, ValueError):
                 pass
         action_id = request.get("action_id")
@@ -819,7 +775,7 @@ class Negotiation:
         if action_id == "select_car":
             return self.initial()
         if action_id in LEGACY_ACTIONS:
-            return self._legacy_apply(action_id)
+            return self._outcome_response(self.core.apply_legacy(action_id))
         if action_id == "counter_proposal":
             proposal = request.get("proposal")
             if not isinstance(proposal, dict):
@@ -839,67 +795,34 @@ class Negotiation:
                         proposal[key] = money_amount(proposal[key])
                     except ValueError as error:
                         return {"status": "INVALID_PROPOSAL", "error": str(error)}
-            candidate_terms = dict(self.current_terms)
-            candidate_terms.update(proposal)
-            if self.scope not in {"year", "career"}:
-                candidate_terms["monthly_payment"] = 0
-            candidate_value = self._proposal_value(candidate_terms)
-            if candidate_value < self.player_reservation:
-                return self._player_walkaway_error(candidate_value, candidate_terms)
-            requested_terms = dict(candidate_terms)
-            self.current_terms = candidate_terms
-            self.round += 1
-            self.player_request_value = self._proposal_value(self.current_terms)
-            if self.player_request_value > self.sponsor_reservation * 1.02:
-                return self._resolution("REJECTED", self._walkaway_rejection())
-            if self.sponsor_offer_value >= self.player_request_value:
-                self.current_terms = requested_terms
-                return self._resolution("SIGNED", "Both sides accepted the negotiated package.", 1.0)
-            concession = max(1.0, self.benchmark_value * 0.10 * (0.75 ** self.round))
-            self.sponsor_offer_value = money_amount(min(
-                self.sponsor_reservation,
-                self.sponsor_offer_value + concession + self.rng.gauss(0, self.benchmark_value * 0.015),
-            ))
-            self.current_terms = self._terms_at_value(self.sponsor_offer_value)
-            if self.sponsor_offer_value >= self.player_request_value:
-                # The sponsor met the requested value. Keep the player's explicit
-                # package (including a selected vehicle and DNF terms) instead of
-                # replacing it with an automatically generated settlement package.
-                self.current_terms = requested_terms
-                return self._resolution("SIGNED", "The sponsor accepted the negotiated package.", 1.0)
-            if self.round >= 6:
-                return self._resolution("REJECTED", "The negotiation reached its limit without agreement.")
-            return self._ongoing("The sponsor countered with a revised package.")
+            return self._outcome_response(self.core.apply_counter(proposal))
         if action_id == "walk_away":
-            return self._resolution("REJECTED", "You walked away rather than accept the available package.")
+            return self._outcome_response(self.core.apply_walk_away())
         if action_id == "accept_proposal":
-            accepted_terms = self._terms_at_value(self.sponsor_offer_value)
-            accepted_value = self._proposal_value(accepted_terms)
-            if accepted_value < self.player_reservation:
-                return self._player_walkaway_error(accepted_value, accepted_terms)
-            self.current_terms = accepted_terms
-            self.player_request_value = self.sponsor_offer_value
-            return self._resolution("SIGNED", "You accepted the sponsor's proposal.", 1.0)
+            return self._outcome_response(self.core.apply_accept())
         if action_id == "select_sponsor":
             sponsor_id = request.get("sponsor_id")
             self.sponsor = self._select_sponsor(sponsor_id)
             self.ideal = self._ideal_terms(self.sponsor)
-            self.benchmark_value = self._benchmark_value(self.sponsor)
-            self.sponsor_reservation = money_amount(
-                self.benchmark_value * (1 + min(0.25, 0.08 + self.manager_level * 0.01))
+            self.benchmark_value = min(
+                self.sponsor_budget if self.sponsor_budget > 0 else float("inf"),
+                max(self._benchmark_value(self.sponsor), self.fair_value),
             )
-            self.player_reservation = money_amount(
-                self.benchmark_value * (1 - min(0.25, 0.08 + self.attraction / 1000))
-            )
-            self.sponsor_offer_value = money_amount(
-                self.benchmark_value * (0.78 if self.cold_call else 0.98)
-            )
-            self.player_request_value = money_amount(
-                self.benchmark_value * (1.05 if self.cold_call else 1.15)
-            )
-            self.current_terms = self._terms_at_value(
-                self.player_request_value if self.cold_call else self.sponsor_offer_value
-            )
+            self.core = NegotiationCore(CoreConfig(
+                benchmark_value=self.benchmark_value,
+                sponsor_budget=self.sponsor_budget,
+                ideal_terms=self.ideal,
+                scope=self.scope,
+                cold_call=self.cold_call,
+                attraction=self.attraction,
+                manager_level=self.manager_level,
+                charisma=self.charisma,
+                scope_penalty=self.scope_penalty,
+                results=self.results,
+                sponsor_tier=self.sponsor.tier,
+                car_value=self.car_value,
+                rng=self.rng,
+            ))
             return self._ongoing(f"You opened negotiations with {self.sponsor.name}.")
         return {"status": "ERROR", "error": f"unknown action_id: {action_id}"}
 

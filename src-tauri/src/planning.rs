@@ -296,6 +296,154 @@ pub struct QuestJoinEligibility {
     pub can_join: bool,
     pub reason: String,
     pub reason_codes: Vec<String>,
+    #[serde(default)]
+    pub economics: ProgressionEconomics,
+}
+
+/// Economic access evaluation for stepping into a championship.
+///
+/// Winning a championship grants economic access to the next level unless the
+/// player is paying for things the move does not need, suffered big accident
+/// bills, or cannot cover the season cost even with sponsorship support.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProgressionEconomics {
+    pub season_cost: f64,
+    pub budget: f64,
+    pub sponsor_support: f64,
+    pub accident_cost: f64,
+    pub waste_cost: f64,
+    pub economic_ready: bool,
+    pub economic_reasons: Vec<String>,
+}
+
+/// Accident-bill and wasteful-spending tolerance as a share of the season cost.
+const ECONOMICS_TOLERANCE: f64 = 0.2;
+
+pub fn progression_economics(game: &GameState, quest_id: &str) -> ProgressionEconomics {
+    let season_cost = crate::championship_season_cost(game, quest_id, None);
+    if season_cost <= 0.0 {
+        return ProgressionEconomics {
+            economic_ready: true,
+            ..ProgressionEconomics::default()
+        };
+    }
+    let days_per_year = game.days_per_year.max(1);
+    let season_start = ((game.current_day.saturating_sub(1)) / days_per_year) * days_per_year + 1;
+    let damage_cost_ids: HashSet<&str> = game
+        .catalog
+        .cost_rules
+        .iter()
+        .filter(|rule| !rule.damage_type.trim().is_empty())
+        .map(|rule| rule.cost_id.as_str())
+        .collect();
+    let accident_cost: f64 = game
+        .cost_ledger
+        .iter()
+        .filter(|entry| {
+            entry.created_day >= season_start && damage_cost_ids.contains(entry.cost_id.as_str())
+        })
+        .map(|entry| entry.amount.max(0.0))
+        .sum();
+    // Only race vehicles bought this season can count as off-path spending.
+    // Helmets, trailers, managers, trophies, licences and loaned cars are
+    // never waste; and a vehicle required by the target championship, the
+    // championship being raced, or a configured next step is preparation.
+    let mut needed: HashSet<String> = HashSet::new();
+    let mut needed_quests: Vec<&crate::engine::loader::QuestData> = game
+        .catalog
+        .quests
+        .iter()
+        .filter(|quest| quest.id == quest_id)
+        .collect();
+    for membership in &game.quest_memberships {
+        if let Some(quest) = game
+            .catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == membership.quest_id)
+        {
+            needed_quests.push(quest);
+        }
+    }
+    for edge in game.catalog.progression_edges.iter().filter(|edge| {
+        game.quest_memberships
+            .iter()
+            .any(|membership| membership.quest_id == edge.source_id)
+    }) {
+        if let Some(quest) = game
+            .catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == edge.target_id)
+        {
+            needed_quests.push(quest);
+        }
+    }
+    for quest in needed_quests {
+        for event in game
+            .catalog
+            .events
+            .iter()
+            .filter(|event| event.quest_id == quest.id)
+        {
+            for id in event.required_object_ids.split(';') {
+                let id = id.trim();
+                if !id.is_empty() {
+                    needed.insert(id.to_string());
+                }
+            }
+        }
+    }
+    let waste_cost: f64 = game
+        .player
+        .inventory
+        .iter()
+        .filter(|object| {
+            object.purchase_day >= season_start
+                && !object.loaned
+                && object.license_level == 0
+                && object.object_type.eq_ignore_ascii_case("vehicle")
+        })
+        .filter(|object| !needed.contains(object.definition_id.as_str()))
+        .map(|object| object.purchase_price.max(0.0))
+        .sum();
+    let sponsor_support = game
+        .catalog
+        .events
+        .iter()
+        .filter(|event| event.sponsor_quest_id.trim() == quest_id)
+        .map(|event| crate::sponsor_event_support_value(game, event))
+        .fold(0.0_f64, f64::max);
+    let budget = characteristic_value(game, "budget");
+    let available = budget + sponsor_support;
+    let mut reasons = Vec::new();
+    if available < season_cost {
+        reasons.push(format!(
+            "costs {:.0} but budget plus sponsorship only covers {:.0}",
+            season_cost, available,
+        ));
+    }
+    if accident_cost > ECONOMICS_TOLERANCE * season_cost {
+        reasons.push(format!(
+            "accident bills this season ({:.0}) exceed 20% of the season cost",
+            accident_cost,
+        ));
+    }
+    if waste_cost > ECONOMICS_TOLERANCE * season_cost {
+        reasons.push(format!(
+            "off-path vehicle purchases this season ({:.0}) exceed 20% of the season cost",
+            waste_cost,
+        ));
+    }
+    ProgressionEconomics {
+        season_cost,
+        budget,
+        sponsor_support,
+        accident_cost,
+        waste_cost,
+        economic_ready: reasons.is_empty(),
+        economic_reasons: reasons,
+    }
 }
 
 pub fn next_current_season_event_day(game: &GameState, quest_id: &str) -> Option<u32> {
@@ -351,6 +499,7 @@ pub fn quest_join_eligibility(game: &GameState, quest_id: &str) -> QuestJoinElig
         can_join: reason.is_empty(),
         reason,
         reason_codes,
+        economics: progression_economics(game, quest_id),
     }
 }
 
