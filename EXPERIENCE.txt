@@ -1,4 +1,12 @@
-We start selecting a new game 
+- First steps
+We start selecting a new game.
+Then we are lead to believe that if we dont get a job, it will be game over soon. We get a job.
+We wait and save some money, and once we have the basic amount of money, we start buying the race gear we need, maybe the licence. Then enter a track day and rent a car. We save some more.
+Maybe we get a loan and save or get a harder job to speed things up until we buy our first car. We enter a couple races where we barely win some money even if we win all races. There are some races where we can actually grind for some time to make enough.
+Enough in this case means we get to compete on the amateur championship. The penalty for breaking the car is too big and so we race carefully. 
+If we dont win at first its ok, we just try to manager the money to be able to retry next year.
+- Wanting more.
+After winning our first championship we go for a championship with a bit more money involved. Change to a better car, look for a low-level sponsor that leaves us some leftover money at the end of the year and join the championship. We still need to be careful because any accident will ruin the money we plan on doing. So its either fiesta cup, civic, or HH200. We still can get deals with sponsors at this level, but this is above to change.
 
 
 
@@ -6,5 +14,3 @@ We start selecting a new game
 -- Obvious improvements:
 - Button for GTR2 requirements on first screen already
 - Automatic installer, with cleanup script
-
-- On garage > service bay we have one line for each "maintenance" item inside each car's "card". each one follows the same format as: "Tire Set - £800: Ready" and then the "service" button. I want that text to be modified to something like "Tire Set", and then the "service" button should have either a green background and its text would say "Ready", with the button disabled, OR a red-ish background, the button would be clickable and the button text would say the price as in "£800", and if we click it would have the same effect as right now clicking on the "service" button. 
