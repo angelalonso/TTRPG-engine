@@ -59,7 +59,7 @@ RELEASE_DIR ?= release
 RELEASE_NAME ?= ttrpg-engine-$(RELEASE_VERSION)-$(RELEASE_PLATFORM)
 
 .PHONY: all help release-help check platform-check fmt-check lint test frontend-deps frontend-build editor-check editor-tests dataset-check dataset-capabilities preview-check proof-fixtures run playtest playtest-prepare playtest-train playtest-evaluate playtest-collect perf rl-build rl-smoke build build-desktop build-linux build-windows prepare-windows-webview2 build-android build-all release setup-windows setup-android clean
-.PHONY: playtest-manual playtest-random playtest-report playtest-tests playtest-gui
+.PHONY: playtest-manual playtest-random playtest-report playtest-tests playtest-gui rl-overview
 
 # Default target
 all: check
@@ -80,6 +80,7 @@ help:
 	@echo "  make run               Launch the Tauri application"
 	@echo "  make playtest          Run the trained RL player"
 	@echo "  make playtest-gui      Open the optional explained Python playtest interface"
+	@echo "  make rl-overview       Interactive overview/validation of the EXPERIENCE phases"
 	@echo "  make playtest-manual   Try legal actions yourself, with reward explanations"
 	@echo "  make playtest-random   Measure an untrained random baseline"
 	@echo "  make playtest-report   Read an RL_OUTPUT JSON/JSONL trace"
@@ -240,6 +241,11 @@ playtest-manual: RL_MODE=manual
 playtest-manual: RL_EPISODES=1
 
 playtest-random: RL_MODE=random
+
+# Interactive overview/validation of the EXPERIENCE.txt phases (zero parameters;
+# every prompt has a confirmed default).
+rl-overview:
+	@rl/experience/overview.sh
 
 playtest-report:
 	@test -n "$(RL_OUTPUT)" || { echo "ERROR: set RL_OUTPUT to an existing JSON or JSONL trace." >&2; exit 1; }

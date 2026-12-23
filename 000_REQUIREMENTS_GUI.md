@@ -474,6 +474,13 @@ The market supports:
 - every market item has a visible **Buy** button in its HTML detail view,
   alongside its availability or requirement explanation; unavailable items
   keep the button disabled;
+- buying, signing, or acquiring any object (cars, equipment, licences,
+  insurances, companions) requires a confirmation popup before the purchase
+  is applied. The popup names the object and the verb (**Buy** / **Sign** /
+  **Acquire** / **Switch to**) and shows the budget remaining after the
+  purchase. Insurances omit the base price and quote the estimated annual and
+  monthly cost with the coverage cap, for example `going up to £30,000
+  depending on your cars`;
 - manager rows show both the one-time signing fee and the annual retainer, for
   example `£15,000 + £18,000/year`;
 - clicking a manager in the Companions market category opens the read-only

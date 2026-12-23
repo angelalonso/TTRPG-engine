@@ -2365,6 +2365,43 @@ export const App: React.FC = () => {
         },
       });
     };
+    const marketAcquisitionConfirmation = (
+      object: (typeof catalog.objects)[number],
+      price: number,
+      switching: boolean,
+      onConfirm: () => void,
+    ) => {
+      const type = catalogObjectType(object).toLowerCase();
+      const policy = type === 'insurance' ? insurancePolicyDetails(object.id) : null;
+      const verb = switching
+        ? 'Switch to'
+        : type === 'companion' ? 'Sign' : type === 'insurance' ? 'Acquire' : 'Buy';
+      const lines: string[] = [];
+      if (policy) {
+        // Insurances are quoted by their real yearly cost, which depends on
+        // the cars the policy will have to cover; the base price is not the
+        // headline number.
+        lines.push(`${verb} ${object.name}?`);
+        lines.push(
+          `Estimated cost: ${currency}${policy.annual.toLocaleString()} per year `
+          + `(${currency}${policy.monthly.toLocaleString()} per month), going up to `
+          + `${currency}${policy.cap.toLocaleString()} depending on your cars.`,
+        );
+        lines.push('');
+      } else {
+        lines.push(`${verb} ${object.name} for ${currency}${price.toLocaleString()}?`);
+      }
+      lines.push(`Budget after purchase: ${currency}${Math.max(0, budget - price).toLocaleString()}.`);
+      setConfirmation({
+        title: `${verb} ${object.name}?`,
+        message: lines.join('\n'),
+        confirmLabel: switching ? 'Switch' : verb,
+        onConfirm: () => {
+          setConfirmation(null);
+          onConfirm();
+        },
+      });
+    };
     const openMarketObjectDetails = (
       object: (typeof catalog.objects)[number],
       footer: React.ReactNode,
@@ -2525,7 +2562,7 @@ export const App: React.FC = () => {
                     if (isManager) {
                       managerHireConfirmation(object, () => { void purchase(); });
                     } else {
-                      void purchase();
+                      marketAcquisitionConfirmation(object, price, canSwitchInsurance, () => { void purchase(); });
                     }
                   }}
                 >
@@ -2597,7 +2634,7 @@ export const App: React.FC = () => {
                         if (isManager) {
                           managerHireConfirmation(object, () => { void purchase(); });
                         } else {
-                          void purchase();
+                          marketAcquisitionConfirmation(object, price, canSwitchInsurance, () => { void purchase(); });
                         }
                       }}
                     >
