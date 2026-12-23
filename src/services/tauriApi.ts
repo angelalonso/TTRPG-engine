@@ -232,7 +232,7 @@ export const openSponsorNegotiation = (
   sponsorId?: string,
   approach: 'cold_call' | 'proposal' = 'cold_call',
   raceTier?: string,
-  scope?: 'race' | 'championship' | 'year' | 'career',
+  scope?: 'race' | 'season' | 'career',
   targetId?: string,
   targetName?: string,
 ) => invoke<SponsorNegotiationStart>('open_sponsor_negotiation', {

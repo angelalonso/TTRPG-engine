@@ -708,12 +708,23 @@ The Trade table can show activity type, cost, success chance, return,
 requirements, and start/stop actions.
 
 The Sponsor tab can show sponsor funds, initial payment, recurring payment,
+season-programme contracts display their scope as "season programme" with the
+primary championship name,
 repair coverage, supplied objects, requirements, and negotiation actions.
 Manager-arranged sponsor offers are limited to at most two simultaneous offers;
 when fewer than two configured offers are available, fewer may be shown.
 Each manager-arranged offer row shows the championship's programme sponsor
 logo and business name next to the activity name; the same business is used
-when the negotiation opens.
+when the negotiation opens. The sponsor tab offers three scopes: **Single
+race**, **Season programme** (a primary championship must be selected; the
+sponsor backs the whole season and the loaned car may race anywhere), and
+**Career / factory programme**. Private manufacturer tests are invitation-only:
+their events and championship cards stay invisible until the invitation is
+granted, at which point a popup announces the tests and the races are pinned
+to the event calendar for their date. The test cars are lent by the
+manufacturer through the £0 rental flow. Private tests never appear as
+sponsorship targets in the sponsor tab's race or championship selectors, and
+the negotiation refuses them even if a stale selection is submitted.
 
 Championship cards show the season economics: the season cost marked
 affordable (green) when budget plus sponsorship support covers it, or marked

@@ -315,7 +315,7 @@ export const App: React.FC = () => {
   const [activityTab, setActivityTab] = useState<'work' | 'trade' | 'sponsor'>('work');
   const [sponsorSearch, setSponsorSearch] = useState('');
   const [sponsorAccessFilter, setSponsorAccessFilter] = useState<'all' | 'eligible' | 'inaccessible'>('all');
-  const [sponsorScope, setSponsorScope] = useState<'race' | 'championship' | 'year' | 'career'>('race');
+  const [sponsorScope, setSponsorScope] = useState<'race' | 'season' | 'career'>('race');
   const [sponsorTargetId, setSponsorTargetId] = useState('');
   const [activitySort, setActivitySort] = useState<'name' | 'type' | 'cost' | 'success' | 'pay' | 'frequency' | 'return'>('name');
   const [activitySortDirection, setActivitySortDirection] = useState<SortDirection>('asc');
@@ -883,6 +883,31 @@ export const App: React.FC = () => {
         .map((id) => catalog.objects.find((object) => objectMatchesId(object, id))?.name || id)
         .join(' / '),
   );
+  // Invitation-only content (private manufacturer tests): events and
+  // championships that require an invitation the player does not hold stay
+  // invisible until it is granted.
+  const invitationObjectIds = new Set(
+    catalog.objects
+      .filter((object) => catalogObjectType(object).toLowerCase() === 'invitation')
+      .map((object) => object.id),
+  );
+  const eventRequiresUnheldInvitation = (event: EventData) =>
+    event.required_object_ids
+      .split(';')
+      .map((id) => id.trim())
+      .some((id) => invitationObjectIds.has(id)
+        && !player.inventory.some((owned) => objectMatchesId(owned, id)));
+  const questRequiresUnheldInvitation = (questId: string) =>
+    catalog.events.some((event) => event.quest_id === questId && eventRequiresUnheldInvitation(event));
+  // Private manufacturer tests are never sponsorable properties, regardless
+  // of whether the player currently holds the invitation.
+  const eventIsPrivateTest = (event: EventData) =>
+    event.required_object_ids
+      .split(';')
+      .map((id) => id.trim())
+      .some((id) => invitationObjectIds.has(id));
+  const questIsPrivateTest = (questId: string) =>
+    catalog.events.some((event) => event.quest_id === questId && eventIsPrivateTest(event));
   // The race-gear item that will need replacement soonest, described by its
   // gear type (boots, suit, gloves, helmet) rather than its brand name. The
   // candidates are exactly the owned items that satisfy each readiness group,
@@ -940,13 +965,13 @@ export const App: React.FC = () => {
   );
   const sponsorContractMatchesEvent = (event: (typeof catalog.events)[number]) =>
     (gameState.sponsor_contracts || []).some((contract) => {
-      if (contract.scope.toLowerCase() === 'year') return false;
-      if (['championship', 'quest'].includes(contract.scope.toLowerCase())) {
+      if (['season', 'championship', 'quest'].includes(contract.scope.toLowerCase())) {
         if (!event.quest_id) return false;
         if (contract.target_id === event.quest_id) return true;
         const quest = catalog.quests.find((entry) => entry.id === event.quest_id);
         return Boolean(quest && contract.target_name === quest.name);
       }
+      if (contract.scope.toLowerCase() === 'year') return false;
       return contract.target_id === event.id;
     });
   const eventRequirementsPending = (event: (typeof catalog.events)[number]) => {
@@ -2063,7 +2088,11 @@ export const App: React.FC = () => {
                           />
                         )}
                         <p style={styles.muted}>
-                        {contract.sponsor_tier} · {contract.scope}
+                        {contract.sponsor_tier} · {contract.scope.toLowerCase() === 'season'
+                          ? 'season programme'
+                          : contract.scope.toLowerCase() === 'year'
+                            ? 'season (legacy)'
+                            : contract.scope}
                         {contract.target_name ? ` · ${contract.target_name}` : ''}
                       </p>
                       <p>
@@ -3157,7 +3186,7 @@ export const App: React.FC = () => {
     sponsorId?: string,
     approach: 'cold_call' | 'proposal' = 'cold_call',
     raceTier?: string,
-    scope?: 'race' | 'championship' | 'year' | 'career',
+    scope?: 'race' | 'season' | 'career',
     targetId?: string,
     targetName?: string,
   ) => {
@@ -3188,20 +3217,22 @@ export const App: React.FC = () => {
   };
 
   const renderActivities = () => {
-    const raceSponsorTargets = catalog.events.filter((event) => event.type.toLowerCase() === 'race');
-    const championshipSponsorTargets = catalog.quests.filter((quest) => quest.type.toLowerCase() === 'championship');
+    const raceSponsorTargets = catalog.events.filter((event) => event.type.toLowerCase() === 'race' && !eventIsPrivateTest(event));
+    const championshipSponsorTargets = catalog.quests.filter((quest) => quest.type.toLowerCase() === 'championship' && !questIsPrivateTest(quest.id));
     const sponsorTargets = sponsorScope === 'race' ? raceSponsorTargets : championshipSponsorTargets;
-    const selectedTargetId = sponsorScope === 'race' || sponsorScope === 'championship'
-      ? sponsorTargetId || sponsorTargets[0]?.id || ''
+    const selectedTargetId = sponsorScope === 'race' || sponsorScope === 'season'
+      ? ((sponsorTargetId && sponsorTargets.some((target) => target.id === sponsorTargetId))
+        ? sponsorTargetId
+        : sponsorTargets[0]?.id || '')
       : '';
     const selectedTargetEvent = sponsorScope === 'race'
       ? raceSponsorTargets.find((event) => event.id === selectedTargetId)
       : undefined;
-    const selectedTargetQuestId = sponsorScope === 'championship'
+    const selectedTargetQuestId = sponsorScope === 'season'
       ? selectedTargetId
       : selectedTargetEvent?.quest_id || '';
     const selectedTargetQuest = championshipSponsorTargets.find((quest) => quest.id === selectedTargetQuestId);
-    const targetTier = sponsorScope === 'race' || sponsorScope === 'championship'
+    const targetTier = sponsorScope === 'race' || sponsorScope === 'season'
       ? sponsorScope === 'race' && !selectedTargetEvent?.quest_id
         ? 'local'
         : ({
@@ -3218,7 +3249,7 @@ export const App: React.FC = () => {
       : 0;
     const targetName = sponsorScope === 'race'
       ? selectedTargetEvent?.name || ''
-      : sponsorScope === 'championship' ? selectedTargetQuest?.name || '' : '';
+      : sponsorScope === 'season' ? selectedTargetQuest?.name || '' : '';
     const sponsorSearchValue = sponsorSearch.trim().toLowerCase();
     const sponsorAccess = (sponsor: SponsorData) => {
       const requiredLicense = sponsor.required_license_id
@@ -3237,7 +3268,7 @@ export const App: React.FC = () => {
     const visibleSponsors = sponsors.filter((sponsor) => {
       const matchesSearch = !sponsorSearchValue
         || `${sponsor.name} ${sponsor.brand}`.toLowerCase().includes(sponsorSearchValue);
-      const matchesTarget = (sponsorScope === 'race' || sponsorScope === 'championship')
+      const matchesTarget = (sponsorScope === 'race' || sponsorScope === 'season')
         ? sponsor.interested_race_tiers.includes(targetTier)
         : sponsorScope !== 'career' || sponsor.feeder_win_required;
       const eligible = sponsorAccess(sponsor);
@@ -3260,7 +3291,7 @@ export const App: React.FC = () => {
         <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
            <h2>Available sponsors</h2>
             <p style={styles.muted}>
-              Select the sponsorship scope and target first. Matching businesses are then shown for the selected race, championship, season, or career programme.
+              Select the sponsorship scope and target first. Matching businesses are then shown for the selected race, season programme, or career programme.
             </p>
             <div style={styles.sponsorSetup}>
               <label style={styles.toolbarLabel}>
@@ -3273,14 +3304,13 @@ export const App: React.FC = () => {
                   }}
                 >
                   <option value="race">Single race</option>
-                  <option value="championship">Championship</option>
-                  <option value="year">Season</option>
+                  <option value="season">Season programme</option>
                   <option value="career">Career / factory programme</option>
                 </select>
               </label>
-              {(sponsorScope === 'race' || sponsorScope === 'championship') && (
+              {(sponsorScope === 'race' || sponsorScope === 'season') && (
                 <label style={styles.toolbarLabel}>
-                  {sponsorScope === 'race' ? 'Target race' : 'Target championship'}
+                  {sponsorScope === 'race' ? 'Target race' : 'Primary championship'}
                   <select value={selectedTargetId} onChange={(event) => setSponsorTargetId(event.target.value)}>
                     {sponsorTargets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}
                   </select>
@@ -3341,8 +3371,8 @@ export const App: React.FC = () => {
                           disabled={unavailable}
                           onClick={() => {
                             const eventId = sponsorScope === 'race' ? selectedTargetId : '';
-                            const targetId = sponsorScope === 'championship' ? selectedTargetId : '';
-                            const selectedRaceTier = sponsorScope === 'race' || sponsorScope === 'championship'
+                            const targetId = sponsorScope === 'season' ? selectedTargetId : '';
+                            const selectedRaceTier = sponsorScope === 'race' || sponsorScope === 'season'
                               ? targetTier
                               : sponsor.interested_race_tiers[0] || 'local';
                             void startSponsorNegotiation(
@@ -3623,6 +3653,8 @@ export const App: React.FC = () => {
   const renderChampionships = () => {
     const championships = catalog.quests
       .filter((quest) => showAllChampionships || licenseVisible(quest.required_license_id))
+      // Private manufacturer tests stay invisible until the invitation is held.
+      .filter((quest) => !questRequiresUnheldInvitation(quest.id))
       .filter((quest) => quest.name.toLowerCase().includes(championshipFilter.toLowerCase()))
       .filter((quest) => catalog.events
         .filter((event) => event.quest_id === quest.id)

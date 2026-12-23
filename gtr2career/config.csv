@@ -224,3 +224,6 @@ manager_hire_action_name,Hire
 manager_annual_retainer_name,Annual retainer
 manager_hire_confirm_title,Hire this manager?
 manager_commission_percent,0.10
+test_invitation_source_championships,fia_gt_championship
+test_invitation_thresholds,10:1;7:2;4:3
+test_invitation_blocked_by,lister_invitation=lister_storm_gt;maserati_invitation=maserati_mc12_gt1;lamborghini_invitation=lamborghini_murcielago_r_gt;viper_invitation=chrysler_viper_gts_r;saleen_invitation=saleen_s7_r;prodrive_invitation=ferrari_f550

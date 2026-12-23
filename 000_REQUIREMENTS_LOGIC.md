@@ -740,15 +740,42 @@ Successfully obtaining a sponsor always awards charisma. The award is
 monotonic with the sponsor's initial or configured monetary value and uses the
 dataset `sponsor_charisma_per_1000` scale, with a minimum positive award.
 
-Championship sponsorship negotiated after the championship has started and
-all year sponsorships activate on the first day of the next year. Benefits,
-payments, coverage, bonuses, and sponsored loaned cars are inactive until
-that day; loaned cars remain unavailable until activation.
+Season programmes are the standard sponsorship contract and merge the former
+year and championship scopes into one: the sponsor backs the player's entire
+season, anchored to a primary championship ("you have to at least compete in
+this championship"). A season programme negotiated after the primary
+championship has started activates on the first day of the next year;
+negotiated before it starts, it activates immediately and runs to the end of
+that calendar year. Benefits, monthly payments, coverage, bonuses, and the
+sponsored loaned car remain active for the whole programme — the loaned car
+may be used in any race, not only the primary championship's rounds — but
+result bonuses, DNF penalties, and entry-fee coverage apply to the primary
+championship's rounds. Missing a round of the primary championship records a
+DNF and charges the contract's DNF penalty through the standard missed-race
+rules, and the renewal review judges the programme on the primary
+championship's final classification. Legacy `year` and `championship`
+contracts from earlier saves keep their original behaviour until they expire.
+Race and career/factory scopes are unchanged.
 
 Manager-arranged professional offers are filtered through the same licence,
 object, and manager-type requirement checks used for direct event entry. They
 are ordered by configured next-step route first, then season-cost coverage as
 specified in section 4.4, and at most two offers are active at once.
+
+Private manufacturer tests (Lister, Maserati, Lamborghini, Saleen, Prodrive
+Ferrari 550, Chrysler Viper) are invitation-only races that sit after the FIA
+GT season. Completing a configured source championship (default:
+`fia_gt_championship`) outside the top 3 grants invitations from marques other
+than the one whose car the player raced most; the granted count scales with
+the finishing position through `test_invitation_thresholds`
+(`10:1;7:2;4:3` by default), and `test_invitation_blocked_by` maps each
+invitation to the privateer car that keeps its own marque quiet. Each granted
+invitation pins its test race to the calendar (alarms) and a popup announces
+the tests the manager arranged. Tests and their quest rows stay invisible in
+the Events and Championships lists until the invitation is held. Winning a
+test records a race-level feeder result, which unlocks that marque's FIA GT
+programme sponsor (feeder = the test round), and the manager then offers the
+seat with the manufacturer's car.
 
 Winning a championship grants economic access to the next level. The step is
 economically ready when the budget plus the target championship's sponsor

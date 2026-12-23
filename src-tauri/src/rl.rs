@@ -268,7 +268,9 @@ impl GoalSpec {
             return if id.is_empty() {
                 Err(invalid())
             } else {
-                Ok(Self::QuestJoined { quest_id: id.into() })
+                Ok(Self::QuestJoined {
+                    quest_id: id.into(),
+                })
             };
         }
         if let Some(rank) = value.strip_prefix("manager:rank>=") {
@@ -438,7 +440,11 @@ impl GoalSpec {
             Self::SponsorContracts { count } => format!("sponsors:min={count}"),
             Self::All { goals } => format!(
                 "all:{}",
-                goals.iter().map(Self::description).collect::<Vec<_>>().join(";")
+                goals
+                    .iter()
+                    .map(Self::description)
+                    .collect::<Vec<_>>()
+                    .join(";")
             ),
         }
     }
@@ -1076,7 +1082,11 @@ fn goal_progress_value(game: &GameState, goal: &GoalSpec) -> f64 {
             (completed.len() as f64 / configured.len() as f64).clamp(0.0, 1.0)
         }
         GoalSpec::Object { .. } | GoalSpec::QuestJoined { .. } => {
-            if goal.reached(game) { 1.0 } else { 0.0 }
+            if goal.reached(game) {
+                1.0
+            } else {
+                0.0
+            }
         }
         GoalSpec::Manager { min_rank } => {
             if *min_rank == 0 {

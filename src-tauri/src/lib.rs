@@ -1953,29 +1953,30 @@ fn active_manager_type(game: &GameState) -> Option<ManagerTypeRule> {
 
 fn manager_scope_penalty_for_target(game: &GameState, scope: &str, target_id: &str) -> Option<f64> {
     let rule = active_manager_type(game)?;
-    let level = if scope.eq_ignore_ascii_case("championship") {
-        game.catalog
-            .quests
-            .iter()
-            .find(|quest| quest.id == target_id)
-            .map(|quest| quest.progression_step.unwrap_or(quest.level))
-            .unwrap_or(0)
-    } else if scope.eq_ignore_ascii_case("race") {
-        game.catalog
-            .events
-            .iter()
-            .find(|event| event.id == target_id)
-            .and_then(|event| {
-                game.catalog
-                    .quests
-                    .iter()
-                    .find(|quest| quest.id == event.quest_id)
-                    .map(|quest| quest.progression_step.unwrap_or(quest.level))
-            })
-            .unwrap_or(0)
-    } else {
-        0
-    };
+    let level =
+        if scope.eq_ignore_ascii_case("championship") || scope.eq_ignore_ascii_case("season") {
+            game.catalog
+                .quests
+                .iter()
+                .find(|quest| quest.id == target_id)
+                .map(|quest| quest.progression_step.unwrap_or(quest.level))
+                .unwrap_or(0)
+        } else if scope.eq_ignore_ascii_case("race") {
+            game.catalog
+                .events
+                .iter()
+                .find(|event| event.id == target_id)
+                .and_then(|event| {
+                    game.catalog
+                        .quests
+                        .iter()
+                        .find(|quest| quest.id == event.quest_id)
+                        .map(|quest| quest.progression_step.unwrap_or(quest.level))
+                })
+                .unwrap_or(0)
+        } else {
+            0
+        };
     rule.scope_penalty(level)
 }
 
@@ -2185,6 +2186,16 @@ fn manager_annual_fee_for_rank(game: &GameState, rank: u32) -> f64 {
 fn latest_route_id(game: &GameState) -> Option<&str> {
     game.quest_memberships
         .iter()
+        .filter(|membership| {
+            // Private tests (and other non-championship quests) are not career
+            // routes: they must not redefine the manager's current route.
+            game.catalog
+                .quests
+                .iter()
+                .find(|quest| quest.id == membership.quest_id)
+                .map(|quest| quest.quest_type.eq_ignore_ascii_case("championship"))
+                .unwrap_or(true)
+        })
         .max_by_key(|membership| membership.joined_day)
         .map(|membership| membership.quest_id.as_str())
         .or_else(|| {
@@ -2918,18 +2929,36 @@ fn manager_view_payload(
         .collect::<Vec<_>>();
     let invitation_ids: HashSet<&str> = invitations
         .iter()
-        .filter_map(|invitation| invitation.get("object_id").and_then(serde_json::Value::as_str))
+        .filter_map(|invitation| {
+            invitation
+                .get("object_id")
+                .and_then(serde_json::Value::as_str)
+        })
         .collect();
     let mut invitation_tests = Vec::new();
     if !invitation_ids.is_empty() {
-        for event in game.catalog.events.iter().filter(|event| !event.quest_id.trim().is_empty()) {
+        for event in game
+            .catalog
+            .events
+            .iter()
+            .filter(|event| !event.quest_id.trim().is_empty())
+        {
             let invitation_id = event
                 .required_object_ids
                 .split(';')
                 .map(str::trim)
                 .find(|id| invitation_ids.contains(id));
-            let Some(invitation_id) = invitation_id else { continue; };
-            let Some(quest) = game.catalog.quests.iter().find(|quest| quest.id == event.quest_id) else { continue; };
+            let Some(invitation_id) = invitation_id else {
+                continue;
+            };
+            let Some(quest) = game
+                .catalog
+                .quests
+                .iter()
+                .find(|quest| quest.id == event.quest_id)
+            else {
+                continue;
+            };
             invitation_tests.push(serde_json::json!({
                 "quest_id": &quest.id,
                 "name": &quest.name,
@@ -2941,12 +2970,11 @@ fn manager_view_payload(
         }
     }
     invitation_tests.sort_by(|left, right| {
-        left.get("name").and_then(serde_json::Value::as_str)
+        left.get("name")
+            .and_then(serde_json::Value::as_str)
             .cmp(&right.get("name").and_then(serde_json::Value::as_str))
     });
-    invitation_tests.dedup_by(|left, right| {
-        left.get("quest_id") == right.get("quest_id")
-    });
+    invitation_tests.dedup_by(|left, right| left.get("quest_id") == right.get("quest_id"));
     let suggested_tests = invitation_tests.iter().take(2).cloned().collect::<Vec<_>>();
     let manager_promises = game
         .manager_promises
@@ -3783,9 +3811,7 @@ fn adjust_characteristic(game: &mut GameState, id: &str, amount: f64) {
             .map(|entry| entry.max_value)
             .unwrap_or(f64::INFINITY),
     );
-    game.player
-        .characteristics
-        .insert(role_id.clone(), value);
+    game.player.characteristics.insert(role_id.clone(), value);
     if game.catalog.resource_roles.recovery.as_deref() == Some(role_id.as_str()) && value <= 0.0 {
         let penalty_days = config_u32(&game.catalog, "exhaustion_recovery_penalty_days", 2);
         game.player.exhaustion_until_day = game
@@ -4637,9 +4663,7 @@ fn event_championship_level(game: &GameState, event: &EventData) -> u32 {
 }
 
 fn event_stamina_cost_and_minimum(game: &GameState, event: &EventData) -> (f64, f64) {
-    if event_is_motorsport(event)
-        && event.tags.split(';').any(|tag| normalized(tag) == "race")
-    {
+    if event_is_motorsport(event) && event.tags.split(';').any(|tag| normalized(tag) == "race") {
         let level = event_championship_level(game, event);
         let base_cost = config_f64(
             &game.catalog,
@@ -4949,8 +4973,7 @@ fn rental_event_error(game: &GameState, event: &EventData, object_id: &str) -> R
     {
         return Err("Insufficient funds for event entry and car rental".into());
     }
-    if event_stamina_minimum > 0.0
-        && characteristic_value(game, "stamina") < event_stamina_minimum
+    if event_stamina_minimum > 0.0 && characteristic_value(game, "stamina") < event_stamina_minimum
     {
         return Err(format!(
             "Not enough stamina to enter '{}': {} required before entry (race cost {}).",
@@ -8654,8 +8677,7 @@ fn advance_one_day(game: &mut GameState) -> Result<(), String> {
         );
         let recovery = if game.player.exhaustion_until_day >= current_day {
             recovery
-                * config_f64(&game.catalog, "exhaustion_recovery_multiplier", 0.5)
-                    .clamp(0.0, 1.0)
+                * config_f64(&game.catalog, "exhaustion_recovery_multiplier", 0.5).clamp(0.0, 1.0)
         } else {
             recovery
         };
@@ -8808,6 +8830,154 @@ fn advance_one_day(game: &mut GameState) -> Result<(), String> {
     Ok(())
 }
 
+/// Private manufacturer test invitations (e.g. the Lister/Maserati FIA GT
+/// tests): completing a configured championship outside the top 3 earns a
+/// number of invitations from marques other than the one whose car the player
+/// raced. Each invitation pins its test race to the calendar.
+fn test_invitation_count(thresholds: &str, position: u32) -> u32 {
+    let mut parsed: Vec<(u32, u32)> = thresholds
+        .split(';')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .filter_map(|entry| {
+            let (max_position, count) = entry.split_once(':')?;
+            Some((
+                max_position.trim().parse::<u32>().ok()?,
+                count.trim().parse::<u32>().ok()?,
+            ))
+        })
+        .collect();
+    parsed.sort_by_key(|(max_position, _)| *max_position);
+    parsed
+        .into_iter()
+        .find(|(max_position, _)| position <= *max_position)
+        .map(|(_, count)| count)
+        .unwrap_or(0)
+}
+
+fn most_raced_car_definition(game: &GameState, quest_id: &str) -> Option<String> {
+    let event_ids: HashSet<&str> = game
+        .catalog
+        .events
+        .iter()
+        .filter(|event| event.quest_id == quest_id)
+        .map(|event| event.id.as_str())
+        .collect();
+    let mut counts: HashMap<String, u32> = HashMap::new();
+    for history in &game.event_history {
+        if !event_ids.contains(history.event_id.as_str()) || history.object_id.trim().is_empty() {
+            continue;
+        }
+        let definition = history_definition_id(game, &history.object_id);
+        *counts.entry(definition).or_insert(0) += 1;
+    }
+    counts
+        .into_iter()
+        .max_by_key(|(_, count)| *count)
+        .map(|(definition, _)| definition)
+}
+
+fn grant_test_invitations(
+    game: &mut GameState,
+    quest: &QuestData,
+    final_position: Option<u32>,
+) -> bool {
+    let Some(position) = final_position else {
+        return false;
+    };
+    if position <= 3 {
+        // Top 3 uses the normal promotion path; no test needed.
+        return false;
+    }
+    let sources = label(&game.catalog, "test_invitation_source_championships", "");
+    if !sources
+        .split(';')
+        .map(str::trim)
+        .any(|id| id.eq_ignore_ascii_case(&quest.id))
+    {
+        return false;
+    }
+    let thresholds = label(&game.catalog, "test_invitation_thresholds", "10:1;7:2;4:3");
+    let invite_count = test_invitation_count(&thresholds, position);
+    if invite_count == 0 {
+        return false;
+    }
+    // The marque whose car the player raced most keeps its invitation to
+    // itself: they already know what the driver can do in their car.
+    let raced_car = most_raced_car_definition(game, &quest.id);
+    let blocked_by = label(&game.catalog, "test_invitation_blocked_by", "");
+    let blocked_invitation = blocked_by
+        .split(';')
+        .map(str::trim)
+        .filter(|pair| !pair.is_empty())
+        .find_map(|pair| {
+            let (invitation_id, car_id) = pair.split_once('=')?;
+            (raced_car.as_deref() == Some(car_id.trim())).then(|| invitation_id.trim().to_string())
+        });
+    let candidates: Vec<ObjectData> = game
+        .catalog
+        .objects
+        .iter()
+        .filter(|object| object.object_type.eq_ignore_ascii_case("invitation"))
+        .filter(|object| {
+            !game
+                .player
+                .inventory
+                .iter()
+                .any(|owned| owned_matches_definition(owned, &object.id))
+        })
+        .filter(|object| blocked_invitation.as_deref() != Some(object.id.as_str()))
+        .cloned()
+        .collect();
+    let mut granted_tests: Vec<String> = Vec::new();
+    let mut changed = false;
+    for invitation in candidates.into_iter().take(invite_count as usize) {
+        if let Some(test_event) = game
+            .catalog
+            .events
+            .iter()
+            .find(|event| {
+                event
+                    .required_object_ids
+                    .split(';')
+                    .map(str::trim)
+                    .any(|id| id == invitation.id)
+            })
+            .cloned()
+        {
+            if !game.alarm_event_ids.iter().any(|id| id == &test_event.id) {
+                game.alarm_event_ids.push(test_event.id.clone());
+            }
+            granted_tests.push(test_event.name.clone());
+        }
+        let mut owned = build_owned_object(&invitation, game, false, 0);
+        owned.purchase_day = game.current_day;
+        game.player.inventory.push(owned);
+        changed = true;
+    }
+    if changed {
+        let message = if granted_tests.is_empty() {
+            "Your manager arranged private manufacturer tests; check the event calendar."
+                .to_string()
+        } else {
+            format!(
+                "Your manager arranged private tests with: {}. They have been added to your calendar.",
+                granted_tests.join(", ")
+            )
+        };
+        game.pending_alerts.push(GameAlert {
+            id: format!("test_invitation_{}_{}", quest.id, game.current_day),
+            title: "Private test invitation".into(),
+            message,
+        });
+        log_event(
+            game,
+            format!("Private test invitations earned after {}", quest.name),
+        );
+    }
+    changed
+}
+
 fn grant_championship_completion_objects(
     game: &mut GameState,
     quest: &QuestData,
@@ -8843,7 +9013,9 @@ fn grant_championship_completion_objects(
             None => (entry, None),
         };
         if let Some((low, high)) = required_position {
-            let Some(position) = final_position else { continue; };
+            let Some(position) = final_position else {
+                continue;
+            };
             if position < low || position > high {
                 continue;
             }
@@ -8873,10 +9045,7 @@ fn grant_championship_completion_objects(
     }
     if announce && !granted.is_empty() {
         game.pending_alerts.push(GameAlert {
-            id: format!(
-                "championship_objects_{}_{}",
-                quest.id, game.current_day
-            ),
+            id: format!("championship_objects_{}_{}", quest.id, game.current_day),
             title: "Programme access received".into(),
             message: format!(
                 "{} completion unlocked: {}.",
@@ -8971,6 +9140,7 @@ fn record_missed_races(game: &mut GameState, race_day: u32) {
 
 fn sponsor_contract_matches_event(contract: &SponsorContract, event: &EventData) -> bool {
     match contract.scope.to_ascii_lowercase().as_str() {
+        "season" => !contract.target_id.is_empty() && contract.target_id == event.quest_id,
         "year" => true,
         "championship" | "quest" => {
             !contract.target_id.is_empty() && contract.target_id == event.quest_id
@@ -8992,7 +9162,8 @@ fn review_sponsor_contracts(game: &mut GameState, quest_id: &str, final_position
     let mut alerts = Vec::new();
     let contracts = game.sponsor_contracts.clone();
     for (index, snapshot) in contracts.iter().enumerate() {
-        if !snapshot.scope.eq_ignore_ascii_case("championship")
+        if !(snapshot.scope.eq_ignore_ascii_case("season")
+            || snapshot.scope.eq_ignore_ascii_case("championship"))
             || snapshot.target_id != quest_id
             || snapshot.renewal_top_position == 0
             || snapshot.last_review_day == current_day
@@ -10358,7 +10529,7 @@ fn sponsor_contract_start_day(game: &GameState, scope: &str, target_id: &str) ->
             .saturating_mul(game.days_per_year)
             .saturating_add(1);
     }
-    if scope.eq_ignore_ascii_case("championship") {
+    if scope.eq_ignore_ascii_case("championship") || scope.eq_ignore_ascii_case("season") {
         let current_day = (game.current_day.saturating_sub(1) % game.days_per_year) + 1;
         let started = game.catalog.events.iter().any(|event| {
             event.quest_id == target_id && event.day_of_year > 0 && event.day_of_year <= current_day
@@ -10373,6 +10544,15 @@ fn sponsor_contract_start_day(game: &GameState, scope: &str, target_id: &str) ->
 }
 
 fn sponsor_contract_expiry(game: &GameState, scope: &str, target_id: &str, starts_day: u32) -> u32 {
+    if scope.eq_ignore_ascii_case("season") {
+        // A season programme runs to the end of the activation calendar year:
+        // the loaned car and money remain usable for the rest of the season,
+        // even after the primary championship's final round.
+        let days_per_year = game.days_per_year.max(1);
+        return ((starts_day.saturating_sub(1)) / days_per_year) * days_per_year
+            + days_per_year
+            + 1;
+    }
     if scope.eq_ignore_ascii_case("year") || scope.eq_ignore_ascii_case("career") {
         return starts_day.saturating_add(game.days_per_year);
     }
@@ -10482,6 +10662,14 @@ fn apply_sponsor_agreement(
         .and_then(serde_json::Value::as_str)
         .unwrap_or("race")
         .to_string();
+    // The negotiation plugin models the merged scope as a year-long deal; the
+    // stored contract records it as a season programme anchored to a target.
+    let contract_scope =
+        if scope.eq_ignore_ascii_case("year") || scope.eq_ignore_ascii_case("season") {
+            "season".to_string()
+        } else {
+            scope.clone()
+        };
     let mut target_id = agreement
         .get("target_id")
         .and_then(serde_json::Value::as_str)
@@ -10492,7 +10680,10 @@ fn apply_sponsor_agreement(
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default()
         .to_string();
-    if scope.eq_ignore_ascii_case("championship") || scope.eq_ignore_ascii_case("quest") {
+    if contract_scope.eq_ignore_ascii_case("championship")
+        || contract_scope.eq_ignore_ascii_case("quest")
+        || contract_scope.eq_ignore_ascii_case("season")
+    {
         target_id = game
             .catalog
             .quests
@@ -10546,7 +10737,7 @@ fn apply_sponsor_agreement(
         Some(value) => dnf_penalty.min(value / 2.0),
         None => dnf_penalty,
     };
-    let starts_day = sponsor_contract_start_day(game, &scope, &target_id);
+    let starts_day = sponsor_contract_start_day(game, &contract_scope, &target_id);
     if starts_day <= game.current_day {
         adjust_characteristic(game, "budget", initial_money);
         award_sponsor_charisma(game, initial_money);
@@ -10581,7 +10772,8 @@ fn apply_sponsor_agreement(
                 .find(|object| object.id == car_object_id)
                 .cloned()
             {
-                let expires_day = sponsor_contract_expiry(game, &scope, &target_id, starts_day);
+                let expires_day =
+                    sponsor_contract_expiry(game, &contract_scope, &target_id, starts_day);
                 let mut loaned = build_owned_object(&definition, game, true, expires_day);
                 loaned.unavailable_until_day = starts_day;
                 game.player.inventory.push(loaned);
@@ -10589,7 +10781,7 @@ fn apply_sponsor_agreement(
             grant_sponsored_vehicle_prerequisites(game, &car_object_id, starts_day);
         }
     }
-    let expires_day = sponsor_contract_expiry(game, &scope, &target_id, starts_day);
+    let expires_day = sponsor_contract_expiry(game, &contract_scope, &target_id, starts_day);
     let contract = SponsorContract {
         id: format!(
             "sponsor_contract_{}_{}",
@@ -10599,7 +10791,7 @@ fn apply_sponsor_agreement(
         sponsor_id,
         sponsor_name: sponsor_name.clone(),
         sponsor_tier,
-        scope: scope.clone(),
+        scope: contract_scope.clone(),
         race_tier: agreement
             .get("race_tier")
             .and_then(serde_json::Value::as_str)
@@ -11086,16 +11278,18 @@ fn open_sponsor_negotiation(
         .find(|event| event.id == event_id && event.event_type.eq_ignore_ascii_case("sponsor"))
         .map(|event| {
             if event.payout_freq_unit.eq_ignore_ascii_case("year") {
-                "year"
+                "season"
             } else {
-                "championship"
+                "season"
             }
         })
         .unwrap_or("race");
     let scope = scope_override
         .as_deref()
-        .filter(|value| matches!(*value, "race" | "championship" | "year" | "career"))
+        .filter(|value| matches!(*value, "race" | "season" | "career"))
         .unwrap_or(default_scope);
+    // The negotiation plugin models the merged scope as a year-long deal.
+    let plugin_scope = if scope == "season" { "year" } else { scope };
     let default_race_tier = game
         .catalog
         .events
@@ -11140,7 +11334,7 @@ fn open_sponsor_negotiation(
             let sponsor_target = event.sponsor_quest_id.trim();
             if !sponsor_target.is_empty() {
                 sponsor_target.to_string()
-            } else if scope == "championship" {
+            } else if scope == "championship" || scope == "season" {
                 event.quest_id.clone()
             } else {
                 event.id.clone()
@@ -11173,6 +11367,32 @@ fn open_sponsor_negotiation(
     let target_name = target_name_override
         .filter(|value| !value.trim().is_empty())
         .unwrap_or(default_target_name);
+    if scope == "championship" || scope == "season" {
+        // Private manufacturer tests are invitation-only races, not
+        // sponsorable properties.
+        let invitation_ids: HashSet<&str> = game
+            .catalog
+            .objects
+            .iter()
+            .filter(|object| object.object_type.eq_ignore_ascii_case("invitation"))
+            .map(|object| object.id.as_str())
+            .collect();
+        let is_private_test = game
+            .catalog
+            .events
+            .iter()
+            .filter(|event| event.quest_id == target_id)
+            .any(|event| {
+                event
+                    .required_object_ids
+                    .split(';')
+                    .map(str::trim)
+                    .any(|id| invitation_ids.contains(id))
+            });
+        if is_private_test {
+            return Err("Private test events cannot be sponsored.".into());
+        }
+    }
     let stamina_cost = 8.0 + (roll(&mut game) * 9.0).floor();
     require_resource(
         &game,
@@ -11238,7 +11458,7 @@ fn open_sponsor_negotiation(
                 "--race-tier",
                 race_tier,
                 "--scope",
-                scope,
+                plugin_scope,
                 "--target-id",
                 &target_id,
                 "--target-name",
@@ -12173,12 +12393,8 @@ fn resolve_event_result_in_place(
             .find(|quest| quest.id == event.quest_id)
             .cloned()
         {
-            grant_championship_completion_objects(
-                game,
-                &quest,
-                final_championship_position,
-                true,
-            );
+            grant_championship_completion_objects(game, &quest, final_championship_position, true);
+            grant_test_invitations(game, &quest, final_championship_position);
         }
     }
     if let Some(position) = final_championship_position.filter(|position| *position <= 3) {
@@ -16695,16 +16911,15 @@ mod tests {
     use super::{
         adjust_characteristic, advance_day, advance_one_day, apply_bound_effects,
         apply_event_effects, apply_numeric_modifier_target, backfill_achievement_history,
-        build_owned_object,
-        buy_object_for_sim, calculate_championship_standings, capture_frozen_definitions,
-        championship_round_awards_points, compact_overlay_payload, configured_position_reward,
-        characteristic_value, consume_manager_sponsor_offer, dataset_car_id,
-        dynamic_cost_amount, event_allows_any_vehicle, event_reward,
-        event_entry_eligibility, event_stamina_cost_and_minimum, grant_championship_completion_objects,
-        hydrate_overlay_payload, is_exhausted, legal_event_ids,
-        mark_event_services_needed, mark_object_service_needed, missing_object_prerequisites,
-        new_game_seeded, normalized, object_requirement_error, perform_event_for_sim_with_policy,
-        process_obligations, queue_progression_alert, refresh_manager_sponsor_offers,
+        build_owned_object, buy_object_for_sim, calculate_championship_standings,
+        capture_frozen_definitions, championship_round_awards_points, characteristic_value,
+        compact_overlay_payload, configured_position_reward, consume_manager_sponsor_offer,
+        dataset_car_id, dynamic_cost_amount, event_allows_any_vehicle, event_entry_eligibility,
+        event_reward, event_stamina_cost_and_minimum, grant_championship_completion_objects,
+        hydrate_overlay_payload, is_exhausted, legal_event_ids, mark_event_services_needed,
+        mark_object_service_needed, missing_object_prerequisites, new_game_seeded, normalized,
+        object_requirement_error, perform_event_for_sim_with_policy, process_obligations,
+        queue_progression_alert, refresh_manager_sponsor_offers,
         resolve_encounter_for_sim_with_policy, rounded_cost, run_status, sell_object_for_sim,
         validate_event_entry, validate_player_started_event, validate_requirement_binding,
         ActiveEvent, ChampionshipCompetitor, ChampionshipResult, QuestMembership, RunStatus,
@@ -17531,11 +17746,7 @@ mod tests {
             quest_id: "maserati_gt_test_championship".into(),
             joined_day: 326,
         });
-        for id in [
-            "license_international_b",
-            "helmet",
-            "maserati_invitation",
-        ] {
+        for id in ["license_international_b", "helmet", "maserati_invitation"] {
             let definition = game
                 .catalog
                 .objects
@@ -17548,9 +17759,7 @@ mod tests {
         }
         let options = event_entry_eligibility(&game, "maserati_gt_test");
         assert!(options.iter().any(|option| {
-            option.rented
-                && option.available
-                && option.selection_id == "maserati_mc12_gt1_test_car"
+            option.rented && option.available && option.selection_id == "maserati_mc12_gt1_test_car"
         }));
 
         let quest = game
