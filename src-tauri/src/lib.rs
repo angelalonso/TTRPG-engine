@@ -8362,6 +8362,37 @@ fn join_quest_in_place(game: &mut GameState, quest_id: &str) -> Result<(), Strin
             quest.name, quest.required_license_id
         ));
     }
+    // Championship regulations require the personal racing kit before a
+    // driver can enrol; the kit list is dataset configuration.
+    let join_required_objects = label(&game.catalog, "championship_join_required_object_ids", "");
+    if quest.quest_type.eq_ignore_ascii_case("championship")
+        && !join_required_objects.trim().is_empty()
+    {
+        let missing: Vec<String> = join_required_objects
+            .split(';')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .filter(|id| {
+                !game
+                    .player
+                    .inventory
+                    .iter()
+                    .any(|owned| owned_satisfies_requirement_id(game, owned, id))
+            })
+            .map(|id| {
+                required_object_definition(game, id)
+                    .map(|definition| definition.name.clone())
+                    .unwrap_or_else(|| id.to_string())
+            })
+            .collect();
+        if !missing.is_empty() {
+            return Err(format!(
+                "Cannot join '{}': the championship regulations require the racing kit. Missing: {}.",
+                quest.name,
+                missing.join(", ")
+            ));
+        }
+    }
     if quest.join_fee > 0.0 && characteristic_value(game, "budget") < quest.join_fee {
         return Err("Insufficient funds to join quest".into());
     }

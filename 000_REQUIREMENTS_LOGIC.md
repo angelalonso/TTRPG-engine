@@ -757,6 +757,13 @@ championship's final classification. Legacy `year` and `championship`
 contracts from earlier saves keep their original behaviour until they expire.
 Race and career/factory scopes are unchanged.
 
+Joining a championship requires the personal racing kit (helmet, track suit,
+gloves, racing boots), configured through
+`championship_join_required_object_ids` and satisfied through the same
+requirement-group chain as the readiness indicator, so any owned item of the
+right group counts. The need for gear and money therefore comes from the game
+rules rather than from scenario goals.
+
 Manager-arranged professional offers are filtered through the same licence,
 object, and manager-type requirement checks used for direct event entry. They
 are ordered by configured next-step route first, then season-cost coverage as

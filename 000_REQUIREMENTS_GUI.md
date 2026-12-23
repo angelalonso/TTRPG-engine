@@ -684,7 +684,10 @@ limit, such as `Licence International C and lower`, matching the normal
 eligibility visibility rules. When checked it states that all configured
 championships are shown.
 
-Joining is blocked when requirements are missing. Pending sponsor or other
+Joining is blocked when requirements are missing, including the championship
+regulations' racing kit (helmet, track suit, gloves, racing boots by default):
+the join error lists the missing kit items so the player knows what to buy
+first. Pending sponsor or other
 requirements use a neutral warning presentation rather than the joined-state
 highlight.
 
