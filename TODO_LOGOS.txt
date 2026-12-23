@@ -1,0 +1,111 @@
+TODO — LOGOS / BRAND ASSETS
+
+Status: all sponsors.csv rows currently point to their own logo file.
+The remaining logo work is mostly on sponsor activities and future programme content.
+
+1) Sponsor activity logos — event logo_image_path is currently empty (required)
+
+These are the manager/sponsor activity rows. Add a dedicated brand logo and set
+the event row's logo_image_path.
+
+- act_sponsor_honda_civic_national — Honda Civic National Championship Sponsor
+  target: ./img/act_sponsor_honda_civic_national_logo.jpeg
+- act_sponsor_honda_civic_club — Honda Civic Club Championship Sponsor
+  target: ./img/act_sponsor_honda_civic_club_logo.jpeg
+- act_sponsor_ford_fiesta_national — Ford Fiesta National Championship Sponsor
+  target: ./img/act_sponsor_ford_fiesta_national_logo.jpeg
+- act_sponsor_ford_fiesta_club — Ford Fiesta Club Championship Sponsor
+  target: ./img/act_sponsor_ford_fiesta_club_logo.jpeg
+- act_sponsor_hot_hatch_club — Hot Hatch Club Championship Sponsor
+  target: ./img/act_sponsor_hot_hatch_club_logo.jpeg
+- act_sponsor_fia_ngt — FIA N-GT Championship Manager Sponsorship
+  target: ./img/act_sponsor_fia_ngt_logo.jpeg
+- act_sponsor_fia_gt — FIA GT Championship Manager Sponsorship
+  target: ./img/act_sponsor_fia_gt_logo.jpeg
+- act_sponsor_formula_ford — Formula Ford National Championship Sponsor
+  target: ./img/act_sponsor_formula_ford_logo.jpeg
+- act_sponsor_hot_hatch_300 — Hot Hatch 300 Championship Sponsor
+  target: ./img/act_sponsor_hot_hatch_300_logo.jpeg
+- act_sponsor_caterham — Caterham Championship Sponsor
+  target: ./img/act_sponsor_caterham_logo.jpeg
+- act_sponsor_radical — Radical SR3 Championship Sponsor
+  target: ./img/act_sponsor_radical_logo.jpeg
+- act_sponsor_porsche_cup — Porsche Cup Championship Sponsor
+  target: ./img/act_sponsor_porsche_cup_logo.jpeg
+- act_sponsor_btcc — BTCC Championship Sponsor
+  target: ./img/act_sponsor_btcc_logo.jpeg
+- act_sponsor_british_gto — British GTO Championship Sponsor
+  target: ./img/act_sponsor_british_gto_logo.jpeg
+
+2) Event/brand logos — optional but useful
+
+These events currently have no event logo_image_path. They are not strictly
+required to run the game, but they would improve the event detail views.
+
+Social events:
+- honda_civic_enthusiasts_meet — Honda Civic Enthusiasts Meet
+  target: ./img/honda_civic_enthusiasts_meet_logo.jpeg
+- hot_hatch_enthusiasts_meet — Hot Hatch Enthusiasts Meet
+  target: ./img/hot_hatch_enthusiasts_meet_logo.jpeg
+- goodwood_festival_of_speed — Goodwood Festival of Speed
+  target: ./img/goodwood_festival_of_speed_logo.jpeg
+
+Trade/finance activities:
+- market_flipping — Market flipping
+  target: ./img/market_flipping_logo.jpeg
+- formation — Formation
+  target: ./img/formation_logo.jpeg
+- high_risk_crypto_trade — High-Risk Crypto Trade
+  target: ./img/high_risk_crypto_trade_logo.jpeg
+- act_bank_loan — Bank Loan
+  target: ./img/act_bank_loan_logo.jpeg
+- act_personal_loan — Subprime Online Loan
+  target: ./img/act_personal_loan_logo.jpeg
+
+3) Shared organiser logos — review whether these should remain shared
+
+These championships deliberately reuse a generic organiser image. If they
+should each have their own organiser brand, create dedicated artwork.
+
+Using ./img/westuk_club.jpeg:
+- caterham_championship — Caterham Championship
+- formula_ford_championship — Formula Ford Championship
+- radical_sr3_championship — Radical SR3 Championship
+
+Using ./img/royal_club.jpeg:
+- porsche_cup_championship — Porsche Cup Championship
+- btcc_1997 — BTCC 1997
+- british_gto_championship — British GTO Championship
+
+4) Planned manufacturer programmes — not in the dataset yet
+
+These will need sponsor programme logos, test-event logos, and possibly
+invitation/championship artwork when the EXPERIENCE adaptation is implemented.
+
+- Maserati MC12 programme
+- Lister Storm programme
+- Lamborghini Murcielago R-GT programme
+- Saleen S7-R programme
+- Prodrive / Ferrari 550 programme
+- Chrysler Viper GTS-R programme
+- Ferrari 575 factory programme
+
+Suggested asset prefixes:
+- ./img/maserati_motorsport_logo.jpeg
+- ./img/lister_motorsport_logo.jpeg
+- ./img/lamborghini_motorsport_logo.jpeg
+- ./img/saleen_motorsport_logo.jpeg
+- ./img/prodrive_motorsport_logo.jpeg
+- ./img/viper_motorsport_logo.jpeg
+- ./img/ferrari_motorsport_logo.jpeg
+
+5) Existing placeholder artwork — not logos, listed for later cleanup
+
+These are event/race images using ./img/event_placeholder.svg. They do not
+block gameplay, but they are placeholders rather than real venue artwork.
+
+- Social: honda_civic_enthusiasts_meet, hot_hatch_enthusiasts_meet
+- Sponsor activities: all act_sponsor_* rows
+- Porsche Cup and FIA N-GT / FIA GT test days, preludes, and several rounds
+- BTCC 1997 rounds
+- Several Radical/Porsche/FIA rounds at Spa, Monza, Brno, Hockenheim, etc.

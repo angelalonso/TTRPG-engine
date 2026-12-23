@@ -116,6 +116,51 @@ class Gtr2CareerProgressionRequirementTests(unittest.TestCase):
                 self.assertIn(retainer, html)
                 self.assertNotIn(">Permanent<", html)
 
+    def test_fia_gt_manufacturer_invitation_and_test_chain_is_configured(self):
+        objects = {row["id"]: row for row in rows("objects.csv")}
+        quests = {row["id"]: row for row in rows("quests.csv")}
+        events = {row["id"]: row for row in rows("events.csv")}
+        sponsors = {row["id"]: row for row in rows("sponsors.csv")}
+        expected = {
+            "maserati_invitation": ("maserati_gt_test", "maserati_mc12_gt1", "maserati_fia_gt_programme"),
+            "lister_invitation": ("lister_gt_test", "lister_storm_gt", "lister_fia_gt_programme"),
+            "lamborghini_invitation": ("lamborghini_gt_test", "lamborghini_murcielago_r_gt", "lamborghini_fia_gt_programme"),
+            "saleen_invitation": ("saleen_gt_test", "saleen_s7_r", "saleen_fia_gt_programme"),
+            "prodrive_invitation": ("prodrive_gt_test", "ferrari_f550", "prodrive_fia_gt_programme"),
+            "viper_invitation": ("viper_gt_test", "chrysler_viper_gts_r", "viper_fia_gt_programme"),
+        }
+        completion = quests["fia_gt_championship"]["completion_object_ids"].split(";")
+        for invitation, (event_id, car_id, sponsor_id) in expected.items():
+            with self.subTest(invitation=invitation):
+                self.assertIn(invitation, completion)
+                event = events[event_id]
+                required = event["required_object_ids"].split(";")
+                self.assertIn(invitation, required)
+                self.assertIn(f"{car_id}_test_car", required)
+                test_car = objects[f"{car_id}_test_car"]
+                self.assertEqual(test_car["transfer_policy"], "rental")
+                self.assertEqual(test_car["rental_cost"], "0")
+                quest = quests[event["quest_id"]]
+                self.assertEqual(quest["progression_step"], "5")
+                sponsor = sponsors[sponsor_id]
+                self.assertEqual(sponsor["target_championship_id"], "fia_gt_championship")
+                self.assertEqual(sponsor["target_car_object_id"], car_id)
+                self.assertEqual(sponsor["feeder_championship_id"], event["quest_id"])
+                self.assertEqual(sponsor["feeder_position_car_object_ids"], f"1:{car_id}")
+                self.assertEqual(
+                    quests[event["quest_id"]]["completion_object_ids"],
+                    f"1:{invitation.removesuffix('_invitation')}_fia_gt_seat_entitlement",
+                )
+
+        ferrari = sponsors["ferrari_575_factory_programme"]
+        self.assertEqual(ferrari["feeder_championship_id"], "fia_n_gt_championship")
+        self.assertEqual(ferrari["feeder_car_object_id"], "ferrari_360")
+        self.assertEqual(ferrari["target_car_object_id"], "ferrari_f575")
+        self.assertEqual(
+            quests["fia_n_gt_championship"]["completion_object_ids"],
+            "1:ferrari_fia_gt_seat_entitlement",
+        )
+
     def test_event_csv_rows_have_no_unmapped_columns(self):
         with (DATASET / "events.csv").open(encoding="utf-8", newline="") as handle:
             reader = csv.reader(handle)

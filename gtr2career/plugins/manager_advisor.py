@@ -602,6 +602,46 @@ def render_offer_list(payload: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def render_invitations(payload: dict[str, Any]) -> str:
+    invitations = payload.get("invitations") or []
+    tests = payload.get("invitation_tests") or []
+    suggested = payload.get("suggested_tests") or []
+    if not invitations and not tests:
+        return ""
+    lines = ['<section class="panel manager-invitations">', '  <h2>Manufacturer invitations</h2>']
+    if invitations:
+        lines.append('  <ul class="route-list">')
+        for invitation in invitations:
+            lines.append("    <li>")
+            lines.append(f"      <strong>{escape(invitation.get('name') or invitation.get('object_id') or 'Invitation')}</strong>")
+            lines.append("      <small>FIA GT manufacturer invitation</small>")
+            lines.append("    </li>")
+        lines.append("  </ul>")
+    else:
+        lines.append('  <p class="empty">No manufacturer invitations are currently held.</p>')
+    if suggested:
+        lines.append("  <h3>Manager suggests</h3>")
+        lines.append('  <ul class="route-list">')
+        for test in suggested:
+            lines.append("    <li>")
+            lines.append(f"      <strong>{escape(test.get('name') or test.get('quest_id') or 'Factory test')}</strong>")
+            lines.append(f"      <small>Invitation test · level {escape(test.get('level') or 5)}</small>")
+            lines.append("    </li>")
+        lines.append("  </ul>")
+    if tests:
+        remaining = [test for test in tests if test not in suggested]
+        if remaining:
+            lines.append("  <h3>Other invitation tests</h3>")
+            lines.append('  <ul class="route-list">')
+            for test in remaining:
+                lines.append("    <li>")
+                lines.append(f"      <strong>{escape(test.get('name') or test.get('quest_id') or 'Factory test')}</strong>")
+                lines.append("    </li>")
+            lines.append("  </ul>")
+    lines.append("</section>")
+    return "\n".join(lines)
+
+
 def render_promises(payload: dict[str, Any]) -> str:
     promises = payload.get("manager_promises") or []
     if not promises:
@@ -1215,6 +1255,7 @@ def render_focus_html(payload: dict[str, Any]) -> str:
         </div>
       </header>
 {coverage}
+{render_invitations(payload)}
       <div class="manager-layout">
         <section class="panel">
           <h2>Next step</h2>
@@ -1298,6 +1339,7 @@ def render_html(payload: dict[str, Any]) -> str:
         </div>
       </header>
 {coverage}
+{render_invitations(payload)}
       <div class="manager-layout">
         <section class="panel">
           <h2>Current path</h2>

@@ -10,6 +10,7 @@ use ttrpg_engine_lib::rl::{
 enum Request {
     Actions,
     Observation,
+    TrainingObservation,
     Checkpoint,
     Restore {
         checkpoint: RlCheckpoint,
@@ -173,6 +174,10 @@ fn run() -> Result<(), String> {
                 observation: environment.observation(),
                 info: environment.episode_info(),
             },
+            Ok(Request::TrainingObservation) => Response::Observation {
+                observation: environment.training_observation(),
+                info: environment.episode_info(),
+            },
             Ok(Request::Checkpoint) => Response::Checkpoint {
                 checkpoint: environment.checkpoint(),
             },
@@ -188,7 +193,7 @@ fn run() -> Result<(), String> {
                 environment =
                     RlEnvironment::new(environment.state().dataset_path.clone(), seed, config);
                 Response::Observation {
-                    observation: environment.observation(),
+                    observation: environment.training_observation(),
                     info: environment.episode_info(),
                 }
             }

@@ -2261,6 +2261,7 @@ export const App: React.FC = () => {
   const renderDealer = () => {
     const availableMarketTypes = Array.from(new Set(
       catalog.objects
+        .filter((object) => !marketHiddenObjectIds.has(object.id))
         .map(catalogObjectType)
         .filter((type) => type && type.toLowerCase() !== 'achievements'),
     ));
@@ -2910,7 +2911,7 @@ export const App: React.FC = () => {
                 )}
               </>
             )}
-            {!event.quest_id && eventEligibility[event.id]?.some((option) => option.rented) && (
+            {eventEligibility[event.id]?.some((option) => option.rented && option.available) && (
               <button type="button" disabled={currentDay !== event.day_of_year} onClick={() => setRentalEventId(event.id)}>
                 Rent a car
               </button>

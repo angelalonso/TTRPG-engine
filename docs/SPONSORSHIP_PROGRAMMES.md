@@ -459,7 +459,28 @@ manager-arranged offer coverage for that target to recommend hiring or
 upgrading a manager only when the configured coverage threshold is met and the
 current manager scope cannot reach the target.
 
-### Combination I: corporate-group or cross-brand scholarship
+### Manufacturer FIA GT invitation and test ladder
+
+Completing an FIA GT season grants manufacturer invitations regardless of final
+position. The manager view lists the held invitations and suggests two matching
+tests. Each test is a one-round championship gated by its invitation and uses the
+manufacturer's temporary test car.
+
+Current invitation-test programmes:
+
+- Maserati MC12;
+- Lister Storm;
+- Lamborghini Murcielago R-GT;
+- Saleen S7-R;
+- Prodrive / Ferrari 550;
+- Chrysler Viper GTS-R.
+
+Winning the test grants that manufacturer's FIA GT seat entitlement and enables
+the corresponding manager programme. Ferrari is handled separately: winning FIA
+N-GT with the Ferrari 360 grants the Ferrari 575 FIA GT factory programme, with
+no Ferrari 550-style test. The Prodrive/Ferrari 550 chain remains the invitation
+test chain.
+
 
 **Purpose:** Connect brands that share ownership or technical relationships
 without pretending that every brand has a direct factory ladder.

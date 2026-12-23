@@ -749,6 +749,8 @@ pub struct QuestData {
     #[serde(default)]
     pub championship_rewards: String,
     #[serde(default)]
+    pub completion_object_ids: String,
+    #[serde(default)]
     pub driver_names: String,
     #[serde(default = "default_trophy_level")]
     pub level: u32,

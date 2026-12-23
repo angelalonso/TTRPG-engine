@@ -86,7 +86,7 @@ class Gtr2CareerEnv(_GymEnv):
         self._actions = self._request({"op": "actions"})["actions"]
         self.action_definitions = tuple(self._actions)
         self._characteristic_keys: list[str] = []
-        initial = self._request({"op": "observation"})["observation"]
+        initial = self._request({"op": "training_observation"})["observation"]
         self._characteristic_keys = sorted(initial["characteristics"])
         self.action_space = gym.spaces.Discrete(len(self._actions))
         self.observation_space = gym.spaces.Dict(
@@ -175,7 +175,7 @@ class Gtr2CareerEnv(_GymEnv):
     def action_masks(self):
         """Return the current mask for sb3-contrib's MaskablePPO."""
         if not hasattr(self, "_last_action_mask"):
-            raw = self._request({"op": "observation"})["observation"]
+            raw = self._request({"op": "training_observation"})["observation"]
             self._last_action_mask = self._observation(raw)["action_mask"]
         return self._last_action_mask.astype(bool)
 

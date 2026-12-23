@@ -147,3 +147,9 @@ radical_sr3_championship,Radical SR3 Championship,7,radical_championship_round_5
 radical_sr3_championship,Radical SR3 Championship,8,radical_championship_round_6,Radical SR3 Championship Rd. 8 - Round 6: Croft,265,900,6000,radical;helmet,yes
 radical_sr3_championship,Radical SR3 Championship,9,radical_championship_round_7,Radical SR3 Championship Rd. 9 - Round 7: Castle Combe Modern,279,900,6000,radical;helmet,yes
 radical_sr3_championship,Radical SR3 Championship,10,radical_championship_round_8,Radical SR3 Championship Rd. 10 - Round 8: Bahrain,321,900,6000,radical;helmet,yes
+maserati_gt_test_championship,Maserati FIA GT Test,1,maserati_gt_test,Maserati FIA GT Test — Mugello,326,0,0,maserati_mc12_gt1_test_car;helmet,yes
+lister_gt_test_championship,Lister FIA GT Test,1,lister_gt_test,Lister FIA GT Test — Silverstone,328,0,0,lister_storm_gt_test_car;helmet,yes
+lamborghini_gt_test_championship,Lamborghini FIA GT Test,1,lamborghini_gt_test,Lamborghini FIA GT Test — Vallelunga,330,0,0,lamborghini_murcielago_r_gt_test_car;helmet,yes
+saleen_gt_test_championship,Saleen FIA GT Test,1,saleen_gt_test,Saleen FIA GT Test — Sebring,332,0,0,saleen_s7_r_test_car;helmet,yes
+prodrive_gt_test_championship,Prodrive Ferrari FIA GT Test,1,prodrive_gt_test,Prodrive Ferrari FIA GT Test — Silverstone,334,0,0,ferrari_f550_test_car;helmet,yes
+viper_gt_test_championship,Chrysler Viper FIA GT Test,1,viper_gt_test,Chrysler Viper FIA GT Test — Sebring,336,0,0,chrysler_viper_gts_r_test_car;helmet,yes

@@ -680,6 +680,8 @@ pub struct Player {
     #[serde(default)]
     pub sickness_salary_blocked_until_day: Option<u32>,
     #[serde(default)]
+    pub exhaustion_until_day: u32,
+    #[serde(default)]
     pub budget_negative_since_day: Option<u32>,
     #[serde(default)]
     pub budget_negative_grace_days: Option<u32>,
@@ -2895,6 +2897,57 @@ fn manager_view_payload(
             }))
         })
         .collect::<Vec<_>>();
+    let invitations = game
+        .player
+        .inventory
+        .iter()
+        .filter(|object| object.object_type.eq_ignore_ascii_case("invitation"))
+        .map(|object| {
+            serde_json::json!({
+                "id": &object.id,
+                "object_id": &object.definition_id,
+                "name": &object.name,
+                "description_html": &object.description_html,
+                "image_path": game
+                    .catalog
+                    .object(&object.definition_id)
+                    .map(|definition| definition.image_path.clone())
+                    .unwrap_or_default(),
+            })
+        })
+        .collect::<Vec<_>>();
+    let invitation_ids: HashSet<&str> = invitations
+        .iter()
+        .filter_map(|invitation| invitation.get("object_id").and_then(serde_json::Value::as_str))
+        .collect();
+    let mut invitation_tests = Vec::new();
+    if !invitation_ids.is_empty() {
+        for event in game.catalog.events.iter().filter(|event| !event.quest_id.trim().is_empty()) {
+            let invitation_id = event
+                .required_object_ids
+                .split(';')
+                .map(str::trim)
+                .find(|id| invitation_ids.contains(id));
+            let Some(invitation_id) = invitation_id else { continue; };
+            let Some(quest) = game.catalog.quests.iter().find(|quest| quest.id == event.quest_id) else { continue; };
+            invitation_tests.push(serde_json::json!({
+                "quest_id": &quest.id,
+                "name": &quest.name,
+                "invitation_id": invitation_id,
+                "event_id": &event.id,
+                "day_of_year": event.day_of_year,
+                "level": quest.progression_step.unwrap_or(quest.level),
+            }));
+        }
+    }
+    invitation_tests.sort_by(|left, right| {
+        left.get("name").and_then(serde_json::Value::as_str)
+            .cmp(&right.get("name").and_then(serde_json::Value::as_str))
+    });
+    invitation_tests.dedup_by(|left, right| {
+        left.get("quest_id") == right.get("quest_id")
+    });
+    let suggested_tests = invitation_tests.iter().take(2).cloned().collect::<Vec<_>>();
     let manager_promises = game
         .manager_promises
         .iter()
@@ -3061,6 +3114,9 @@ fn manager_view_payload(
         "edges": edges,
         "applicable_edges": applicable,
         "manager_offers": manager_offers,
+        "invitations": invitations,
+        "invitation_tests": invitation_tests,
+        "suggested_tests": suggested_tests,
         "manager_promises": manager_promises,
         "sponsor_contracts": sponsor_contracts,
         "achievements": achievements,
@@ -3654,6 +3710,22 @@ pub fn characteristic_value(game: &GameState, id: &str) -> f64 {
         .unwrap_or_default()
 }
 
+fn is_exhausted(game: &GameState) -> bool {
+    game.catalog
+        .resource_roles
+        .recovery
+        .as_ref()
+        .is_some_and(|id| characteristic_value(game, id) <= 0.0)
+}
+
+fn exhausted_error(game: &GameState) -> String {
+    label(
+        &game.catalog,
+        "exhausted_message",
+        "You are exhausted. Rest until stamina recovers before doing anything.",
+    )
+}
+
 fn resource_id<'a>(game: &'a GameState, id: &'a str) -> &'a str {
     match id {
         "budget" => game.catalog.resource_roles.currency.as_deref(),
@@ -3685,7 +3757,7 @@ fn require_resource(
 }
 
 fn adjust_characteristic(game: &mut GameState, id: &str, amount: f64) {
-    let role_id = resource_id(game, id);
+    let role_id = resource_id(game, id).to_string();
     let amount = if normalized(&role_id) == "xp"
         && amount > 0.0
         && (game.dataset_path.ends_with("/gtr2career")
@@ -3713,7 +3785,14 @@ fn adjust_characteristic(game: &mut GameState, id: &str, amount: f64) {
     );
     game.player
         .characteristics
-        .insert(role_id.to_string(), value);
+        .insert(role_id.clone(), value);
+    if game.catalog.resource_roles.recovery.as_deref() == Some(role_id.as_str()) && value <= 0.0 {
+        let penalty_days = config_u32(&game.catalog, "exhaustion_recovery_penalty_days", 2);
+        game.player.exhaustion_until_day = game
+            .player
+            .exhaustion_until_day
+            .max(game.current_day.saturating_add(penalty_days));
+    }
 }
 
 fn apply_event_effects(game: &mut GameState, effects: &str) -> Result<(), String> {
@@ -4544,6 +4623,54 @@ fn event_is_motorsport(event: &EventData) -> bool {
         .any(|tag| matches!(normalized(tag).as_str(), "race" | "track_day" | "trackday"))
 }
 
+fn event_championship_level(game: &GameState, event: &EventData) -> u32 {
+    if event.quest_id.trim().is_empty() {
+        return 1;
+    }
+    game.catalog
+        .quests
+        .iter()
+        .find(|quest| quest.id == event.quest_id)
+        .map(|quest| quest.progression_step.unwrap_or(quest.level))
+        .unwrap_or(1)
+        .clamp(1, 5)
+}
+
+fn event_stamina_cost_and_minimum(game: &GameState, event: &EventData) -> (f64, f64) {
+    if event_is_motorsport(event)
+        && event.tags.split(';').any(|tag| normalized(tag) == "race")
+    {
+        let level = event_championship_level(game, event);
+        let base_cost = config_f64(
+            &game.catalog,
+            &format!("race_day_stamina_cost_level_{level}"),
+            config_f64(&game.catalog, "race_day_stamina_cost", 20.0),
+        )
+        .max(0.0);
+        let base_minimum = config_f64(
+            &game.catalog,
+            &format!("race_day_min_stamina_level_{level}"),
+            base_cost,
+        )
+        .max(base_cost);
+        let duration_multiplier = event_duration_days(event).max(1) as f64;
+        (
+            base_cost * duration_multiplier,
+            base_minimum * duration_multiplier,
+        )
+    } else {
+        let cost = event.stamina_cost.max(0.0);
+        (cost, cost)
+    }
+}
+
+fn event_is_track_day(event: &EventData) -> bool {
+    event
+        .tags
+        .split(';')
+        .any(|tag| matches!(normalized(tag).as_str(), "track_day" | "trackday"))
+}
+
 fn event_allows_any_vehicle(game: &GameState, event: &EventData) -> bool {
     let is_track_day = event
         .tags
@@ -4560,13 +4687,6 @@ fn event_allows_any_vehicle(game: &GameState, event: &EventData) -> bool {
                 .is_some_and(|object| object.object_type.eq_ignore_ascii_case("vehicle"))
         });
     (is_track_day && !requires_specific_vehicle) || is_open_race
-}
-
-fn event_is_track_day(event: &EventData) -> bool {
-    event
-        .tags
-        .split(';')
-        .any(|tag| matches!(normalized(tag).as_str(), "track_day" | "trackday"))
 }
 
 fn owns_object_id(game: &GameState, required_id: &str) -> bool {
@@ -4748,6 +4868,9 @@ fn rental_expiry_day(game: &GameState, object_id: &str, entered_day: u32) -> u32
 }
 
 fn rental_event_error(game: &GameState, event: &EventData, object_id: &str) -> Result<f64, String> {
+    if is_exhausted(game) {
+        return Err(exhausted_error(game));
+    }
     validate_requirement_binding(game, "rent", &event.id)?;
     let car = rental_object_for(game, object_id)
         .ok_or_else(|| "The selected object is not configured for rental".to_string())?;
@@ -4788,13 +4911,15 @@ fn rental_event_error(game: &GameState, event: &EventData, object_id: &str) -> R
             event.name, event.required_license_id
         ));
     }
+    if let Some(missing) = missing_event_object_prerequisite(game, event) {
+        return Err(format!(
+            "Cannot enter '{}': required equipment '{}' is missing.",
+            event.name, missing
+        ));
+    }
     if !explicit_rental && event_is_track_day(event) {
-        if let Some(missing) = missing_event_object_prerequisite(game, event) {
-            return Err(format!(
-                "Cannot enter '{}': required equipment '{}' is missing.",
-                event.name, missing
-            ));
-        }
+        // Track days only require the event's configured objects; full race
+        // gear is not required for a rental track-day entry.
     } else if !explicit_rental {
         let missing = race_gear_missing(game);
         if !missing.is_empty() {
@@ -4809,31 +4934,27 @@ fn rental_event_error(game: &GameState, event: &EventData, object_id: &str) -> R
     } else {
         car.price / 25.0
     };
-    let race_event = event.tags.split(';').any(|tag| normalized(tag) == "race");
-    let event_stamina_cost = if race_event {
-        config_f64(&game.catalog, "race_day_stamina_cost", 20.0)
-            * event_duration_days(event).max(1) as f64
-    } else {
-        event.stamina_cost.max(0.0)
-    };
+    let (event_stamina_cost, event_stamina_minimum) = event_stamina_cost_and_minimum(game, event);
     let entry_fee = if sponsor_entry_fee_covered(game, event) {
         0.0
     } else {
         event.entry_fee
     };
     require_resource(game, "budget", entry_fee + rental_cost, "rent a car")?;
-    if event_stamina_cost > 0.0 {
-        require_resource(game, "stamina", event_stamina_cost, "enter this event")?;
+    if event_stamina_minimum > 0.0 {
+        require_resource(game, "stamina", event_stamina_minimum, "enter this event")?;
     }
     if entry_fee + rental_cost > 0.0
         && characteristic_value(game, "budget") < entry_fee + rental_cost
     {
         return Err("Insufficient funds for event entry and car rental".into());
     }
-    if event_stamina_cost > 0.0 && characteristic_value(game, "stamina") < event_stamina_cost {
+    if event_stamina_minimum > 0.0
+        && characteristic_value(game, "stamina") < event_stamina_minimum
+    {
         return Err(format!(
-            "Not enough stamina to enter '{}': {} required.",
-            event.name, event_stamina_cost
+            "Not enough stamina to enter '{}': {} required before entry (race cost {}).",
+            event.name, event_stamina_minimum, event_stamina_cost
         ));
     }
     Ok(rental_cost)
@@ -5494,6 +5615,7 @@ fn create_initial_state() -> GameState {
             last_event_day: None,
             sickness_start_day: None,
             sickness_salary_blocked_until_day: None,
+            exhaustion_until_day: 0,
             budget_negative_since_day: None,
             budget_negative_grace_days: None,
             dead: false,
@@ -5563,6 +5685,7 @@ pub fn new_game_seeded(dataset_path: impl Into<String>, seed: u64) -> GameState 
             last_event_day: None,
             sickness_start_day: None,
             sickness_salary_blocked_until_day: None,
+            exhaustion_until_day: 0,
             budget_negative_since_day: None,
             budget_negative_grace_days: None,
             dead: false,
@@ -5691,6 +5814,9 @@ pub fn legal_event_ids(game: &GameState) -> Vec<String> {
 }
 
 fn validate_player_started_event(game: &GameState, event: &EventData) -> Result<(), String> {
+    if is_exhausted(game) {
+        return Err(exhausted_error(game));
+    }
     if event.day_of_year != 0 {
         return Err("This event is scheduled and cannot be started directly.".into());
     }
@@ -5843,6 +5969,9 @@ fn validate_event_entry(
     event: &EventData,
     object_id: &str,
 ) -> Result<f64, String> {
+    if is_exhausted(game) {
+        return Err(exhausted_error(game));
+    }
     validate_requirement_binding(game, "event_entry", &event.id)?;
     let day_of_year = ((game.current_day - 1) % game.days_per_year) + 1;
     if event.day_of_year != day_of_year {
@@ -5913,19 +6042,14 @@ fn validate_event_entry(
             .join(", ");
         format!("{} [{}]", node.kind, children)
     }
-    let event_stamina_cost = if event_is_motorsport(event)
-        && event.tags.split(';').any(|tag| normalized(tag) == "race")
-    {
-        config_f64(&game.catalog, "race_day_stamina_cost", 20.0)
-            * event_duration_days(event).max(1) as f64
-    } else {
-        event.stamina_cost.max(0.0)
-    };
-    require_resource(game, "stamina", event_stamina_cost, "enter this event")?;
-    if characteristic_value(game, "stamina") < event_stamina_cost {
+    let (event_stamina_cost, event_stamina_minimum) = event_stamina_cost_and_minimum(game, event);
+    if event_stamina_minimum > 0.0 {
+        require_resource(game, "stamina", event_stamina_minimum, "enter this event")?;
+    }
+    if characteristic_value(game, "stamina") < event_stamina_minimum {
         return Err(format!(
-            "Not enough stamina to enter '{}': {} required.",
-            event.name, event_stamina_cost
+            "Not enough stamina to enter '{}': {} required before entry (race cost {}).",
+            event.name, event_stamina_minimum, event_stamina_cost
         ));
     }
     if !event.required_license_id.trim().is_empty()
@@ -6200,14 +6324,7 @@ pub fn event_entry_eligibility(game: &GameState, event_id: &str) -> Vec<EventEli
             rental_cost: 0.0,
         }];
     };
-    let stamina_cost = if event_is_motorsport(event)
-        && event.tags.split(';').any(|tag| normalized(tag) == "race")
-    {
-        config_f64(&game.catalog, "race_day_stamina_cost", 20.0)
-            * event_duration_days(event).max(1) as f64
-    } else {
-        event.stamina_cost.max(0.0)
-    };
+    let (_, stamina_cost) = event_stamina_cost_and_minimum(game, event);
     let event_day_state = if event.day_of_year > 0 {
         let today = ((game.current_day - 1) % game.days_per_year) + 1;
         let days_until = if event.day_of_year >= today {
@@ -6292,6 +6409,7 @@ pub fn event_entry_eligibility(game: &GameState, event_id: &str) -> Vec<EventEli
             ("missing_license", "licence"),
             ("missing_object", "eligible object"),
             ("insufficient_resource", "insufficient"),
+            ("exhausted", "exhausted"),
             ("missing_resource", "dataset resource"),
             ("unavailable_object", "unavailable"),
             ("service_required", "service"),
@@ -6374,14 +6492,7 @@ fn enter_event_in_place(
     if !sponsor_entry_fee_covered(game, &event) {
         adjust_characteristic(game, "budget", -event.entry_fee);
     }
-    let event_stamina_cost = if event_is_motorsport(&event)
-        && event.tags.split(';').any(|tag| normalized(tag) == "race")
-    {
-        config_f64(&game.catalog, "race_day_stamina_cost", 20.0)
-            * event_duration_days(&event).max(1) as f64
-    } else {
-        event.stamina_cost.max(0.0)
-    };
+    let (event_stamina_cost, _) = event_stamina_cost_and_minimum(game, &event);
     adjust_characteristic(game, "stamina", -event_stamina_cost);
     if cosmetic_penalty > 0.0 {
         adjust_characteristic(game, "charisma", -cosmetic_penalty);
@@ -8541,6 +8652,13 @@ fn advance_one_day(game: &mut GameState) -> Result<(), String> {
             recovery_key,
             config_f64(&game.catalog, "nightly_stamina_recovery", 25.0),
         );
+        let recovery = if game.player.exhaustion_until_day >= current_day {
+            recovery
+                * config_f64(&game.catalog, "exhaustion_recovery_multiplier", 0.5)
+                    .clamp(0.0, 1.0)
+        } else {
+            recovery
+        };
         adjust_characteristic(&mut *game, "stamina", recovery);
     }
 
@@ -8688,6 +8806,86 @@ fn advance_one_day(game: &mut GameState) -> Result<(), String> {
         game.time_speed = TimeSpeed::Paused;
     }
     Ok(())
+}
+
+fn grant_championship_completion_objects(
+    game: &mut GameState,
+    quest: &QuestData,
+    final_position: Option<u32>,
+    announce: bool,
+) -> bool {
+    let mut changed = false;
+    let mut granted = Vec::new();
+    for entry in quest
+        .completion_object_ids
+        .split(';')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+    {
+        let (object_id, required_position) = match entry.split_once(':') {
+            Some((position, object_id)) => {
+                let position = position.trim();
+                let (low, high) = match position.split_once('-') {
+                    Some((low, high)) => (
+                        low.trim().parse::<u32>().ok(),
+                        high.trim().parse::<u32>().ok(),
+                    ),
+                    None => {
+                        let value = position.parse::<u32>().ok();
+                        (value, value)
+                    }
+                };
+                let (Some(low), Some(high)) = (low, high) else {
+                    continue;
+                };
+                (object_id.trim(), Some((low, high)))
+            }
+            None => (entry, None),
+        };
+        if let Some((low, high)) = required_position {
+            let Some(position) = final_position else { continue; };
+            if position < low || position > high {
+                continue;
+            }
+        }
+        let Some(definition) = game
+            .catalog
+            .objects
+            .iter()
+            .find(|object| object.id == object_id)
+            .cloned()
+        else {
+            continue;
+        };
+        if game
+            .player
+            .inventory
+            .iter()
+            .any(|owned| owned_matches_definition(owned, object_id))
+        {
+            continue;
+        }
+        let mut owned = build_owned_object(&definition, game, false, 0);
+        owned.purchase_day = game.current_day;
+        game.player.inventory.push(owned);
+        granted.push(definition.name);
+        changed = true;
+    }
+    if announce && !granted.is_empty() {
+        game.pending_alerts.push(GameAlert {
+            id: format!(
+                "championship_objects_{}_{}",
+                quest.id, game.current_day
+            ),
+            title: "Programme access received".into(),
+            message: format!(
+                "{} completion unlocked: {}.",
+                quest.name,
+                granted.join(", ")
+            ),
+        });
+    }
+    changed
 }
 
 fn record_missed_races(game: &mut GameState, race_day: u32) {
@@ -8951,13 +9149,7 @@ fn rent_event_in_place(
     {
         return Err("This event has already been entered today".into());
     }
-    let race_event = event.tags.split(';').any(|tag| normalized(tag) == "race");
-    let event_stamina_cost = if race_event {
-        config_f64(&game.catalog, "race_day_stamina_cost", 20.0)
-            * event_duration_days(&event).max(1) as f64
-    } else {
-        event.stamina_cost.max(0.0)
-    };
+    let (event_stamina_cost, event_stamina_minimum) = event_stamina_cost_and_minimum(game, &event);
     let entered_day = game.current_day;
     let duration_days = event_duration_days(&event);
     let event_id = event.id.clone();
@@ -8967,8 +9159,8 @@ fn rent_event_in_place(
         event.entry_fee
     };
     require_resource(game, "budget", entry_fee + rental_cost, "rent this event")?;
-    if event_stamina_cost > 0.0 {
-        require_resource(game, "stamina", event_stamina_cost, "enter this event")?;
+    if event_stamina_minimum > 0.0 {
+        require_resource(game, "stamina", event_stamina_minimum, "enter this event")?;
     }
     adjust_characteristic(game, "budget", -(entry_fee + rental_cost));
     adjust_characteristic(game, "stamina", -event_stamina_cost);
@@ -11973,6 +12165,20 @@ fn resolve_event_result_in_place(
         });
         if let Some(final_position) = final_championship_position {
             review_sponsor_contracts(game, &event.quest_id, final_position);
+        }
+        if let Some(quest) = game
+            .catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == event.quest_id)
+            .cloned()
+        {
+            grant_championship_completion_objects(
+                game,
+                &quest,
+                final_championship_position,
+                true,
+            );
         }
     }
     if let Some(position) = final_championship_position.filter(|position| *position <= 3) {
@@ -16487,18 +16693,21 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        advance_day, advance_one_day, apply_bound_effects, apply_event_effects,
-        apply_numeric_modifier_target, backfill_achievement_history, build_owned_object,
+        adjust_characteristic, advance_day, advance_one_day, apply_bound_effects,
+        apply_event_effects, apply_numeric_modifier_target, backfill_achievement_history,
+        build_owned_object,
         buy_object_for_sim, calculate_championship_standings, capture_frozen_definitions,
         championship_round_awards_points, compact_overlay_payload, configured_position_reward,
-        consume_manager_sponsor_offer, dataset_car_id, dynamic_cost_amount,
-        event_allows_any_vehicle, event_reward, hydrate_overlay_payload, legal_event_ids,
+        characteristic_value, consume_manager_sponsor_offer, dataset_car_id,
+        dynamic_cost_amount, event_allows_any_vehicle, event_reward,
+        event_entry_eligibility, event_stamina_cost_and_minimum, grant_championship_completion_objects,
+        hydrate_overlay_payload, is_exhausted, legal_event_ids,
         mark_event_services_needed, mark_object_service_needed, missing_object_prerequisites,
         new_game_seeded, normalized, object_requirement_error, perform_event_for_sim_with_policy,
         process_obligations, queue_progression_alert, refresh_manager_sponsor_offers,
-        resolve_encounter_for_sim_with_policy, rounded_cost, sell_object_for_sim,
+        resolve_encounter_for_sim_with_policy, rounded_cost, run_status, sell_object_for_sim,
         validate_event_entry, validate_player_started_event, validate_requirement_binding,
-        ActiveEvent, ChampionshipCompetitor, ChampionshipResult, QuestMembership,
+        ActiveEvent, ChampionshipCompetitor, ChampionshipResult, QuestMembership, RunStatus,
     };
     use crate::engine::loader::{
         ConditionData, ConditionGroupData, EffectBindingData, EffectData, NumericModifierData,
@@ -17208,6 +17417,161 @@ mod tests {
             dynamic_cost_amount(&game, "living_cost", 950.0, ""),
             950.0 + 1_500.0
         );
+    }
+
+    #[test]
+    fn race_stamina_requirements_scale_by_championship_level() {
+        let game = new_game_seeded(dataset_path(), 1);
+        let event = |id: &str| {
+            game.catalog
+                .events
+                .iter()
+                .find(|event| event.id == id)
+                .unwrap_or_else(|| panic!("missing event {id}"))
+        };
+        for (id, cost, minimum) in [
+            ("amateur_championship_round_1", 15.0, 30.0),
+            ("hh300_championship_round_1", 25.0, 40.0),
+            ("porsche_cup_championship_round_1", 40.0, 60.0),
+            ("fia_ngt_championship_round_1", 60.0, 90.0),
+            ("fia_gt_championship_round_1", 75.0, 100.0),
+        ] {
+            assert_eq!(
+                event_stamina_cost_and_minimum(&game, event(id)),
+                (cost, minimum),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_worked_driver_is_below_the_top_level_race_minimum() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        game.player.characteristics.insert("stamina".into(), 85.0);
+        let event = game
+            .catalog
+            .events
+            .iter()
+            .find(|event| event.id == "fia_gt_championship_round_1")
+            .expect("FIA GT race");
+        let (cost, minimum) = event_stamina_cost_and_minimum(&game, event);
+        assert_eq!(cost, 75.0);
+        assert_eq!(minimum, 100.0);
+        assert!(characteristic_value(&game, "stamina") < minimum);
+    }
+
+    #[test]
+    fn zero_stamina_exhausts_the_driver_without_killing_the_run() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        game.catalog
+            .labels
+            .values
+            .insert("sickness_daily_probability".into(), "0".into());
+        game.player.characteristics.insert("stamina".into(), 0.0);
+        adjust_characteristic(&mut game, "stamina", 0.0);
+
+        assert!(is_exhausted(&game));
+        assert_eq!(game.player.exhaustion_until_day, 3);
+        assert_eq!(run_status(&game, "xp", 1_000.0, 9_999), RunStatus::Ongoing);
+
+        let event = game
+            .catalog
+            .events
+            .iter()
+            .find(|event| event.id == "race_thruxton_open")
+            .expect("open race");
+        let error = validate_event_entry(&game, event, "")
+            .expect_err("exhausted drivers should not enter events");
+        assert!(error.contains("exhausted"), "{error}");
+
+        advance_one_day(&mut game).expect("day should advance");
+
+        assert_eq!(game.player.characteristics["stamina"], 12.5);
+    }
+
+    #[test]
+    fn fia_gt_completion_grants_manufacturer_invitations_regardless_of_position() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        let quest = game
+            .catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == "fia_gt_championship")
+            .cloned()
+            .expect("FIA GT quest");
+        grant_championship_completion_objects(&mut game, &quest, Some(10), false);
+        for invitation in [
+            "maserati_invitation",
+            "lister_invitation",
+            "lamborghini_invitation",
+            "saleen_invitation",
+            "prodrive_invitation",
+            "viper_invitation",
+        ] {
+            assert!(
+                game.player
+                    .inventory
+                    .iter()
+                    .any(|object| object.definition_id == invitation),
+                "{invitation} was not granted"
+            );
+        }
+        assert!(!game
+            .player
+            .inventory
+            .iter()
+            .any(|object| object.definition_id == "ferrari_invitation"));
+    }
+
+    #[test]
+    fn invitation_test_car_rental_requires_invitation_and_grants_seat_on_win() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        game.current_day = 326;
+        game.quest_memberships.push(QuestMembership {
+            quest_id: "maserati_gt_test_championship".into(),
+            joined_day: 326,
+        });
+        for id in [
+            "license_international_b",
+            "helmet",
+            "maserati_invitation",
+        ] {
+            let definition = game
+                .catalog
+                .objects
+                .iter()
+                .find(|object| object.id == id)
+                .unwrap_or_else(|| panic!("missing object {id}"))
+                .clone();
+            let owned = build_owned_object(&definition, &mut game, false, 0);
+            game.player.inventory.push(owned);
+        }
+        let options = event_entry_eligibility(&game, "maserati_gt_test");
+        assert!(options.iter().any(|option| {
+            option.rented
+                && option.available
+                && option.selection_id == "maserati_mc12_gt1_test_car"
+        }));
+
+        let quest = game
+            .catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == "maserati_gt_test_championship")
+            .cloned()
+            .expect("test quest");
+        grant_championship_completion_objects(&mut game, &quest, Some(2), false);
+        assert!(!game
+            .player
+            .inventory
+            .iter()
+            .any(|object| object.definition_id == "maserati_fia_gt_seat_entitlement"));
+        grant_championship_completion_objects(&mut game, &quest, Some(1), false);
+        assert!(game
+            .player
+            .inventory
+            .iter()
+            .any(|object| object.definition_id == "maserati_fia_gt_seat_entitlement"));
     }
 
     #[test]

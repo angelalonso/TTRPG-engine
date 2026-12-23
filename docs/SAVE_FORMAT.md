@@ -28,6 +28,9 @@ contracts; older contracts migrate with no evaluation or renewal threshold.
 Schema version 10 adds repeat counts to championship achievements so repeated
 top-three finishes can display multiple stars.
 Schema version 11 adds persisted manager promise records.
+Player state also supports an optional `exhaustion_until_day` field; older saves
+default it to zero and remain compatible. It records the end of the temporary
+half-recovery penalty after stamina reaches zero.
 Schema version 8
 adds `achievement_history`; pre-v7 saves migrate with an empty collection and
 on-load repair backfills missing records.

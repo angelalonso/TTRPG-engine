@@ -218,6 +218,11 @@ pub enum GoalSpec {
     Championship { id: String },
     Championships { level: u32, count: usize },
     AllChampionships,
+    Object { id: String },
+    QuestJoined { quest_id: String },
+    Manager { min_rank: u32 },
+    SponsorContracts { count: usize },
+    All { goals: Vec<GoalSpec> },
 }
 
 impl GoalSpec {
@@ -236,6 +241,53 @@ impl GoalSpec {
                     id: id.trim().into(),
                 })
             };
+        }
+        if let Some(rest) = value.strip_prefix("all:") {
+            let goals = rest
+                .split(';')
+                .map(str::trim)
+                .filter(|goal| !goal.is_empty())
+                .map(Self::try_parse)
+                .collect::<Result<Vec<_>, _>>()?;
+            return if goals.is_empty() {
+                Err(invalid())
+            } else {
+                Ok(Self::All { goals })
+            };
+        }
+        if let Some(id) = value.strip_prefix("object:") {
+            let id = id.trim();
+            return if id.is_empty() {
+                Err(invalid())
+            } else {
+                Ok(Self::Object { id: id.into() })
+            };
+        }
+        if let Some(id) = value.strip_prefix("joined:") {
+            let id = id.trim();
+            return if id.is_empty() {
+                Err(invalid())
+            } else {
+                Ok(Self::QuestJoined { quest_id: id.into() })
+            };
+        }
+        if let Some(rank) = value.strip_prefix("manager:rank>=") {
+            return rank
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|rank| *rank > 0)
+                .map(|min_rank| Self::Manager { min_rank })
+                .ok_or_else(invalid);
+        }
+        if let Some(count) = value.strip_prefix("sponsors:min=") {
+            return count
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .filter(|count| *count > 0)
+                .map(|count| Self::SponsorContracts { count })
+                .ok_or_else(invalid);
         }
         if let Some(spec) = value
             .strip_prefix("championships:")
@@ -281,6 +333,17 @@ impl GoalSpec {
             return Self::Championship {
                 id: id.trim().into(),
             };
+        }
+        if value.starts_with("all:")
+            || value.starts_with("object:")
+            || value.starts_with("joined:")
+            || value.starts_with("manager:rank>=")
+            || value.starts_with("sponsors:min=")
+        {
+            return Self::try_parse(value).unwrap_or_else(|_| Self::Characteristic {
+                id: value.trim().into(),
+                value: 100.0,
+            });
         }
         if let Some(spec) = value
             .strip_prefix("championships:")
@@ -346,6 +409,18 @@ impl GoalSpec {
                     .collect();
                 !configured.is_empty() && completed.len() >= configured.len()
             }
+            Self::Object { id } => game.player.inventory.iter().any(|object| {
+                object.definition_id == *id
+                    || object.id == *id
+                    || object.id.starts_with(&format!("{id}_"))
+            }),
+            Self::QuestJoined { quest_id } => game
+                .quest_memberships
+                .iter()
+                .any(|membership| membership.quest_id == *quest_id),
+            Self::Manager { min_rank } => crate::manager_level(game) >= *min_rank,
+            Self::SponsorContracts { count } => game.sponsor_contracts.len() >= *count,
+            Self::All { goals } => goals.iter().all(|goal| goal.reached(game)),
         }
     }
 
@@ -357,14 +432,23 @@ impl GoalSpec {
                 format!("championships:level={level},count={count}")
             }
             Self::AllChampionships => "all-championships".into(),
+            Self::Object { id } => format!("object:{id}"),
+            Self::QuestJoined { quest_id } => format!("joined:{quest_id}"),
+            Self::Manager { min_rank } => format!("manager:rank>={min_rank}"),
+            Self::SponsorContracts { count } => format!("sponsors:min={count}"),
+            Self::All { goals } => format!(
+                "all:{}",
+                goals.iter().map(Self::description).collect::<Vec<_>>().join(";")
+            ),
         }
     }
 
     pub fn prioritizes_championships(&self) -> bool {
-        matches!(
-            self,
-            Self::Championship { .. } | Self::Championships { .. } | Self::AllChampionships
-        )
+        match self {
+            Self::Championship { .. } | Self::Championships { .. } | Self::AllChampionships => true,
+            Self::All { goals } => goals.iter().any(Self::prioritizes_championships),
+            _ => false,
+        }
     }
 }
 
@@ -451,7 +535,11 @@ impl RlEnvironment {
     }
 
     pub fn observation(&self) -> Observation {
-        observation(self.game.state(), self.legal_action_mask())
+        observation(self.game.state(), self.legal_action_mask(), true)
+    }
+
+    pub fn training_observation(&self) -> Observation {
+        observation(self.game.state(), self.legal_action_mask(), false)
     }
 
     pub fn status(&self) -> EpisodeStatus {
@@ -560,7 +648,7 @@ impl RlEnvironment {
             EpisodeStatus::MaxDays | EpisodeStatus::MaxSteps
         );
         Ok(StepResult {
-            observation: self.observation(),
+            observation: self.training_observation(),
             reward: components.values().sum(),
             terminated,
             truncated,
@@ -923,7 +1011,11 @@ fn apply_action(
 }
 
 fn goal_progress(game: &GameState, config: &RlConfig) -> f64 {
-    match &config.goal {
+    goal_progress_value(game, &config.goal)
+}
+
+fn goal_progress_value(game: &GameState, goal: &GoalSpec) -> f64 {
+    match goal {
         GoalSpec::Characteristic { id, value } => {
             if *value <= 0.0 {
                 return 1.0;
@@ -931,7 +1023,7 @@ fn goal_progress(game: &GameState, config: &RlConfig) -> f64 {
             (characteristic_value(game, id) / value).clamp(0.0, 1.0)
         }
         GoalSpec::Championship { id } => {
-            if config.goal.reached(game) {
+            if goal.reached(game) {
                 1.0
             } else {
                 (game
@@ -983,6 +1075,34 @@ fn goal_progress(game: &GameState, config: &RlConfig) -> f64 {
                 .collect();
             (completed.len() as f64 / configured.len() as f64).clamp(0.0, 1.0)
         }
+        GoalSpec::Object { .. } | GoalSpec::QuestJoined { .. } => {
+            if goal.reached(game) { 1.0 } else { 0.0 }
+        }
+        GoalSpec::Manager { min_rank } => {
+            if *min_rank == 0 {
+                1.0
+            } else {
+                (crate::manager_level(game) as f64 / *min_rank as f64).clamp(0.0, 1.0)
+            }
+        }
+        GoalSpec::SponsorContracts { count } => {
+            if *count == 0 {
+                1.0
+            } else {
+                (game.sponsor_contracts.len() as f64 / *count as f64).clamp(0.0, 1.0)
+            }
+        }
+        GoalSpec::All { goals } => {
+            if goals.is_empty() {
+                1.0
+            } else {
+                goals
+                    .iter()
+                    .map(|goal| goal_progress_value(game, goal))
+                    .sum::<f64>()
+                    / goals.len() as f64
+            }
+        }
     }
 }
 
@@ -996,16 +1116,12 @@ fn status(game: &GameState, config: &RlConfig, steps: u32) -> EpisodeStatus {
     match run_status(
         game,
         match &config.goal {
-            GoalSpec::Characteristic { id, .. } => id,
-            GoalSpec::Championship { .. }
-            | GoalSpec::Championships { .. }
-            | GoalSpec::AllChampionships => "",
+            GoalSpec::Characteristic { id, .. } => id.as_str(),
+            _ => "",
         },
         match &config.goal {
             GoalSpec::Characteristic { value, .. } => *value,
-            GoalSpec::Championship { .. }
-            | GoalSpec::Championships { .. }
-            | GoalSpec::AllChampionships => f64::MAX,
+            _ => f64::MAX,
         },
         config.max_days,
     ) {
@@ -1019,7 +1135,11 @@ fn status(game: &GameState, config: &RlConfig, steps: u32) -> EpisodeStatus {
     }
 }
 
-fn observation(game: &GameState, legal_action_mask: Vec<bool>) -> Observation {
+fn observation(
+    game: &GameState,
+    legal_action_mask: Vec<bool>,
+    include_championship_readiness: bool,
+) -> Observation {
     let mut characteristics = BTreeMap::new();
     for definition in &game.catalog.player_characteristics {
         characteristics.insert(
@@ -1057,23 +1177,26 @@ fn observation(game: &GameState, legal_action_mask: Vec<bool>) -> Observation {
         .map(|event| event.event_id.clone())
         .collect::<Vec<_>>();
     pending_event_ids.sort();
-    let mut championship_readiness = game
-        .catalog
-        .quests
-        .iter()
-        .filter_map(|quest| {
-            let plan = crate::planning::quest_entry_plan(game, &quest.id).ok()?;
-            Some(ChampionshipReadiness {
-                quest_id: quest.id.clone(),
-                next_event_day: plan.events.first().map(|event| event.next_day),
-                budget_at_first_event: plan.first_event_budget,
-                budget_shortfall: plan.first_event_budget_shortfall,
-                ready_for_first_event: plan.first_event_ready,
-                can_join: plan.eligibility.can_join,
-                readiness_reasons: plan.readiness_reasons,
+    let mut championship_readiness = if include_championship_readiness {
+        game.catalog
+            .quests
+            .iter()
+            .filter_map(|quest| {
+                let plan = crate::planning::quest_entry_plan(game, &quest.id).ok()?;
+                Some(ChampionshipReadiness {
+                    quest_id: quest.id.clone(),
+                    next_event_day: plan.events.first().map(|event| event.next_day),
+                    budget_at_first_event: plan.first_event_budget,
+                    budget_shortfall: plan.first_event_budget_shortfall,
+                    ready_for_first_event: plan.first_event_ready,
+                    can_join: plan.eligibility.can_join,
+                    readiness_reasons: plan.readiness_reasons,
+                })
             })
-        })
-        .collect::<Vec<_>>();
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
     championship_readiness.sort_by(|left, right| left.quest_id.cmp(&right.quest_id));
     Observation {
         schema_version: OBSERVATION_SCHEMA_VERSION,
@@ -1218,6 +1341,35 @@ mod tests {
             GoalSpec::parse("all-championships"),
             GoalSpec::AllChampionships
         );
+        assert_eq!(
+            GoalSpec::parse("object:maserati_invitation"),
+            GoalSpec::Object {
+                id: "maserati_invitation".into()
+            }
+        );
+        assert_eq!(
+            GoalSpec::parse("joined:amateur_championship"),
+            GoalSpec::QuestJoined {
+                quest_id: "amateur_championship".into()
+            }
+        );
+        assert_eq!(
+            GoalSpec::parse("manager:rank>=1"),
+            GoalSpec::Manager { min_rank: 1 }
+        );
+        assert_eq!(
+            GoalSpec::parse("sponsors:min=1"),
+            GoalSpec::SponsorContracts { count: 1 }
+        );
+        assert_eq!(
+            GoalSpec::parse("all:manager:rank>=1;sponsors:min=1"),
+            GoalSpec::All {
+                goals: vec![
+                    GoalSpec::Manager { min_rank: 1 },
+                    GoalSpec::SponsorContracts { count: 1 },
+                ]
+            }
+        );
     }
 
     #[test]
@@ -1233,6 +1385,11 @@ mod tests {
             "championships:level=1,typo=1",
             "championships:level=1,level=2,count=1",
             "all-championship",
+            "object:",
+            "joined:",
+            "manager:rank>=0",
+            "sponsors:min=0",
+            "all:",
         ] {
             assert!(GoalSpec::try_parse(goal).is_err(), "{goal}");
         }

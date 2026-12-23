@@ -419,6 +419,15 @@ player-facing budget remains the same as before the commission model.
 All money values shown by the manager and sponsor views are rounded up to
 multiples of five.
 
+FIA GT completion may grant manufacturer invitation objects. The manager view
+must list the invitations held by the player and suggest two matching
+manufacturer tests when available. Invitation tests are presented as
+one-round championships; their events require the invitation and offer the
+manufacturer-supplied test car through the rental/loaner flow. Winning a test
+grants the corresponding FIA GT seat entitlement, and the manager then exposes
+the manufacturer programme. The Ferrari 575 factory programme is offered from a
+Ferrari N-GT win rather than a Ferrari 550 test.
+
 When the dataset configures `manager_view_plugin_id`, the manager card's
 **View details** action opens a read-only progression path from that plugin
 instead of the static manager HTML. The engine supplies the authoritative
@@ -555,6 +564,30 @@ The UI reports unmet requirements such as:
 - budget;
 - stamina/recovery;
 - other dataset-defined conditions.
+
+Every motorsport event consumes stamina, and the cost and minimum entry stamina
+scale with championship level:
+
+| Level | Race cost | Minimum stamina before entry |
+|---|---:|---:|
+| 1 | 15 | 30 |
+| 2 | 25 | 40 |
+| 3 | 40 | 60 |
+| 4 | 60 | 90 |
+| 5 | 75 | 100 |
+
+Event details and entry feedback must show stamina as a blocking requirement
+when the player cannot meet the minimum. Higher-level races therefore require
+the driver to arrive fresh; a normal 9–5 working week is not enough for the
+top levels. A championship round missed because of insufficient stamina must be
+presented as a missed round/DNF, and the dashboard or results view must make it
+clear that the round was lost rather than silently skipped.
+
+Zero stamina does not end the campaign in the `gtr2career` dataset. It produces
+an **exhausted** state: the player cannot enter events, rent cars, or start
+stamina-consuming activities until stamina recovers. The next two overnight
+recoveries are halved. The UI must show the exhausted reason on blocked actions
+and must not present empty stamina as death for this dataset.
 
 Requirement messages are concise and do not repeat the event title or the
 selected object name. Vehicle eligibility is shown once, using the dataset's

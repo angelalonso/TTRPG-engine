@@ -494,6 +494,7 @@ export interface Player {
   inventory: OwnedObject[];
   active_events: ActiveEvent[];
   last_event_day: number | null;
+  exhaustion_until_day?: number;
   dead?: boolean;
 }
 

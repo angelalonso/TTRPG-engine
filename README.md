@@ -455,6 +455,13 @@ includes third-party, up-to-7500, and full-cover policies. Events and
 championships support multi-select vehicle filters, and activity returns can
 display both money and configured characteristic rewards such as charisma.
 
+The dataset also contains manufacturer FIA GT invitation and test programmes.
+Completing an FIA GT season grants manufacturer invitations; the manager lists
+them and suggests two tests. Winning an invitation test grants the matching FIA
+GT seat entitlement and programme. The Ferrari 575 factory programme is instead
+fed by a Ferrari N-GT win, while the Prodrive/Ferrari 550 programme uses the
+invitation-test path.
+
 The dataset also includes `gtr2career/plugins/sponsor_negotiator.py`, a
 data-driven sponsor matchmaking and negotiation plugin. `sponsors.csv`
 contains the sponsor tier (`local`, `regional`, `national`, `continental`, or

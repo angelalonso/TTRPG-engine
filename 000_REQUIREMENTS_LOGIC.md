@@ -626,6 +626,51 @@ Social events are pay-and-enter activities: they have no vehicle or other
 requirements, no random result rows, and do not ask the player to submit a
 result.
 
+### Race-day stamina and missed rounds
+
+Every motorsport event entry must consume stamina. Costs and minimum entry
+stamina scale with the championship level. The current dataset uses:
+
+| Level | Race cost | Minimum stamina before entry |
+|---|---:|---:|
+| 1 | 15 | 30 |
+| 2 | 25 | 40 |
+| 3 | 40 | 60 |
+| 4 | 60 | 90 |
+| 5 | 75 | 100 |
+
+`race_day_stamina_cost` remains the fallback for datasets without level-specific
+values. The minimum prevents a player from entering a high-level race with just
+enough stamina to pay the cost and then immediately collapsing afterwards.
+
+The surrounding recovery values are part of the same tuning decision:
+daily recovery 25, weekend recovery 50, and typical work obligations consuming
+14–35 stamina per working day. A full-time 9–5 job consumes most or all of the
+normal daily recovery, leaving only a small net change over a working week.
+That is enough to race at levels 1–3 with planning, but level 4 and level 5
+require the player to arrive much fresher; a normal working week is not enough
+for the top level.
+
+If the player cannot meet the minimum stamina requirement, entry is blocked. If
+a championship round is not entered and its race day passes, it is recorded as
+a missed round and a DNF for sponsor-contract purposes. A missed championship
+round must also be reflected as a zero-point non-finish in the final
+championship classification; it must not be possible to improve the final
+position by skipping races. The sponsor contract DNF penalty is applied when
+the missed event matches the active contract.
+
+This is the intended balance: lower-level racing can be combined with work,
+semi-professional racing becomes exhausting, and professional/top-level racing
+requires the driver to prioritise racing over a normal working week.
+
+Reaching zero stamina does not end the career in the `gtr2career` dataset.
+`terminal_recovery_at_or_below_zero` is configured to `false`. While stamina is
+zero the player is exhausted: event entry, rentals, and stamina-consuming
+activities are blocked until recovery. Exhaustion also applies a recovery
+penalty: the next two overnight recoveries are halved. This creates downtime
+without turning an empty stamina bar into a game-over condition. Datasets that
+want empty recovery to remain terminal can leave the terminal setting true.
+
 The current GTR2 sponsor and manager content is implemented through dataset
 activities and sponsor definitions. More advanced generic modeling of sponsor
 fit, manager tiers, negotiation cooldowns, credit history, and partial
@@ -770,6 +815,33 @@ deals, avoids charging the player twice for the same support, and avoids the
 complexity of valuing every supplied car, trailer, and equipment item separately
 for commission. Non-cash support remains part of the sponsor package and is not
 individually commissioned.
+
+### Manufacturer invitation and test programmes
+
+Championship definitions may grant non-market objects when their final race is
+completed. The `completion_object_ids` field accepts bare object IDs and
+position-qualified entries such as `1:object_id` or `4-99:object_id`. Bare
+entries are granted regardless of final position; qualified entries are granted
+only when the final classification is inside the configured range.
+
+The FIA GT championship grants the Maserati, Lister, Lamborghini, Saleen,
+Prodrive/Ferrari 550, and Chrysler Viper invitation objects after its final
+round, regardless of the player's finishing position. The manager view lists
+held invitations and suggests two matching manufacturer tests. Each test is a
+one-round championship gated by its invitation and uses a manufacturer-supplied
+test car through the rental/loaner path.
+
+Winning a manufacturer test grants that manufacturer's FIA GT seat entitlement.
+The entitlement gates the corresponding manager-arranged FIA GT programme.
+Ferrari is a separate ladder: winning FIA N-GT with the Ferrari 360 grants the
+Ferrari FIA GT seat entitlement for the Ferrari 575 factory programme; it does
+not use a Prodrive/Ferrari 550 test. The Prodrive/Ferrari 550 programme follows
+the invitation-test path instead.
+
+The manufacturer programme uses the existing sponsor feeder result system:
+test/N-GT feeder championship, finishing position, supplied car, target FIA GT
+championship, manager access, and sponsor budget. Manufacturer test cars are
+temporary rental/loaner assets and are not normal market purchases.
 
 ### 9.1 Manager dashboard advice
 

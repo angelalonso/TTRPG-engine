@@ -42,6 +42,13 @@ printf '%s\n' '{"op":"actions"}' '{"op":"observation"}' '{"op":"step","action_id
   | src-tauri/target/release/rl_env --dataset gtr2career --seed 42
 ```
 
+## EXPERIENCE.txt phase experiments
+
+Six per-phase scripts are available under `rl/experience/`. They train and
+evaluate separate policies for the major sections of `EXPERIENCE.txt` and
+produce too-easy/too-hard classification reports. Run
+`python3 rl/run_phase.py --help` or `rl/experience/run.sh --help` for usage.
+
 ## Train and evaluate
 
 After installing the optional dependencies:

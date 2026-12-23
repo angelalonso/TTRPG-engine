@@ -1,0 +1,64 @@
+{
+  "phases": [
+    {
+      "id": "first_steps",
+      "title": "First steps",
+      "goal": "joined:amateur_championship",
+      "max_days": 730,
+      "max_steps": 4000,
+      "easy_days": 180,
+      "hard_days": 730,
+      "description": "Get work and money, buy basic gear/licence, try a rental track day, and join the Amateur Championship."
+    },
+    {
+      "id": "wanting_more",
+      "title": "Wanting more",
+      "goal": "championship:amateur_championship",
+      "max_days": 1460,
+      "max_steps": 8000,
+      "easy_days": 365,
+      "hard_days": 1461,
+      "description": "Win the first Amateur Championship trophy."
+    },
+    {
+      "id": "professional",
+      "title": "Becoming a real professional",
+      "goal": "all:manager:rank>=1;sponsors:min=1",
+      "max_days": 2190,
+      "max_steps": 12000,
+      "easy_days": 730,
+      "hard_days": 2191,
+      "description": "Hire a manager and sign a sponsor contract, moving beyond cold calls."
+    },
+    {
+      "id": "struggling_and_pushing",
+      "title": "Struggling and pushing",
+      "goal": "championships:level=2,count=1",
+      "max_days": 2555,
+      "max_steps": 14000,
+      "easy_days": 1095,
+      "hard_days": 2556,
+      "description": "Move through a lateral higher-level championship, retry, and win a level-2 title."
+    },
+    {
+      "id": "getting_serious",
+      "title": "Getting serious",
+      "goal": "championship:porsche_cup_championship",
+      "max_days": 3285,
+      "max_steps": 18000,
+      "easy_days": 1460,
+      "hard_days": 3286,
+      "description": "Reach and win the Porsche Cup with a sponsored professional season."
+    },
+    {
+      "id": "final_steps",
+      "title": "Final steps",
+      "goal": "object:maserati_fia_gt_seat_entitlement",
+      "max_days": 5475,
+      "max_steps": 24000,
+      "easy_days": 2190,
+      "hard_days": 5476,
+      "description": "Complete an FIA GT season, receive manufacturer invitations, win an invitation test, and unlock a factory FIA GT seat. Other manufacturers follow the same object-goal pattern."
+    }
+  ]
+}
