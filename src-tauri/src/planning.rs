@@ -416,23 +416,26 @@ pub fn progression_economics(game: &GameState, quest_id: &str) -> ProgressionEco
         .fold(0.0_f64, f64::max);
     let budget = characteristic_value(game, "budget");
     let available = budget + sponsor_support;
+    let currency = label(&game.catalog, "currency_symbol", "$");
+    let money = |value: f64| format!("{currency}{value:.0}");
     let mut reasons = Vec::new();
     if available < season_cost {
         reasons.push(format!(
-            "costs {:.0} but budget plus sponsorship only covers {:.0}",
-            season_cost, available,
+            "costs {}, budget + sponsorship only covers {}",
+            money(season_cost),
+            money(available),
         ));
     }
     if accident_cost > ECONOMICS_TOLERANCE * season_cost {
         reasons.push(format!(
-            "accident bills this season ({:.0}) exceed 20% of the season cost",
-            accident_cost,
+            "accident bills ({}) exceed 20% of the season cost",
+            money(accident_cost),
         ));
     }
     if waste_cost > ECONOMICS_TOLERANCE * season_cost {
         reasons.push(format!(
-            "off-path vehicle purchases this season ({:.0}) exceed 20% of the season cost",
-            waste_cost,
+            "off-path vehicle purchases ({}) exceed 20% of the season cost",
+            money(waste_cost),
         ));
     }
     ProgressionEconomics {

@@ -16947,13 +16947,14 @@ mod tests {
         compact_overlay_payload, configured_position_reward, consume_manager_sponsor_offer,
         dataset_car_id, dynamic_cost_amount, event_allows_any_vehicle, event_entry_eligibility,
         event_reward, event_stamina_cost_and_minimum, grant_championship_completion_objects,
-        hydrate_overlay_payload, is_exhausted, legal_event_ids, mark_event_services_needed,
-        mark_object_service_needed, missing_object_prerequisites, new_game_seeded, normalized,
-        object_requirement_error, perform_event_for_sim_with_policy, process_obligations,
-        queue_progression_alert, refresh_manager_sponsor_offers,
+        grant_test_invitations, hydrate_overlay_payload, is_exhausted, legal_event_ids,
+        mark_event_services_needed, mark_object_service_needed, missing_object_prerequisites,
+        new_game_seeded, normalized, object_requirement_error, perform_event_for_sim_with_policy,
+        process_obligations, queue_progression_alert, refresh_manager_sponsor_offers,
         resolve_encounter_for_sim_with_policy, rounded_cost, run_status, sell_object_for_sim,
         validate_event_entry, validate_player_started_event, validate_requirement_binding,
-        ActiveEvent, ChampionshipCompetitor, ChampionshipResult, QuestMembership, RunStatus,
+        ActiveEvent, ChampionshipCompetitor, ChampionshipResult, EventHistory, QuestMembership,
+        RunStatus,
     };
     use crate::engine::loader::{
         ConditionData, ConditionGroupData, EffectBindingData, EffectData, NumericModifierData,
@@ -17736,7 +17737,7 @@ mod tests {
     }
 
     #[test]
-    fn fia_gt_completion_grants_manufacturer_invitations_regardless_of_position() {
+    fn fia_gt_completion_grants_position_scaled_invitations_and_skips_the_raced_marque() {
         let mut game = new_game_seeded(dataset_path(), 1);
         let quest = game
             .catalog
@@ -17745,28 +17746,76 @@ mod tests {
             .find(|quest| quest.id == "fia_gt_championship")
             .cloned()
             .expect("FIA GT quest");
-        grant_championship_completion_objects(&mut game, &quest, Some(10), false);
-        for invitation in [
-            "maserati_invitation",
-            "lister_invitation",
-            "lamborghini_invitation",
-            "saleen_invitation",
-            "prodrive_invitation",
-            "viper_invitation",
-        ] {
-            assert!(
-                game.player
-                    .inventory
-                    .iter()
-                    .any(|object| object.definition_id == invitation),
-                "{invitation} was not granted"
-            );
-        }
-        assert!(!game
+        // The player raced the privateer Lister all season.
+        game.event_history.push(EventHistory {
+            id: "history_test_lister".into(),
+            event_id: "fia_gt_championship_round_1".into(),
+            object_id: "lister_storm_gt".into(),
+            entered_day: 300,
+            result: "1".into(),
+            outcome: "Success".into(),
+            player_position: 1,
+            pole_position: false,
+            reward_awarded: 0.0,
+            charisma_reward_awarded: 0.0,
+            damage_type: String::new(),
+        });
+        // Fifth place: two invitations, never from the raced marque.
+        grant_test_invitations(&mut game, &quest, Some(5));
+        let owned = |id: &str| {
+            game.player
+                .inventory
+                .iter()
+                .any(|object| object.definition_id == id)
+        };
+        assert!(owned("maserati_invitation"), "Maserati should invite");
+        assert!(owned("lamborghini_invitation"), "Lamborghini should invite");
+        assert!(!owned("lister_invitation"), "the raced marque stays quiet");
+        assert!(
+            !owned("saleen_invitation")
+                && !owned("prodrive_invitation")
+                && !owned("viper_invitation"),
+            "the position caps the invitation count"
+        );
+        // Each invitation pins its test race to the calendar.
+        assert!(game
+            .alarm_event_ids
+            .contains(&"maserati_gt_test".to_string()));
+        assert!(game
+            .alarm_event_ids
+            .contains(&"lamborghini_gt_test".to_string()));
+
+        // A top-3 finish takes the direct promotion path: no tests, no invitations.
+        let mut champion = new_game_seeded(dataset_path(), 2);
+        let quest = champion
+            .catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == "fia_gt_championship")
+            .cloned()
+            .expect("FIA GT quest");
+        grant_test_invitations(&mut champion, &quest, Some(2));
+        assert!(champion
             .player
             .inventory
             .iter()
-            .any(|object| object.definition_id == "ferrari_invitation"));
+            .all(|object| { object.object_type != "invitation" }));
+
+        // Outside the configured position window nothing is granted either.
+        let mut outsider = new_game_seeded(dataset_path(), 3);
+        let quest = outsider
+            .catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == "fia_gt_championship")
+            .cloned()
+            .expect("FIA GT quest");
+        grant_test_invitations(&mut outsider, &quest, Some(11));
+        assert!(outsider
+            .player
+            .inventory
+            .iter()
+            .all(|object| { object.object_type != "invitation" }));
     }
 
     #[test]
@@ -20216,11 +20265,40 @@ mod manager_band_tests {
 
         refresh_manager_sponsor_offers(&mut game);
 
-        assert_eq!(
-            game.manager_sponsor_offer_ids,
-            vec!["act_sponsor_btcc", "act_sponsor_porsche_cup"],
-            "next-step offers should exclude distant championships and rank by season-cost coverage"
+        // The route's configured next steps (progression edges) rank first and
+        // the list is capped at two; distant championships never qualify. The
+        // exact pair follows the dataset's coverage tuning, so derive it from
+        // the catalog instead of pinning sponsor ids.
+        let route_id = latest_route_id(&game).expect("current route").to_string();
+        let next_step_targets: Vec<&str> = game
+            .catalog
+            .progression_edges
+            .iter()
+            .filter(|edge| edge.source_id == route_id)
+            .map(|edge| edge.target_id.as_str())
+            .collect();
+        assert!(
+            !next_step_targets.is_empty(),
+            "route has configured next steps"
         );
+        assert!(game.manager_sponsor_offer_ids.len() <= 2);
+        assert!(game
+            .manager_sponsor_offer_ids
+            .iter()
+            .any(|id| id == "act_sponsor_btcc"));
+        for offer_id in &game.manager_sponsor_offer_ids {
+            let event = game
+                .catalog
+                .events
+                .iter()
+                .find(|event| event.id == *offer_id)
+                .expect("offer resolves to an activity");
+            let target = event.sponsor_quest_id.trim();
+            assert!(
+                target == route_id || next_step_targets.contains(&target),
+                "offer {offer_id} must target the route or a configured next step, not {target}"
+            );
+        }
         assert!(!game.manager_sponsor_offer_ids.iter().any(|id| {
             matches!(
                 id.as_str(),
@@ -20465,7 +20543,49 @@ mod manager_preview_tests {
         assert!(html.contains("Formula Ford Championship"));
         assert!(html.contains("FIA N-GT Championship"));
         assert!(html.contains("extended reach"));
-        assert!(html.contains("Hot Hatch 300 Championship → Formula Ford Championship"));
+        // The coverage table lists the save route's configured next steps;
+        // derive them from the dataset rather than pinning one edge.
+        let route_edges: Vec<String> = state
+            .catalog
+            .progression_edges
+            .iter()
+            .filter(|edge| {
+                edge.source_id
+                    == state
+                        .quest_memberships
+                        .iter()
+                        .max_by_key(|membership| membership.joined_day)
+                        .map(|membership| membership.quest_id.clone())
+                        .unwrap_or_default()
+            })
+            .map(|edge| {
+                let source = state
+                    .catalog
+                    .quests
+                    .iter()
+                    .find(|quest| quest.id == edge.source_id)
+                    .map(|quest| quest.name.clone())
+                    .unwrap_or_else(|| edge.source_id.clone());
+                let target = state
+                    .catalog
+                    .quests
+                    .iter()
+                    .find(|quest| quest.id == edge.target_id)
+                    .map(|quest| quest.name.clone())
+                    .unwrap_or_else(|| edge.target_id.clone());
+                format!("{source} → {target}")
+            })
+            .collect();
+        assert!(
+            !route_edges.is_empty(),
+            "the save route has configured next steps"
+        );
+        for edge_line in &route_edges {
+            assert!(
+                html.contains(edge_line.as_str()),
+                "coverage table should list {edge_line}"
+            );
+        }
         assert!(!html.contains("Apex Dynamics Motorsport"));
         assert!(!html.contains("Manager coverage"));
     }

@@ -5,10 +5,33 @@ import { RequirementsTable } from './RequirementsTable';
 interface IntroPluginProps {
   onClose: () => void;
   datasetPath: string;
-  moneyAmount: number;
 }
 
-type Scene = 'welcome' | 'requirements' | 'disclaimers' | 'story-1' | 'story-2';
+type Scene = 'welcome' | 'requirements' | 'disclaimers' | 'story-0' | 'story-1' | 'story-2';
+
+const STORY_SCENES: Array<{ scene: Scene; image: string; text: string }> = [
+  {
+    scene: 'story-0',
+    image: '/img/gtr2career_0.gif',
+    text: "Your parents aren't billionaires, and you don't have the patience to survive dental school just to buy a seat.",
+  },
+  {
+    scene: 'story-1',
+    image: '/img/gtr2career_1.gif',
+    text: "So it's back to square one: just you, a suitcase, a rent to pay and 0 FIA super license points.",
+  },
+  {
+    scene: 'story-2',
+    image: '/img/gtr2career_2.gif',
+    text: 'Step 1: get a car. Step 2: drive it',
+  },
+];
+
+const firstStoryScene = STORY_SCENES[0].scene;
+const nextStoryScene = (scene: Scene): Scene | null => {
+  const index = STORY_SCENES.findIndex((entry) => entry.scene === scene);
+  return index >= 0 && index + 1 < STORY_SCENES.length ? STORY_SCENES[index + 1].scene : null;
+};
 
 const URL_PATTERN = /(https?:\/\/[^\s<]+)/g;
 
@@ -38,7 +61,7 @@ function renderLinkedText(text: string): React.ReactNode[] {
   });
 }
 
-export const IntroPlugin: React.FC<IntroPluginProps> = ({ onClose, datasetPath, moneyAmount }) => {
+export const IntroPlugin: React.FC<IntroPluginProps> = ({ onClose, datasetPath }) => {
   const [scene, setScene] = useState<Scene>('welcome');
   const [requirementsText, setRequirementsText] = useState<string | null>(null);
   const [requirementsError, setRequirementsError] = useState<string | null>(null);
@@ -74,10 +97,13 @@ export const IntroPlugin: React.FC<IntroPluginProps> = ({ onClose, datasetPath, 
       if (event.key === 'Escape' || event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
         if (event.key === 'Escape') onClose();
-        else if (scene === 'welcome') setScene('story-1');
-        else if (scene === 'requirements') setScene('story-1');
-        else if (scene === 'disclaimers' || scene === 'story-2') onClose();
-        else setScene('story-2');
+        else if (scene === 'welcome' || scene === 'requirements' || scene === 'disclaimers') {
+          setScene(firstStoryScene);
+        } else if (nextStoryScene(scene)) {
+          setScene(nextStoryScene(scene)!);
+        } else {
+          onClose();
+        }
       }
     };
     window.addEventListener('keydown', closeOnKey);
@@ -87,14 +113,17 @@ export const IntroPlugin: React.FC<IntroPluginProps> = ({ onClose, datasetPath, 
   }, [onClose, scene]);
 
   const continueScene = () => {
-    if (scene === 'welcome' || scene === 'requirements') setScene('story-1');
-    else if (scene === 'story-1') setScene('story-2');
+    if (scene === 'welcome' || scene === 'requirements' || scene === 'disclaimers') {
+      setScene(firstStoryScene);
+      return;
+    }
+    const next = nextStoryScene(scene);
+    if (next) setScene(next);
     else onClose();
   };
-  const image = scene === 'story-1' ? '/img/gtr2career_1.gif' : '/img/gtr2career_2.gif';
-  const text = scene === 'story-1'
-    ? `Walking away from family expectations, the journey starts here. Armed with £${moneyAmount.toFixed(0)} and a key to a modest flat, the road ahead is uncertain, but the destination is clear.`
-    : 'Inside, the focus shifts straight to the plan. Scanning used car listings, balancing a tight budget, and lining up work—every step toward the starting line begins in this room.';
+  const story = STORY_SCENES.find((entry) => entry.scene === scene);
+  const image = story?.image ?? STORY_SCENES[STORY_SCENES.length - 1].image;
+  const text = story?.text ?? STORY_SCENES[STORY_SCENES.length - 1].text;
 
   return (
     <div style={styles.overlay}>
@@ -165,7 +194,7 @@ export const IntroPlugin: React.FC<IntroPluginProps> = ({ onClose, datasetPath, 
           <div style={styles.story}><p>{renderLinkedText(text)}</p></div>
         </>
       )}
-      {(scene === 'story-1' || scene === 'story-2') && (
+      {story && (
         <div style={styles.actions}>
           <button type="button" style={styles.skip} onClick={onClose}>Skip</button>
           <button type="button" style={styles.continue} onClick={continueScene}>

@@ -107,6 +107,12 @@ The welcome/requirements/disclaimer text card uses the application background
 gradient (`--app-background-gradient`) rather than a separate flat overlay
 colour.
 
+After the welcome card the intro plays three story slides, each with a GIF and
+a caption, in order: `gtr2career_0.gif` ("Your parents aren't billionaires…
+"), `gtr2career_1.gif` ("…back to square one…"), and `gtr2career_2.gif`
+("Step 1: get a car. Step 2: drive it"). Continue and Skip buttons appear on
+every story slide, and Escape closes the intro from anywhere.
+
 The visual typography uses Rajdhani for display/UI elements such as headings,
 tabs, labels, buttons, and table headers. Body text, descriptions, forms, and
 explanatory content use the readable `--body-font` stack (`Inter`, then Noto
@@ -537,16 +543,20 @@ Events can be filtered by:
 - alarmed/all state;
 - eligible vehicle;
 - date or days remaining;
-- type;
+- type (sorting only);
 - entry fee;
 - reward.
 
-Event rows show the configured event name, date, optional start time, type, entry fee, reward, and
-available actions. When an event description contains local images, the event
+Event rows show the configured event name, date, optional start time, entry fee, reward, and
+available actions. The row thumbnail carries the event kind (race, track day,
+meet, …) as its badge, so no separate type column is shown. When an event
+description contains local images, the event
 table may show the first two description images as fitted thumbnails, in
 document order, before the event name. These table images must use the
-corresponding `thumb_` assets, not the 800x600 source images. The thumbnail
-and event-name cells open the HTML details when clicked. Details show the event
+corresponding `thumb_` assets, not the 800x600 source images. Clicking
+anywhere on the row (thumbnail, name, or cells) opens the HTML details —
+there is no separate Details button; the remaining row action is the alarm
+toggle. Details show the event
 description, resolution method,
 requirements, preparation guidance, and relevant costs.
 
@@ -687,7 +697,10 @@ championships are shown.
 Joining is blocked when requirements are missing, including the championship
 regulations' racing kit (helmet, track suit, gloves, racing boots by default):
 the join error lists the missing kit items so the player knows what to buy
-first. Pending sponsor or other
+first. The championships tick filters the list by owned licences: ticked, only
+championships enterable with the current licences are shown and the label
+names the highest licence held (or `no licence needed` when none is held);
+unticked, every configured championship is listed. Pending sponsor or other
 requirements use a neutral warning presentation rather than the joined-state
 highlight.
 
@@ -738,9 +751,10 @@ the negotiation refuses them even if a stale selection is submitted.
 
 Championship cards show the season economics: the season cost marked
 affordable (green) when budget plus sponsorship support covers it, or marked
-out of reach (red) with the economic reasons — season cost above available
-funds, accident bills above 20% of the season cost, or off-path vehicle
-purchases above 20% of the season cost. The full reason list is available as
+out of reach (red) with compact economic reasons in the form
+`Out of reach: costs £19460, budget + sponsorship only covers £0`, with
+further reasons for accident bills or off-path vehicle purchases above 20% of
+the season cost. The full reason list is available as
 a hover tooltip. Manager offer rows show the pinned sponsor's budget and the
 percentage of the target season cost it covers. Opening a championship shows
 a season plan

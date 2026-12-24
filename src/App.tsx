@@ -3,7 +3,7 @@ import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
 import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ManagerAdvice, ObjectTransactionEligibility, QuestEntryPlan, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
 import { sponsorFeederAllowed } from './utils/sponsorEligibility';
 import { getCharacteristic, getLabel } from './types/game';
-import { calendarMode, formatCalendarDay, formatEventDate, formatShortCalendarDay } from './utils/calendar';
+import { calendarDate, calendarMode, formatCalendarDay, formatEventDate, formatShortCalendarDay } from './utils/calendar';
 import { datasetAssetPath, datasetImagePath, datasetThumbnailPath } from './utils/assets';
 import {
   buyObject,
@@ -275,7 +275,7 @@ export const App: React.FC = () => {
   const [eventSort, setEventSort] = useState<'name' | 'days' | 'type' | 'entry' | 'reward'>('days');
   const [eventSortDirection, setEventSortDirection] = useState<SortDirection>('asc');
   const [championshipFilter, setChampionshipFilter] = useState('');
-  const [showAllChampionships, setShowAllChampionships] = useState(false);
+  const [showAllChampionships, setShowAllChampionships] = useState(true);
   const [championshipVehicleFilter, setChampionshipVehicleFilter] = useState<string[]>([]);
   const [championshipSort, setChampionshipSort] = useState<'level' | 'name' | 'races' | 'status' | 'points'>('level');
   const [championshipSortDirection, setChampionshipSortDirection] = useState<SortDirection>('asc');
@@ -1013,22 +1013,25 @@ export const App: React.FC = () => {
     .filter((object) => object.license_level > 0)
     .sort((left, right) => right.license_level - left.license_level);
   const highestOwnedLicenseLevel = ownedLicences[0]?.license_level || 0;
-  const licenseVisible = (requiredLicenseId: string | undefined) => {
-    if (!requiredLicenseId?.trim()) return true;
+  // Licence visibility: `requireOwned` restricts the list to championships
+  // enterable with the licences the player actually holds; without it, every
+  // configured championship is listed.
+  const licenceWithinReach = (requiredLicenseId: string | undefined, requireOwned: boolean) => {
+    if (!requireOwned || !requiredLicenseId?.trim()) return true;
     const requiredLicense = catalogObjectById.get(requiredLicenseId.trim());
     if (!requiredLicense || requiredLicense.license_level <= 0) return true;
-    return highestOwnedLicenseLevel >= Math.max(0, requiredLicense.license_level - 1);
+    return highestOwnedLicenseLevel >= requiredLicense.license_level;
   };
-  const highestVisibleLicence = catalog.objects
-    .filter((object) => catalogObjectType(object).toLowerCase() === 'license')
-    .filter((object) => object.license_level <= Math.max(1, highestOwnedLicenseLevel + 1))
-    .sort((left, right) => left.license_level - right.license_level)
-    .at(-1);
-  const championshipVisibilityLabel = showAllChampionships
-    ? 'All configured championships'
-    : highestVisibleLicence
-      ? `Licence ${shortLicenceName(highestVisibleLicence.name)} and lower`
-      : 'All configured championships';
+  const licenseVisible = (requiredLicenseId: string | undefined) =>
+    licenceWithinReach(requiredLicenseId, false);
+  const championshipLicenceLabel = (() => {
+    if (!showAllChampionships) return 'Filter by licence available';
+    // Tick on: the list only shows what the current licences allow, and the
+    // label states the highest licence held (or that none is needed yet).
+    return ownedLicences[0]
+      ? `${shortLicenceName(ownedLicences[0].name)} needed`
+      : 'no licence needed';
+  })();
   const budget = getCharacteristic(player, currencyCharacteristicId);
   const livingCostBase = catalog.costs.find((cost) => cost.id === 'living_cost')?.amount || 0;
   const ownedCarValue = player.inventory
@@ -3078,11 +3081,6 @@ export const App: React.FC = () => {
                 setEventSortDirection(eventSort === next ? eventSortDirection === 'asc' ? 'desc' : 'asc' : 'asc');
                 setEventSort(next);
               })}</th>
-              <th style={styles.dataTableHeader}>{sortHeader('Type', 'type', eventSort, eventSortDirection, (column) => {
-                const next = column as 'name' | 'days' | 'type' | 'entry' | 'reward';
-                setEventSortDirection(eventSort === next ? eventSortDirection === 'asc' ? 'desc' : 'asc' : 'asc');
-                setEventSort(next);
-              })}</th>
               <th style={styles.dataTableHeader}>{sortHeader('Entry', 'entry', eventSort, eventSortDirection, (column) => {
                 const next = column as 'name' | 'days' | 'type' | 'entry' | 'reward';
                 setEventSortDirection(eventSort === next ? eventSortDirection === 'asc' ? 'desc' : 'asc' : 'asc');
@@ -3147,11 +3145,9 @@ export const App: React.FC = () => {
                     ? formatEventDate(event.day_of_year, gameState.days_per_year, catalog.labels.values)
                     : (daysLeft === 0 ? 'Today' : daysLeft)}
                 </td>
-                <td style={styles.dataTableCell}>{eventKind(event)}</td>
                 <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{currency}{event.entry_fee.toLocaleString()}</td>
                 <td style={{ ...styles.dataTableCell, ...styles.numericCell }}>{currency}{event.reward_pool.toLocaleString()}</td>
                 <td style={styles.dataTableCell}>
-                  <button onClick={() => openEventDetails(event, daysLeft)}>Details</button>
                   <button type="button" onClick={() => void toggleAlarm(event.id).then(setGameState).catch((error) => showMessage(String(error)))}>
                     {gameState.alarm_event_ids.includes(event.id) ? '✓' : 'Add alarm'}
                   </button>
@@ -3254,8 +3250,31 @@ export const App: React.FC = () => {
   };
 
   const renderActivities = () => {
-    const raceSponsorTargets = catalog.events.filter((event) => event.type.toLowerCase() === 'race' && !eventIsPrivateTest(event));
-    const championshipSponsorTargets = catalog.quests.filter((quest) => quest.type.toLowerCase() === 'championship' && !questIsPrivateTest(quest.id));
+    const raceSponsorTargets = catalog.events
+      // Single-race scope covers one-off races only: championship rounds have
+      // their own season-programme scope.
+      .filter((event) => event.type.toLowerCase() === 'race'
+        && !event.quest_id
+        && !eventIsPrivateTest(event))
+      // Monthly series repeat their name every month; disambiguate repeats
+      // with the race's month so the list stays readable.
+      .map((event) => {
+        const sameName = catalog.events.filter((other) => other.name === event.name);
+        if (sameName.length <= 1) return event;
+        const month = calendarDate(event.day_of_year, gameState.days_per_year,
+          calendarMode(catalog.labels.values)).monthName;
+        return month ? { ...event, name: `${event.name} - ${month}` } : event;
+      })
+      .sort((left, right) => left.name.localeCompare(right.name));
+    const championshipSponsorTargets = catalog.quests
+      .filter((quest) => quest.type.toLowerCase() === 'championship' && !questIsPrivateTest(quest.id))
+      .sort((left, right) => {
+        // Same default ordering as the championships tab: level ascending,
+        // then name.
+        const comparison = (left.level ?? Number.POSITIVE_INFINITY)
+          - (right.level ?? Number.POSITIVE_INFINITY);
+        return comparison || left.name.localeCompare(right.name);
+      });
     const sponsorTargets = sponsorScope === 'race' ? raceSponsorTargets : championshipSponsorTargets;
     const selectedTargetId = sponsorScope === 'race' || sponsorScope === 'season'
       ? ((sponsorTargetId && sponsorTargets.some((target) => target.id === sponsorTargetId))
@@ -3325,15 +3344,13 @@ export const App: React.FC = () => {
         </div>
       </section>
       {activityTab === 'sponsor' && (
-        <section style={{ ...styles.card, gridColumn: '1 / -1' }}>
+        <section style={{ ...styles.card, ...styles.stickyControls, ...styles.raceFilterArea, gridColumn: '1 / -1' }}>
            <h2>Available sponsors</h2>
-            <p style={styles.muted}>
-              Select the sponsorship scope and target first. Matching businesses are then shown for the selected race, season programme, or career programme.
-            </p>
-            <div style={styles.sponsorSetup}>
-              <label style={styles.toolbarLabel}>
-                Sponsorship scope
+            <div style={styles.filtersRow}>
+              <label>
+                Scope:{' '}
                 <select
+                  style={styles.filterInput}
                   value={sponsorScope}
                   onChange={(event) => {
                     setSponsorScope(event.target.value as typeof sponsorScope);
@@ -3346,28 +3363,40 @@ export const App: React.FC = () => {
                 </select>
               </label>
               {(sponsorScope === 'race' || sponsorScope === 'season') && (
-                <label style={styles.toolbarLabel}>
-                  {sponsorScope === 'race' ? 'Target race' : 'Primary championship'}
-                  <select value={selectedTargetId} onChange={(event) => setSponsorTargetId(event.target.value)}>
+                <label>
+                  Target:{' '}
+                  <select
+                    style={styles.filterInput}
+                    value={selectedTargetId}
+                    onChange={(event) => setSponsorTargetId(event.target.value)}
+                  >
                     {sponsorTargets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}
                   </select>
                 </label>
               )}
-              <label style={styles.toolbarLabel}>
-               Search businesses
-               <input value={sponsorSearch} onChange={(event) => setSponsorSearch(event.target.value)} placeholder="Name or brand" />
-             </label>
-             <label style={styles.toolbarLabel}>
-               Access
-               <select value={sponsorAccessFilter} onChange={(event) => setSponsorAccessFilter(event.target.value as typeof sponsorAccessFilter)}>
-                 <option value="all">All businesses</option>
-                 <option value="eligible">Eligible only</option>
-                 <option value="inaccessible">Inaccessible only</option>
-               </select>
-             </label>
-           </div>
-           <p style={styles.muted}>All configured sponsor businesses are listed by default. Inaccessible offers remain visible with their requirements and a disabled negotiation action.</p>
-           <div style={styles.grid}>
+              <label>
+                Search businesses:{' '}
+                <input
+                  style={{ ...styles.filterInput, minWidth: '14rem' }}
+                  value={sponsorSearch}
+                  onChange={(event) => setSponsorSearch(event.target.value)}
+                  placeholder="Name or brand"
+                />
+              </label>
+              <label>
+                Access:{' '}
+                <select
+                  style={styles.filterInput}
+                  value={sponsorAccessFilter}
+                  onChange={(event) => setSponsorAccessFilter(event.target.value as typeof sponsorAccessFilter)}
+                >
+                  <option value="all">All businesses</option>
+                  <option value="eligible">Eligible only</option>
+                  <option value="inaccessible">Inaccessible only</option>
+                </select>
+              </label>
+            </div>
+           <div style={{ ...styles.grid, marginTop: '1.25rem' }}>
              {visibleSponsors.map((sponsor) => (
                 <article key={sponsor.id} style={styles.sponsorCard}>
                   <h3>{sponsor.name}</h3>
@@ -3689,7 +3718,9 @@ export const App: React.FC = () => {
 
   const renderChampionships = () => {
     const championships = catalog.quests
-      .filter((quest) => showAllChampionships || licenseVisible(quest.required_license_id))
+      // Tick on: only championships the current licences allow. Tick off:
+      // every configured championship, licence or not.
+      .filter((quest) => licenceWithinReach(quest.required_license_id, showAllChampionships))
       // Private manufacturer tests stay invisible until the invitation is held.
       .filter((quest) => !questRequiresUnheldInvitation(quest.id))
       .filter((quest) => quest.name.toLowerCase().includes(championshipFilter.toLowerCase()))
@@ -3747,16 +3778,16 @@ export const App: React.FC = () => {
         <section style={{ ...styles.card, ...styles.stickyControls, ...styles.raceFilterArea, gridColumn: '1 / -1' }}>
           <div style={styles.filtersRow}>
           <label>
-            {getLabel(catalog, 'filter_name', 'Filter')} {questPlural.toLowerCase()}: {' '}
+            {getLabel(catalog, 'filter_name', 'Filter')}:{' '}
             <input
-              style={styles.filterInput}
+              style={{ ...styles.filterInput, minWidth: '16rem' }}
               value={championshipFilter}
               onChange={(event) => setChampionshipFilter(event.target.value)}
-              placeholder={`${getLabel(catalog, 'search_name', 'Search by')} ${questName.toLowerCase()} ${getLabel(catalog, 'name_name', 'name')}`}
+              placeholder={`${getLabel(catalog, 'search_name', 'Search by')} name`}
             />
           </label>
           <label>
-            Filter by vehicle:{' '}
+            Filter by owned cars:{' '}
             <select
               value={championshipVehicleFilter[0] || ''}
               onChange={(change) => {
@@ -3768,14 +3799,13 @@ export const App: React.FC = () => {
               {ownedVehicles.map((vehicle) => <option key={vehicle.definition_id} value={vehicle.definition_id}>{vehicle.name}</option>)}
             </select>
           </label>
-          <span style={styles.muted}>{championshipVisibilityLabel}</span>
-          <label>
+          <label style={{ marginLeft: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
             <input
               type="checkbox"
               checked={showAllChampionships}
               onChange={(event) => setShowAllChampionships(event.target.checked)}
             />
-            {' '}Show All
+            <span style={{ fontWeight: 600 }}>{championshipLicenceLabel}</span>
           </label>
           </div>
           <div style={styles.championshipSortRow}>
@@ -4215,7 +4245,7 @@ export const App: React.FC = () => {
                   >
                     <span style={styles.muted}>Season</span>
                     <span style={{ ...styles.championshipMetaValue, color: 'var(--danger-text)' }}>
-                      {seasonCost} out of reach: {economics.economic_reasons.join('; ')}
+                      Out of reach: {economics.economic_reasons.join('; ')}
                     </span>
                   </div>
                 );
@@ -4881,7 +4911,6 @@ export const App: React.FC = () => {
             showWelcomeHint();
           }}
           datasetPath={gameState?.dataset_path || ''}
-          moneyAmount={gameState?.player.characteristics.budget || 0}
         />
       )}
       {tutorialHint && (
@@ -5188,7 +5217,6 @@ const styles: Record<string, React.CSSProperties> = {
   nav: { flexShrink: 0, display: 'flex', gap: '0.5rem', margin: '1rem 0' },
   navTab: { border: '1px solid var(--control-border)', borderRadius: '6px', background: 'var(--surface-background)', color: 'var(--secondary-text)', padding: '0.65rem 0.9rem', cursor: 'pointer' },
   subnav: { display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' },
-  sponsorSetup: { display: 'flex', gap: '1.25rem', rowGap: '0.85rem', flexWrap: 'wrap', alignItems: 'end' },
   marketSubnav: { display: 'flex', gap: '0.4rem', flexWrap: 'nowrap', alignItems: 'center', flex: 1, minWidth: 0, overflowX: 'auto' },
   stickyControls: { position: 'sticky', top: 0, zIndex: 10, background: 'var(--surface-background)', paddingTop: '0.5rem', paddingBottom: '0.5rem' },
   raceFilterArea: { paddingTop: '0.85rem', paddingBottom: '0.85rem' },
@@ -5234,7 +5262,13 @@ const styles: Record<string, React.CSSProperties> = {
   marketControls: { display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginLeft: 'auto', flexShrink: 0 },
   marketPill: { paddingTop: '0.7rem', paddingBottom: '0.7rem' },
   marketFilterInput: { height: '3rem', boxSizing: 'border-box' },
-  filterInput: { height: '2.5rem', boxSizing: 'border-box' },
+  filterInput: {
+    // One shared height for inputs and selects so the filter row lines up;
+    // the reduced vertical padding keeps select text clear of the border.
+    height: '2.1rem',
+    boxSizing: 'border-box',
+    padding: '0.15rem 0.7rem 0.3rem',
+  },
   dataTable: { width: '100%', borderCollapse: 'collapse', background: 'var(--surface-background)' },
   dataTableHeader: { padding: '0.65rem 0.75rem', textAlign: 'left', borderBottom: '2px solid var(--surface-border)', whiteSpace: 'nowrap' },
   numericHeader: { textAlign: 'left' },
