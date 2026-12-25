@@ -693,6 +693,12 @@ content. It supports filtering and sorting by:
 - status;
 - progress.
 
+Sorting by level stays ascending; within the same level, championships are
+ordered first by the required licence (no licence first, then by licence
+level), then by their estimated season cost — the same `Season cost` value
+shown on each championship card — from cheapest to most expensive. The sponsor
+negotiation **Season programme** target selector uses the same ordering.
+
 Championship details can show:
 
 - description;

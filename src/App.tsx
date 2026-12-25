@@ -1457,8 +1457,8 @@ export const App: React.FC = () => {
         const economics = eligibility?.economics;
         const economicsNote = economics && economics.season_cost > 0
           ? economics.economic_ready
-            ? ` · Season ${currency}${Math.round(economics.season_cost).toLocaleString()} affordable`
-            : ` · Season ${currency}${Math.round(economics.season_cost).toLocaleString()} out of reach`
+            ? ` · Season cost ${currency}${Math.round(economics.season_cost).toLocaleString()} affordable`
+            : ` · Season cost ${currency}${Math.round(economics.season_cost).toLocaleString()} out of reach`
           : '';
         const metrics = `Level ${level} · 1st reward ${currency}${firstPrize.toLocaleString()} · ${paddockCred.toLocaleString()} paddock cred${economicsNote}`;
         const lateralNote = deadEndBaseline ? 'Lateral move · ' : '';
@@ -3252,6 +3252,19 @@ export const App: React.FC = () => {
       : normalizedType === tab;
   };
 
+  // Same season-cost estimation shown on each championship card.
+  const seasonCostFor = (questId: string) => {
+    const economics = questEligibility[questId]?.economics;
+    return economics && economics.season_cost > 0
+      ? economics.season_cost
+      : Number.POSITIVE_INFINITY;
+  };
+  // Licence level of the quest's required licence; no licence sorts first.
+  const licenceLevelFor = (requiredLicenseId: string) =>
+    requiredLicenseId
+      ? catalog.objects.find((object) => object.id === requiredLicenseId)?.license_level || 0
+      : 0;
+
   const renderActivities = () => {
     const raceSponsorTargets = catalog.events
       // Single-race scope covers one-off races only: championship rounds have
@@ -3272,11 +3285,13 @@ export const App: React.FC = () => {
     const championshipSponsorTargets = catalog.quests
       .filter((quest) => quest.type.toLowerCase() === 'championship' && !questIsPrivateTest(quest.id))
       .sort((left, right) => {
-        // Same default ordering as the championships tab: level ascending,
-        // then name.
+        // Same ordering as the championships tab: level ascending, then
+        // required licence, then estimated season cost (the value shown on
+        // each card).
         const comparison = (left.level ?? Number.POSITIVE_INFINITY)
-          - (right.level ?? Number.POSITIVE_INFINITY);
-        return comparison || left.name.localeCompare(right.name);
+          - (right.level ?? Number.POSITIVE_INFINITY)
+          || licenceLevelFor(left.required_license_id) - licenceLevelFor(right.required_license_id);
+        return comparison || seasonCostFor(left.id) - seasonCostFor(right.id);
       });
     const sponsorTargets = sponsorScope === 'race' ? raceSponsorTargets : championshipSponsorTargets;
     const selectedTargetId = sponsorScope === 'race' || sponsorScope === 'season'
@@ -3734,7 +3749,8 @@ export const App: React.FC = () => {
         let comparison = 0;
         if (championshipSort === 'level') {
           comparison = (left.level ?? Number.POSITIVE_INFINITY) - (right.level ?? Number.POSITIVE_INFINITY)
-            || left.name.localeCompare(right.name);
+            || licenceLevelFor(left.required_license_id) - licenceLevelFor(right.required_license_id)
+            || seasonCostFor(left.id) - seasonCostFor(right.id);
         } else if (championshipSort === 'races') {
           comparison = catalog.events.filter((event) => event.quest_id === left.id).length
             - catalog.events.filter((event) => event.quest_id === right.id).length;
@@ -4244,7 +4260,7 @@ export const App: React.FC = () => {
                 const seasonCost = `${currency}${Math.round(economics.season_cost).toLocaleString()}`;
                 return economics.economic_ready ? (
                   <div style={styles.championshipMetaRow}>
-                    <span style={styles.muted}>Season</span>
+                    <span style={styles.muted}>Season cost</span>
                     <span style={{ ...styles.championshipMetaValue, color: 'var(--success-text)' }}>
                       {seasonCost} affordable
                     </span>
@@ -4254,7 +4270,7 @@ export const App: React.FC = () => {
                     style={styles.championshipMetaRow}
                     title={economics.economic_reasons.join('\n')}
                   >
-                    <span style={styles.muted}>Season</span>
+                    <span style={styles.muted}>Season cost</span>
                     <span style={{ ...styles.championshipMetaValue, color: 'var(--danger-text)' }}>
                       Out of reach: {economics.economic_reasons.join('; ')}
                     </span>
