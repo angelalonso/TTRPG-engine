@@ -47,7 +47,7 @@ generic configuration keys, HTML slots and estimation limits.
 
 | Key | Meaning | Possible values |
 |---|---|---|
-| `application_name` | Application title | Any text |
+| `application_name` | Application and window title; defaults to `Broke+Fast` when absent | Any text |
 | `object_name` | Singular object label | Any text, for example `Book` |
 | `object_plural` | Plural object label | Any text, for example `Books` |
 | `inventory_name` | Inventory tab label | Any text |

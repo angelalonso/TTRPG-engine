@@ -280,7 +280,8 @@ def standings(events, results, current_event, player_position, competitors,
               championship_rounds=None):
     championship_rounds = championship_rounds or []
     all_results = list(results)
-    if (current_event and player_position and player_position > 0
+    current_quest = str(current_event.get("quest_id", "")) if current_event else ""
+    if (current_event
             and round_awards_points(current_event, championship_rounds)):
         all_results.append(
             {
@@ -292,15 +293,19 @@ def standings(events, results, current_event, player_position, competitors,
     event_by_id = {event.get("id", ""): event for event in events}
     championship_events = [
         event for event in events
-        if event.get("quest_id", "") == current_event.get("quest_id", "")
+        if event.get("quest_id", "") == current_quest
         and round_awards_points(event, championship_rounds)
     ] if current_event else events
     race_count = len(championship_events)
     points = defaultdict(int)
     for result in all_results:
         event = event_by_id.get(result.get("event_id", ""))
-        if not event:
+        if not event or not round_awards_points(event, championship_rounds):
             continue
+        if current_event and event.get("quest_id", "") != current_quest:
+            continue
+        # A missed round or DNF is a classified zero-point non-finish and must
+        # still include the player in the standings.
         points["You"] += score(event, int(result.get("player_position", 0) or 0), race_count)
         for competitor in result.get("competitors", []):
             name = str(competitor.get("name", "")).strip()

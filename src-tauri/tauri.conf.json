@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "TTRPG Engine",
+  "productName": "Broke+Fast",
   "version": "0.1.0",
   "identifier": "com.ttrpg.engine",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "TTRPG Engine",
+        "title": "Broke+Fast",
         "width": 1440,
         "height": 900,
         "resizable": true,

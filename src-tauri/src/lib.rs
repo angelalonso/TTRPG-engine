@@ -568,7 +568,7 @@ fn calculate_championship_standings_from_results(
         return Vec::new();
     };
     let mut points = HashMap::<String, u32>::new();
-    let mut add = |name: &str, position: u32, pole: bool| {
+    let add = |points: &mut HashMap<String, u32>, name: &str, position: u32, pole: bool| {
         let name = name.trim();
         if name.is_empty() || position == 0 {
             return;
@@ -589,17 +589,25 @@ fn calculate_championship_standings_from_results(
         {
             continue;
         }
-        add(
-            if game.player.name.trim().is_empty() {
-                "You"
-            } else {
-                &game.player.name
-            },
-            result.player_position,
-            result.pole_position,
-        );
+        let player_name = if game.player.name.trim().is_empty() {
+            "You"
+        } else {
+            game.player.name.trim()
+        };
+        if result.player_position == 0 {
+            // A missed round or DNF is a classified zero-point non-finish,
+            // not an omitted result.
+            points.entry(player_name.to_string()).or_default();
+        } else {
+            add(
+                &mut points,
+                player_name,
+                result.player_position,
+                result.pole_position,
+            );
+        }
         for competitor in &result.competitors {
-            add(&competitor.name, competitor.position, false);
+            add(&mut points, &competitor.name, competitor.position, false);
         }
     }
     let mut standings = points
@@ -1596,6 +1604,96 @@ fn is_final_championship_race(game: &GameState, event: &EventData) -> bool {
             || !game.catalog.events.iter().any(|candidate| {
                 candidate.quest_id == event.quest_id && candidate.day_of_year > event.day_of_year
             }))
+}
+
+fn player_championship_position(
+    game: &GameState,
+    standings: &[ChampionshipStanding],
+) -> Option<u32> {
+    standings
+        .iter()
+        .position(|standing| {
+            standing.name.eq_ignore_ascii_case("you")
+                || (!game.player.name.trim().is_empty()
+                    && standing.name.eq_ignore_ascii_case(game.player.name.trim()))
+        })
+        .map(|position| position as u32 + 1)
+}
+
+fn championship_standings_for_season(
+    game: &GameState,
+    quest_id: &str,
+    race_day: u32,
+) -> Vec<ChampionshipStanding> {
+    let days_per_year = game.days_per_year.max(1);
+    let season = race_day.saturating_sub(1) / days_per_year;
+    let results = game
+        .championship_results
+        .iter()
+        .filter(|result| {
+            result.race_day.saturating_sub(1) / days_per_year == season
+                && game.catalog.events.iter().any(|event| {
+                    event.id == result.event_id && event.quest_id == quest_id
+                })
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    calculate_championship_standings_from_results(game, quest_id, &results)
+}
+
+fn player_has_classified_championship_result(
+    game: &GameState,
+    quest_id: &str,
+    race_day: u32,
+) -> bool {
+    let days_per_year = game.days_per_year.max(1);
+    let season = race_day.saturating_sub(1) / days_per_year;
+    game.championship_results.iter().any(|result| {
+        result.player_position > 0
+            && result.race_day.saturating_sub(1) / days_per_year == season
+            && game.catalog.events.iter().any(|event| {
+                event.id == result.event_id
+                    && event.quest_id == quest_id
+                    && championship_round_awards_points(game, quest_id, &event.id)
+            })
+    })
+}
+
+fn complete_championship_season(
+    game: &mut GameState,
+    quest: &QuestData,
+    race_day: u32,
+    standings: &[ChampionshipStanding],
+    final_position: Option<u32>,
+) {
+    let standings_text = standings
+        .iter()
+        .enumerate()
+        .map(|(index, standing)| {
+            format!("{}. {} ({})", index + 1, standing.name, standing.points)
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    game.pending_alerts.push(GameAlert {
+        id: format!("championship_complete_{}_{}", quest.id, race_day),
+        title: "Championship complete".into(),
+        message: if standings_text.is_empty() {
+            format!("{} has ended.", quest.id)
+        } else {
+            format!(
+                "{} has ended. Final standings: {}.",
+                quest.id, standings_text
+            )
+        },
+    });
+    if let Some(final_position) = final_position {
+        review_sponsor_contracts(game, &quest.id, final_position);
+    }
+    grant_championship_completion_objects(game, quest, final_position, true);
+    grant_test_invitations(game, quest, final_position);
+    if let Some(position) = final_position.filter(|position| *position <= 3) {
+        award_championship_achievement(game, quest, position, race_day, true);
+    }
 }
 
 fn achievement_record_id(championship_id: &str, position: u32) -> String {
@@ -7984,7 +8082,8 @@ fn latest_save_slot(dataset_path: String) -> Result<Option<SaveSlot>, String> {
     if !saves.exists() {
         return Ok(None);
     }
-    let latest = std::fs::read_dir(saves)
+    let current_revision_number = dataset_revision_number(&dataset_path)?;
+    let latest = std::fs::read_dir(&saves)
         .map_err(|error| format!("Cannot read save folder: {error}"))?
         .filter_map(Result::ok)
         .filter(|entry| {
@@ -7996,20 +8095,14 @@ fn latest_save_slot(dataset_path: String) -> Result<Option<SaveSlot>, String> {
         })
         .filter_map(|entry| {
             let modified = entry.metadata().ok()?.modified().ok()?;
-            Some((modified, entry))
+            Some((modified, entry.path()))
         })
-        .max_by_key(|(modified, _)| *modified);
-    Ok(latest.and_then(|(_, entry)| {
-        entry.path().file_stem().map(|name| SaveSlot {
-            name: name.to_string_lossy().into_owned(),
-            dataset_revision_number: 0,
-            current_dataset_revision_number: 0,
-            dataset_revision_matches: true,
-            can_migrate: false,
-            can_load_at_own_risk: false,
-            migration_steps: 0,
-        })
-    }))
+        .max_by_key(|(modified, _)| *modified)
+        .map(|(_, path)| path);
+    match latest {
+        Some(path) => Ok(Some(save_slot_for_path(&path, current_revision_number)?)),
+        None => Ok(None),
+    }
 }
 
 #[tauri::command]
@@ -9107,6 +9200,7 @@ fn record_missed_races(game: &mut GameState, race_day: u32) {
         .collect::<Vec<_>>();
     let mut missed_sponsor_bonus = 0.0;
     let mut completed_contract_ids = Vec::new();
+    let mut completed_championships = Vec::new();
     for event in races {
         let was_entered = game
             .pending_events
@@ -9132,6 +9226,20 @@ fn record_missed_races(game: &mut GameState, race_day: u32) {
             player_position: 0,
             pole_position: false,
         });
+        if !game.championship_results.iter().any(|result| {
+            result.event_id == event.id && result.race_day == race_day
+        }) {
+            game.championship_results.push(ChampionshipResult {
+                event_id: event.id.clone(),
+                race_day,
+                player_position: 0,
+                competitors: Vec::new(),
+                pole_position: false,
+            });
+        }
+        if is_final_championship_race(game, &event) {
+            completed_championships.push(event.quest_id.clone());
+        }
         game.alarm_event_ids.retain(|id| id != &event.id);
         for contract in &game.sponsor_contracts {
             if sponsor_contract_active(game, contract)
@@ -9166,6 +9274,25 @@ fn record_missed_races(game: &mut GameState, race_day: u32) {
     if !completed_contract_ids.is_empty() {
         game.sponsor_contracts
             .retain(|contract| !completed_contract_ids.iter().any(|id| id == &contract.id));
+    }
+    for quest_id in completed_championships {
+        let Some(quest) = game
+            .catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == quest_id)
+            .cloned()
+        else {
+            continue;
+        };
+        let standings = championship_standings_for_season(game, &quest.id, race_day);
+        let final_position = if player_has_classified_championship_result(game, &quest.id, race_day)
+        {
+            player_championship_position(game, &standings)
+        } else {
+            None
+        };
+        complete_championship_season(game, &quest, race_day, &standings, final_position);
     }
 }
 
@@ -12177,26 +12304,22 @@ fn resolve_event_result_in_place(
     };
     let success = reported_success && random_outcome.is_none() && random_result.is_none();
     let final_championship_race = is_final_championship_race(game, &event);
-    let final_championship_position = if final_championship_race {
+    let final_championship_reward = if success && final_championship_race {
         championship_standings
             .iter()
             .position(|standing| {
                 standing.name.eq_ignore_ascii_case("you")
                     || (!game.player.name.trim().is_empty()
-                        && standing.name.eq_ignore_ascii_case(game.player.name.trim()))
+                        && standing
+                            .name
+                            .eq_ignore_ascii_case(game.player.name.trim()))
             })
-            .map(|position| position as u32 + 1)
-    } else {
-        None
-    };
-    let final_championship_reward = if success && final_championship_race {
-        final_championship_position
             .and_then(|position| {
                 game.catalog
                     .quests
                     .iter()
                     .find(|quest| quest.id == event.quest_id)
-                    .map(|quest| championship_reward(quest, position))
+                    .map(|quest| championship_reward(quest, position as u32 + 1))
             })
             .unwrap_or(0.0)
     } else {
@@ -12381,7 +12504,7 @@ fn resolve_event_result_in_place(
             "You won your first race. Championship applications, higher licences, and stronger sponsor opportunities can now become part of your next progression plan.".into(),
         );
     }
-    if !event.quest_id.trim().is_empty() && player_position.unwrap_or(0) > 0 {
+    if !event.quest_id.trim().is_empty() {
         game.championship_results.push(ChampionshipResult {
             event_id: event.id.clone(),
             race_day: entry.entered_day,
@@ -12391,32 +12514,12 @@ fn resolve_event_result_in_place(
         });
     }
     if final_championship_race {
-        let standings_text = championship_standings
-            .iter()
-            .enumerate()
-            .map(|(index, standing)| {
-                format!("{}. {} ({})", index + 1, standing.name, standing.points)
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        game.pending_alerts.push(GameAlert {
-            id: format!(
-                "championship_complete_{}_{}",
-                event.quest_id, entry.entered_day
-            ),
-            title: "Championship complete".into(),
-            message: if standings_text.is_empty() {
-                format!("{} has ended.", event.quest_id)
+        let final_championship_position =
+            if player_has_classified_championship_result(game, &event.quest_id, entry.entered_day) {
+                player_championship_position(game, &championship_standings)
             } else {
-                format!(
-                    "{} has ended. Final standings: {}.",
-                    event.quest_id, standings_text
-                )
-            },
-        });
-        if let Some(final_position) = final_championship_position {
-            review_sponsor_contracts(game, &event.quest_id, final_position);
-        }
+                None
+            };
         if let Some(quest) = game
             .catalog
             .quests
@@ -12424,19 +12527,13 @@ fn resolve_event_result_in_place(
             .find(|quest| quest.id == event.quest_id)
             .cloned()
         {
-            grant_championship_completion_objects(game, &quest, final_championship_position, true);
-            grant_test_invitations(game, &quest, final_championship_position);
-        }
-    }
-    if let Some(position) = final_championship_position.filter(|position| *position <= 3) {
-        if let Some(quest) = game
-            .catalog
-            .quests
-            .iter()
-            .find(|quest| quest.id == event.quest_id)
-            .cloned()
-        {
-            award_championship_achievement(game, &quest, position, entry.entered_day, true);
+            complete_championship_season(
+                game,
+                &quest,
+                entry.entered_day,
+                &championship_standings,
+                final_championship_position,
+            );
         }
     }
     game.pending_events.remove(entry_index);
@@ -19062,6 +19159,158 @@ mod tests {
             .pending_alerts
             .iter()
             .any(|alert| { alert.title == "Race missed" && alert.message.contains(&race.name) }));
+    }
+
+    #[test]
+    fn missed_championship_round_is_a_zero_point_non_finish() {
+        let mut game = new_game_seeded(dataset_path(), 21);
+        game.player.name = "Angel".into();
+        game.current_day = 139;
+        game.quest_memberships.push(QuestMembership {
+            quest_id: "hot_hatch_200_championship".into(),
+            joined_day: 1,
+        });
+        game.championship_results.push(ChampionshipResult {
+            event_id: "hh200_championship_round_1".into(),
+            race_day: 111,
+            player_position: 2,
+            competitors: vec![ChampionshipCompetitor {
+                name: "Rival".into(),
+                position: 1,
+            }],
+            pole_position: false,
+        });
+
+        super::record_missed_races(&mut game, 139);
+
+        let missed = game
+            .championship_results
+            .iter()
+            .find(|result| {
+                result.event_id == "hh200_championship_round_2" && result.race_day == 139
+            })
+            .expect("missed round should be persisted as a championship result");
+        assert_eq!(missed.player_position, 0);
+        let standings =
+            super::championship_standings_for_season(&game, "hot_hatch_200_championship", 139);
+        assert_eq!(
+            standings
+                .iter()
+                .find(|standing| standing.name == "Rival")
+                .map(|standing| standing.points),
+            Some(10)
+        );
+        assert_eq!(
+            standings
+                .iter()
+                .find(|standing| standing.name == "Angel")
+                .map(|standing| standing.points),
+            Some(9)
+        );
+        assert_eq!(standings[0].name, "Rival");
+    }
+
+    #[test]
+    fn missing_every_round_lists_the_player_with_zero_points_without_a_trophy() {
+        let mut game = new_game_seeded(dataset_path(), 22);
+        game.player.name = "Angel".into();
+        game.current_day = 279;
+        game.quest_memberships.push(QuestMembership {
+            quest_id: "hot_hatch_200_championship".into(),
+            joined_day: 1,
+        });
+
+        super::record_missed_races(&mut game, 279);
+
+        let standings =
+            super::championship_standings_for_season(&game, "hot_hatch_200_championship", 279);
+        assert!(standings
+            .iter()
+            .any(|standing| standing.name == "Angel" && standing.points == 0));
+        assert!(game
+            .pending_alerts
+            .iter()
+            .any(|alert| alert.title == "Championship complete"));
+        assert!(!game
+            .achievement_history
+            .iter()
+            .any(|record| record.championship_id == "hot_hatch_200_championship"));
+        assert!(!game
+            .player
+            .inventory
+            .iter()
+            .any(|object| object.object_type == "achievements"));
+    }
+
+    #[test]
+    fn missed_final_round_applies_sponsor_penalty_and_keeps_final_position() {
+        let mut game = new_game_seeded(dataset_path(), 23);
+        game.player.name = "Angel".into();
+        game.player
+            .characteristics
+            .insert("budget".into(), 10_000.0);
+        game.current_day = 279;
+        game.quest_memberships.push(QuestMembership {
+            quest_id: "hot_hatch_200_championship".into(),
+            joined_day: 1,
+        });
+        game.championship_results.push(ChampionshipResult {
+            event_id: "hh200_championship_round_1".into(),
+            race_day: 111,
+            player_position: 2,
+            competitors: vec![ChampionshipCompetitor {
+                name: "Rival".into(),
+                position: 1,
+            }],
+            pole_position: false,
+        });
+        game.sponsor_contracts.push(super::SponsorContract {
+            id: "contract_test".into(),
+            sponsor_id: "sponsor_test".into(),
+            sponsor_name: "Test Sponsor".into(),
+            sponsor_tier: "National".into(),
+            scope: "championship".into(),
+            race_tier: "".into(),
+            target_id: "hot_hatch_200_championship".into(),
+            target_name: "Hot Hatch 200 Championship".into(),
+            signed_day: 1,
+            starts_day: 1,
+            expires_day: 365,
+            initial_money: 0.0,
+            monthly_payment: 0.0,
+            entry_fees: false,
+            maintenance: false,
+            repair_coverage: 0.0,
+            car: false,
+            car_object_id: String::new(),
+            gear: false,
+            result_bonus: 0.0,
+            dnf_penalty: 500.0,
+            last_payment_day: 1,
+            evaluation_races: 0,
+            renewal_top_position: 5,
+            last_review_day: 0,
+            progression_edge_id: String::new(),
+            manager_promise_id: String::new(),
+            evaluation_races_completed: 0,
+        });
+
+        super::record_missed_races(&mut game, 279);
+
+        assert_eq!(game.player.characteristics["budget"], 9_500.0);
+        let standings =
+            super::championship_standings_for_season(&game, "hot_hatch_200_championship", 279);
+        assert_eq!(standings[0].name, "Rival");
+        assert_eq!(standings[1].name, "Angel");
+        assert!(!game
+            .achievement_history
+            .iter()
+            .any(|record| record.championship_id == "hot_hatch_200_championship"
+                && record.position == 1));
+        assert!(game
+            .pending_alerts
+            .iter()
+            .any(|alert| alert.title == "Sponsor partnership renewed"));
     }
 
     #[test]

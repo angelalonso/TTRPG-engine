@@ -225,7 +225,8 @@ make build-windows
 
 The target downloads and pins the x64 fixed WebView2 runtime, embeds its
 runtime path into the Windows build, and stages the result in
-`ttrpg-engine-windows/`. The executable in
+`ttrpg-engine-windows/`. The staged executable is `brokefast.exe`, also
+copied to the repository root. The executable in
 `src-tauri/target/x86_64-pc-windows-gnu/release/` and the staged executable can
 therefore run without a separately installed WebView2 runtime. The runtime is
 cached under `.cache/webview2/` and can be updated deliberately by overriding

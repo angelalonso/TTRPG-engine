@@ -17,6 +17,8 @@ WINDOWS_WEBVIEW2_CAB_URL ?= https://msedge.sf.dl.delivery.mp.microsoft.com/files
 WINDOWS_WEBVIEW2_CACHE ?= .cache/webview2/$(WINDOWS_WEBVIEW2_VERSION)
 WINDOWS_WEBVIEW2_DIR ?= src-tauri/webview2-runtime
 DATASET_PATH ?= ./gtr2career
+BINARY_NAME ?= brokefast
+WINDOWS_BINARY_NAME ?= $(BINARY_NAME).exe
 RL_MODEL ?= rl/models/ppo-baseline
 RL_EPISODES ?= 20
 RL_SEED ?= 20000
@@ -363,7 +365,7 @@ build-windows: setup-windows prepare-windows-webview2
 		test -d "$(DATASET_PATH)" || { echo "ERROR: dataset directory '$(DATASET_PATH)' was not found." >&2; exit 1; }; \
 		rm -rf "$(WINDOWS_PACKAGE_DIR)" "$(WINDOWS_ARCHIVE)" "$(WINDOWS_ARCHIVE:.zip=.z)"*; \
 		mkdir -p "$(WINDOWS_PACKAGE_DIR)"; \
-		cp "$$release_dir/ttrpg-engine.exe" "$(WINDOWS_PACKAGE_DIR)/"; \
+		cp "$$release_dir/ttrpg-engine.exe" "$(WINDOWS_PACKAGE_DIR)/$(WINDOWS_BINARY_NAME)"; \
 		cp "$$release_dir/WebView2Loader.dll" "$(WINDOWS_PACKAGE_DIR)/"; \
 		cp -R "$(DATASET_PATH)" "$(WINDOWS_PACKAGE_DIR)/gtr2career"; \
 		mkdir -p "$(WINDOWS_PACKAGE_DIR)/plugins"; \
@@ -374,7 +376,7 @@ build-windows: setup-windows prepare-windows-webview2
 		else \
 			echo "WARNING: no embedded Python runtime was supplied; plugin actions require Python 3 on PATH."; \
 		fi; \
-		cp "$(WINDOWS_PACKAGE_DIR)/ttrpg-engine.exe" ./ttrpg-engine.exe; \
+		cp "$(WINDOWS_PACKAGE_DIR)/$(WINDOWS_BINARY_NAME)" ./$(WINDOWS_BINARY_NAME); \
 		cp -R "$(TAURI_DIR)/target/$(WINDOWS_TARGET)/release/webview2-runtime" "$(WINDOWS_PACKAGE_DIR)/"; \
 		command -v zip >/dev/null 2>&1 || { echo "ERROR: zip is required to create split Windows archives." >&2; exit 1; }; \
 		zip -q -s "$(WINDOWS_ARCHIVE_SPLIT)" -r "$(WINDOWS_ARCHIVE)" "$(WINDOWS_PACKAGE_DIR)"; \
@@ -416,8 +418,17 @@ build-desktop: frontend-deps
 	@echo "--> Compiling standalone executable..."
 	CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(TAURI) build --no-bundle
 	@echo "--> Copying executable to main directory..."
-	@cp "$(CARGO_TARGET_DIR)/release/ttrpg-engine" . 2>/dev/null || cp "$(CARGO_TARGET_DIR)/release/ttrpg-engine.exe" . 2>/dev/null || true
-	@echo "--> Standalone executable ready in main folder: ./ttrpg-engine"
+	@rm -f "./$(BINARY_NAME)" "./$(WINDOWS_BINARY_NAME)"
+	@if [ -f "$(CARGO_TARGET_DIR)/release/ttrpg-engine" ]; then \
+		cp "$(CARGO_TARGET_DIR)/release/ttrpg-engine" "./$(BINARY_NAME)"; \
+		echo "--> Standalone executable ready in main folder: ./$(BINARY_NAME)"; \
+	elif [ -f "$(CARGO_TARGET_DIR)/release/ttrpg-engine.exe" ]; then \
+		cp "$(CARGO_TARGET_DIR)/release/ttrpg-engine.exe" "./$(WINDOWS_BINARY_NAME)"; \
+		echo "--> Standalone executable ready in main folder: ./$(WINDOWS_BINARY_NAME)"; \
+	else \
+		echo "ERROR: standalone executable was not created." >&2; \
+		exit 1; \
+	fi
 
 # Alias to build default native desktop binary
 build: build-desktop
@@ -436,10 +447,12 @@ release:
 	@binary="$(TAURI_DIR)/target/release/ttrpg-engine"; \
 	if [ ! -f "$$binary" ]; then binary="$(TAURI_DIR)/target/release/ttrpg-engine.exe"; fi; \
 	test -f "$$binary" || { echo "ERROR: native release executable was not created." >&2; exit 1; }; \
+	output_name="$(BINARY_NAME)"; \
+	case "$$binary" in *.exe) output_name="$(WINDOWS_BINARY_NAME)";; esac; \
 	stage="$(RELEASE_DIR)/$(RELEASE_NAME)"; \
 	rm -rf "$$stage"; \
 	mkdir -p "$$stage"; \
-	cp "$$binary" "$$stage/"; \
+	cp "$$binary" "$$stage/$$output_name"; \
 	cp -R "$(DATASET_PATH)" "$$stage/gtr2career"; \
 	rm -rf "$$stage/gtr2career/saves"; \
 	if [ -d plugins ]; then cp -R plugins "$$stage/"; fi; \
@@ -460,4 +473,4 @@ clean:
 	find src -type f \( -name "*.js" -o -name "*.js.map" -o -name "*.d.ts" -o -name "*.d.ts.map" \) -delete
 	rm -rf dist
 	cd $(TAURI_DIR) && $(CARGO) clean
-	@rm -f ./*.apk ./*.aab ./*.exe ./*.msi ./*.dmg ./*.AppImage ./*.deb ./*.rpm ./*.d.ts.map
+	@rm -f ./*.apk ./*.aab ./*.exe ./*.msi ./*.dmg ./*.AppImage ./*.deb ./*.rpm ./*.d.ts.map ./$(BINARY_NAME) ./$(WINDOWS_BINARY_NAME)

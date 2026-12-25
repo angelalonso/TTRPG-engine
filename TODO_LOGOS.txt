@@ -1,71 +1,58 @@
 TODO — LOGOS / BRAND ASSETS
 
-Status: all sponsors.csv rows currently point to their own logo file.
-The remaining logo work is mostly on sponsor activities and future programme content.
+Status: all active dataset image/logo references resolve, and all active event
+rows use real artwork rather than `event_placeholder.svg`. Remaining work is
+optional branding polish for shared organiser logos and unreferenced legacy
+HTML pages.
 
-1) Sponsor activity logos — event logo_image_path is currently empty (required)
+1) Sponsor activity logos — completed
 
-These are the manager/sponsor activity rows. Add a dedicated brand logo and set
-the event row's logo_image_path.
+All manager/sponsor activity rows now have dedicated `logo_image_path` values
+and real logo files in `gtr2career/img/`:
 
-- act_sponsor_honda_civic_national — Honda Civic National Championship Sponsor
-  target: ./img/act_sponsor_honda_civic_national_logo.jpeg
-- act_sponsor_honda_civic_club — Honda Civic Club Championship Sponsor
-  target: ./img/act_sponsor_honda_civic_club_logo.jpeg
-- act_sponsor_ford_fiesta_national — Ford Fiesta National Championship Sponsor
-  target: ./img/act_sponsor_ford_fiesta_national_logo.jpeg
-- act_sponsor_ford_fiesta_club — Ford Fiesta Club Championship Sponsor
-  target: ./img/act_sponsor_ford_fiesta_club_logo.jpeg
-- act_sponsor_hot_hatch_club — Hot Hatch Club Championship Sponsor
-  target: ./img/act_sponsor_hot_hatch_club_logo.jpeg
-- act_sponsor_fia_ngt — FIA N-GT Championship Manager Sponsorship
-  target: ./img/act_sponsor_fia_ngt_logo.jpeg
-- act_sponsor_fia_gt — FIA GT Championship Manager Sponsorship
-  target: ./img/act_sponsor_fia_gt_logo.jpeg
-- act_sponsor_formula_ford — Formula Ford National Championship Sponsor
-  target: ./img/act_sponsor_formula_ford_logo.jpeg
-- act_sponsor_hot_hatch_300 — Hot Hatch 300 Championship Sponsor
-  target: ./img/act_sponsor_hot_hatch_300_logo.jpeg
-- act_sponsor_caterham — Caterham Championship Sponsor
-  target: ./img/act_sponsor_caterham_logo.jpeg
-- act_sponsor_radical — Radical SR3 Championship Sponsor
-  target: ./img/act_sponsor_radical_logo.jpeg
-- act_sponsor_porsche_cup — Porsche Cup Championship Sponsor
-  target: ./img/act_sponsor_porsche_cup_logo.jpeg
-- act_sponsor_btcc — BTCC Championship Sponsor
-  target: ./img/act_sponsor_btcc_logo.jpeg
-- act_sponsor_british_gto — British GTO Championship Sponsor
-  target: ./img/act_sponsor_british_gto_logo.jpeg
+- act_sponsor_honda_civic_national — ./img/act_sponsor_honda_civic_national_logo.jpeg
+- act_sponsor_honda_civic_club — ./img/act_sponsor_honda_civic_club_logo.jpeg
+- act_sponsor_ford_fiesta_national — ./img/act_sponsor_ford_fiesta_national_logo.jpeg
+- act_sponsor_ford_fiesta_club — ./img/act_sponsor_ford_fiesta_club_logo.jpeg
+- act_sponsor_hot_hatch_club — ./img/act_sponsor_hot_hatch_club_logo.jpeg
+- act_sponsor_fia_ngt — ./img/act_sponsor_fia_ngt_logo.jpeg
+- act_sponsor_fia_gt — ./img/act_sponsor_fia_gt_logo.jpeg
+- act_sponsor_formula_ford — ./img/act_sponsor_formula_ford_logo.jpeg
+- act_sponsor_hot_hatch_300 — ./img/act_sponsor_hot_hatch_300_logo.jpeg
+- act_sponsor_caterham — ./img/act_sponsor_caterham_logo.jpeg
+- act_sponsor_radical — ./img/act_sponsor_radical_logo.jpeg
+- act_sponsor_porsche_cup — ./img/act_sponsor_porsche_cup_logo.jpeg
+- act_sponsor_btcc — ./img/act_sponsor_btcc_logo.jpeg
+- act_sponsor_british_gto — ./img/act_sponsor_british_gto_logo.jpeg
+- act_sponsor_maserati_fia_gt — ./img/maserati_motorsport_fia_gt_logo.jpeg
+- act_sponsor_lister_fia_gt — ./img/lister_motorsport_fia_gt_logo.jpeg
+- act_sponsor_lamborghini_fia_gt — ./img/lamborghini_motorsport_fia_gt_logo.jpeg
+- act_sponsor_saleen_fia_gt — ./img/saleen_motorsport_fia_gt_logo.jpeg
+- act_sponsor_prodrive_fia_gt — ./img/prodrive_ferrari_550_fia_gt_logo.jpeg
+- act_sponsor_viper_fia_gt — ./img/chrysler_viper_motorsport_fia_gt_logo.jpeg
+- act_sponsor_ferrari_fia_gt — ./img/ferrari_factory_driver_fia_gt_575_logo.jpeg
 
-2) Event/brand logos — optional but useful
+2) Event/brand logos — completed
 
-These events currently have no event logo_image_path. They are not strictly
-required to run the game, but they would improve the event detail views.
+These events now have dedicated `logo_image_path` files:
 
 Social events:
-- honda_civic_enthusiasts_meet — Honda Civic Enthusiasts Meet
-  target: ./img/honda_civic_enthusiasts_meet_logo.jpeg
-- hot_hatch_enthusiasts_meet — Hot Hatch Enthusiasts Meet
-  target: ./img/hot_hatch_enthusiasts_meet_logo.jpeg
-- goodwood_festival_of_speed — Goodwood Festival of Speed
-  target: ./img/goodwood_festival_of_speed_logo.jpeg
+- honda_civic_enthusiasts_meet — ./img/honda_civic_enthusiasts_meet_logo.jpeg
+- hot_hatch_enthusiasts_meet — ./img/hot_hatch_enthusiasts_meet_logo.jpeg
+- goodwood_festival_of_speed — ./img/goodwood_festival_of_speed_logo.jpeg
 
 Trade/finance activities:
-- market_flipping — Market flipping
-  target: ./img/market_flipping_logo.jpeg
-- formation — Formation
-  target: ./img/formation_logo.jpeg
-- high_risk_crypto_trade — High-Risk Crypto Trade
-  target: ./img/high_risk_crypto_trade_logo.jpeg
-- act_bank_loan — Bank Loan
-  target: ./img/act_bank_loan_logo.jpeg
-- act_personal_loan — Subprime Online Loan
-  target: ./img/act_personal_loan_logo.jpeg
+- market_flipping — ./img/market_flipping_logo.jpeg
+- formation — ./img/formation_logo.jpeg
+- high_risk_crypto_trade — ./img/high_risk_crypto_trade_logo.jpeg
+- act_bank_loan — ./img/act_bank_loan_logo.jpeg
+- act_personal_loan — ./img/act_personal_loan_logo.jpeg
 
-3) Shared organiser logos — review whether these should remain shared
+3) Shared organiser logos — optional review
 
-These championships deliberately reuse a generic organiser image. If they
-should each have their own organiser brand, create dedicated artwork.
+These championships still reuse a generic organiser image. If they should each
+have their own organiser brand, create dedicated artwork and update
+`organizer_image_path` in quests.csv and the matching generated HTML pages.
 
 Using ./img/westuk_club.jpeg:
 - caterham_championship — Caterham Championship
@@ -77,10 +64,10 @@ Using ./img/royal_club.jpeg:
 - btcc_1997 — BTCC 1997
 - british_gto_championship — British GTO Championship
 
-4) Planned manufacturer programmes — not in the dataset yet
+4) Manufacturer programmes — completed
 
-These will need sponsor programme logos, test-event logos, and possibly
-invitation/championship artwork when the EXPERIENCE adaptation is implemented.
+All seven FIA GT manufacturer/feeder programmes now have dedicated sponsor
+logos, invitation objects, test championships/events, and supplier artwork:
 
 - Maserati MC12 programme
 - Lister Storm programme
@@ -90,22 +77,11 @@ invitation/championship artwork when the EXPERIENCE adaptation is implemented.
 - Chrysler Viper GTS-R programme
 - Ferrari 575 factory programme
 
-Suggested asset prefixes:
-- ./img/maserati_motorsport_logo.jpeg
-- ./img/lister_motorsport_logo.jpeg
-- ./img/lamborghini_motorsport_logo.jpeg
-- ./img/saleen_motorsport_logo.jpeg
-- ./img/prodrive_motorsport_logo.jpeg
-- ./img/viper_motorsport_logo.jpeg
-- ./img/ferrari_motorsport_logo.jpeg
+5) Placeholder artwork — completed for active events
 
-5) Existing placeholder artwork — not logos, listed for later cleanup
-
-These are event/race images using ./img/event_placeholder.svg. They do not
-block gameplay, but they are placeholders rather than real venue artwork.
-
-- Social: honda_civic_enthusiasts_meet, hot_hatch_enthusiasts_meet
-- Sponsor activities: all act_sponsor_* rows
-- Porsche Cup and FIA N-GT / FIA GT test days, preludes, and several rounds
-- BTCC 1997 rounds
-- Several Radical/Porsche/FIA rounds at Spa, Monza, Brno, Hockenheim, etc.
+All active events now use concrete image paths; `events.csv` no longer
+references `event_placeholder.svg`. Generated event HTML pages referenced by
+active events have been updated to the same images. A number of old,
+unreferenced HTML files under `gtr2career/html/` still contain
+`event_placeholder.svg`; they are legacy authoring leftovers, not runtime
+dataset entries, and can be cleaned up separately if desired.

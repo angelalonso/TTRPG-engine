@@ -14,11 +14,25 @@ and assumptions belong in `gtr2career/`, not in the generic React components.
 
 ## 1. Startup and dataset selection
 
-The startup screen provides four choices:
+The startup screen provides up to five choices in this order:
 
-1. **Load Game**
+1. **Continue** (shown only when the current dataset has at least one saved
+   game)
+   - Loads the most recently modified save slot for the selected valid dataset
+     directly, using the same dataset, revision, and add-on validation as
+     **Load Game**.
+   - Does not open the save-slot chooser.
+   - Reports a validation/load error visibly on the startup screen.
+   - Is omitted entirely when no saved game exists; does not appear greyed out.
+2. **New Game**
+   - Requires a player name.
+   - Allows selection of a remembered valid dataset.
+   - Allows adding another dataset by selecting its folder.
+   - Allows removing remembered dataset paths.
+   - Creates a game and enters the dataset's intro flow.
+3. **Load Game**
    - Opens the save-slot chooser for the selected valid dataset.
-   - Does not silently load the newest save.
+   - Does not silently load the newest save; use **Continue** for that.
    - Clicking a slot only selects it. A dedicated **Load** button sits to the
      left of the Export/Import controls, is greyed out while no slot is
      selected, and becomes the primary red action once a slot is selected.
@@ -27,8 +41,8 @@ The startup screen provides four choices:
      to the main screen; when a delete or overwrite confirmation is open,
      Escape cancels that confirmation first.
    - The **Load saved game** title is centered horizontally, and the screen's
-     ordinary buttons use the same interaction hover tokens as the Start Game
-     screen.
+     ordinary buttons use the same interaction hover tokens as the main
+     startup screen.
    - Validates the save's dataset identity before loading. The current
      `gtr2career` dataset revision is **1**, the public baseline. Legacy saves
      without a revision number are adopted by that baseline. Pre-baseline saves
@@ -46,20 +60,17 @@ The startup screen provides four choices:
      identity, add-on set, and revision validation remain enforced.
    - Rejects a different dataset family and newer unsupported save/schema
      versions without modifying the original save.
-2. **New Game**
-   - Requires a player name.
-   - Allows selection of a remembered valid dataset.
-   - Allows adding another dataset by selecting its folder.
-   - Allows removing remembered dataset paths.
-   - Creates a game and enters the dataset's intro flow.
-3. **Dataset Editor**
-   - Opens the selected dataset's native car authoring screen.
-4. **Quit Game**
-   - Requests confirmation with **Back to main**, **Exit**, and **Cancel**.
-   - **Back to main** returns to the Start Game screen without closing.
+4. **Settings**
+   - Opens a **Settings** popup over the startup screen.
+   - The popup currently provides an **Open Dataset Editor** button, which
+     opens the existing dataset-editor chooser screen (dataset selection,
+     adding a dataset, and **Open Editor**).
+   - **Close**, clicking the overlay, or pressing Escape closes the popup.
+5. **Quit**
+   - Closes the application.
 
-The **Start Game** heading is centered horizontally. The four Start Game choice
-buttons are transparent and borderless in their idle state. On mouse hover or
+**Broke+Fast** heading is centered horizontally. The startup screen
+choice buttons are transparent and borderless in their idle state. On mouse hover or
 keyboard focus, they use a transparent border, the `--interaction-hover-background`
 token (`#FFDAA2`), and the `--interaction-hover-text` token (`#A85A00`, the same
 dark orange used by Market car names on hover). Keyboard focus retains a
@@ -93,8 +104,9 @@ Create Game buttons use the shared `startup-choice` common button scheme
 background with a cream-yellow border in both selected and unselected states.
 The player-name input also gets a cream-yellow border while focused. The
 **Remove** buttons and **Back** buttons use the `danger-ghost` scheme instead.
-Escape on the New Game or Dataset Editor screen returns to the previous Start
-Game menu, and Escape cancels an open quit confirmation first.
+Escape on the New Game or Dataset Editor screen returns to the previous main
+startup menu, Escape closes the Settings popup, and Escape cancels an open
+quit confirmation first.
 
 Creating a game loads the catalog and starts the intro plugin/content flow.
 Loading an existing save or opening an already joined championship does not
@@ -129,8 +141,10 @@ The main screen contains:
 - a scrollable main content area;
 - modal and popup layers above the content.
 
-The header displays dataset-configured application title text and the current
-player status:
+The header displays dataset-configured application title text, using the
+compiled fallback **Broke+Fast**, and the same `application_name` value
+also sets the native window title once a game is loaded. It also shows the
+current player status:
 
 - date;
 - currency and budget;
@@ -658,11 +672,15 @@ The recorded race-result popup shows finishing position, pole status, and
 rewards on separate lines and provides a correction/re-read action.
 Championship result entry and editing must expose and preserve whether the
 player took pole position. When standings are displayed, the configured
-position-point table and pole-position bonus are applied.
+position-point table and pole-position bonus are applied. Missed championship
+rounds are shown as DNF entries and included in standings as zero-point
+non-finishes.
 
 When the final race of a championship is recorded, a completion popup shows
-the final standings. Championship race enrolment and calendar alarms expire
-at the end of the game year and must be renewed for the next year.
+the final standings. A missed final round also completes the championship with
+the recorded DNF included in the final standings. Championship race enrolment
+and calendar alarms expire at the end of the game year and must be renewed for
+the next year.
 
 ## 9. Championships
 
@@ -752,9 +770,11 @@ the negotiation refuses them even if a stale selection is submitted.
 Championship cards show the season economics: the season cost marked
 affordable (green) when budget plus sponsorship support covers it, or marked
 out of reach (red) with compact economic reasons in the form
-`Out of reach: costs £19460, budget + sponsorship only covers £0`, with
-further reasons for accident bills or off-path vehicle purchases above 20% of
-the season cost. The full reason list is available as
+`Out of reach: costs £19460, budget + sponsorship only covers £0`. When
+accident bills from the current season exceed 20% of the season cost, the
+reason is shown as `high money risk at your current rate of accidents`;
+off-path vehicle purchases above 20% show their spending reason. The full
+reason list is available as
 a hover tooltip. Manager offer rows show the pinned sponsor's budget and the
 percentage of the target season cost it covers. Opening a championship shows
 a season plan

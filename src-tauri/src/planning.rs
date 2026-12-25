@@ -427,10 +427,7 @@ pub fn progression_economics(game: &GameState, quest_id: &str) -> ProgressionEco
         ));
     }
     if accident_cost > ECONOMICS_TOLERANCE * season_cost {
-        reasons.push(format!(
-            "accident bills ({}) exceed 20% of the season cost",
-            money(accident_cost),
-        ));
+        reasons.push("high money risk at your current rate of accidents".into());
     }
     if waste_cost > ECONOMICS_TOLERANCE * season_cost {
         reasons.push(format!(
@@ -1016,6 +1013,42 @@ mod tests {
         assert_eq!(forecast.resources[0].projected, 20.0);
         assert!(resource_forecast(&game, 0).is_err());
         assert!(resource_forecast(&game, 366).is_err());
+    }
+
+    #[test]
+    fn accident_bill_threshold_uses_the_safety_risk_reason() {
+        let mut game = new_game_seeded(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"),
+            7,
+        );
+        game.player
+            .characteristics
+            .insert("budget".into(), 1_000_000.0);
+        let cost_id = game
+            .catalog
+            .cost_rules
+            .iter()
+            .find(|rule| !rule.damage_type.trim().is_empty())
+            .map(|rule| rule.cost_id.clone())
+            .expect("dataset should define a damage cost rule");
+        game.cost_ledger.push(crate::CostOccurrence {
+            id: "accident_cost_test".into(),
+            cost_id,
+            rule_id: "accident_test_rule".into(),
+            amount: 1_000_000.0,
+            created_day: game.current_day,
+            due_day: game.current_day,
+            status: "pending".into(),
+            source_type: "test".into(),
+            source_id: "test".into(),
+        });
+
+        let economics = progression_economics(&game, "honda_civic_championship");
+
+        assert!(!economics.economic_ready);
+        assert!(economics
+            .economic_reasons
+            .contains(&"high money risk at your current rate of accidents".to_string()));
     }
 
     #[test]

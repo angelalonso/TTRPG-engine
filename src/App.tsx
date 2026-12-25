@@ -581,8 +581,11 @@ export const App: React.FC = () => {
   };
 
   React.useEffect(() => {
-    if (!gameState) return;
-    const applicationName = getLabel(gameState.catalog, 'application_name', 'TTRPG Engine');
+    if (!gameState) {
+      document.title = 'Broke+Fast';
+      return;
+    }
+    const applicationName = getLabel(gameState.catalog, 'application_name', 'Broke+Fast');
     document.title = applicationName
       .replaceAll('%player_name%', gameState.player.name)
       .replaceAll('{player_name}', gameState.player.name);
@@ -711,7 +714,7 @@ export const App: React.FC = () => {
   }
 
   const { catalog, player } = gameState;
-  const applicationTitle = getLabel(catalog, 'application_name', 'TTRPG Engine')
+  const applicationTitle = getLabel(catalog, 'application_name', 'Broke+Fast')
     .replaceAll('%player_name%', player.name)
     .replaceAll('{player_name}', player.name);
   const objectName = getLabel(catalog, 'object_name', 'Object');
@@ -3896,8 +3899,14 @@ export const App: React.FC = () => {
             };
             recordedResults.forEach((result) => {
               const event = races.find((candidate) => candidate.id === result.event_id);
-              if (!event) return;
-              addPoints(player.name || 'You', event, result.player_position, result.pole_position);
+              if (!event || !roundAwardsPoints(event.id, quest.id)) return;
+              const playerName = player.name?.trim() || 'You';
+              if (result.player_position > 0) {
+                addPoints(playerName, event, result.player_position, result.pole_position);
+              } else if (!points.has(playerName)) {
+                // Missed rounds and DNFs are classified zero-point non-finishes.
+                points.set(playerName, 0);
+              }
               result.competitors.forEach((competitor) => addPoints(competitor.name, event, competitor.position));
             });
             return Array.from(points.entries())
@@ -3995,8 +4004,10 @@ export const App: React.FC = () => {
                                 .filter((pending) => pending.event_id === race.id)
                                 .at(-1);
                               const history = progress ? undefined : [...gameState.event_history].reverse().find((entry) => entry.event_id === race.id);
-                              const status = recordedResult?.player_position
-                                ? `${getLabel(catalog, 'position_name', 'Position')} ${recordedResult.player_position}`
+                              const status = recordedResult
+                                ? recordedResult.player_position > 0
+                                  ? `${getLabel(catalog, 'position_name', 'Position')} ${recordedResult.player_position}`
+                                  : `${getLabel(catalog, 'completed_name', 'Completed')}: DNF`
                                 : progress
                                 ? `${progress.status}${progress.points ? ` (${progress.points} ${getLabel(catalog, 'points_name', 'points')})` : ''}`
                                 : history
@@ -5009,7 +5020,7 @@ const QuestPlanChecklist: React.FC<{ questId: string; currency: string }> = ({ q
           Season cost {currency}{Math.round(economics.season_cost).toLocaleString()}
           {' '}· budget {currency}{Math.round(economics.budget).toLocaleString()}
           {' '}· sponsorship {currency}{Math.round(economics.sponsor_support).toLocaleString()}
-          {economics.accident_cost > 0 && ` · accident bills ${currency}${Math.round(economics.accident_cost).toLocaleString()}`}
+          {economics.accident_cost > 0 && ` · accident costs ${currency}${Math.round(economics.accident_cost).toLocaleString()}`}
           {economics.waste_cost > 0 && ` · off-path spending ${currency}${Math.round(economics.waste_cost).toLocaleString()}`}
         </p>
       )}

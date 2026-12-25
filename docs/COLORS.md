@@ -15,9 +15,9 @@ Defined in `public/plugin.css`:
 
 | Token | Value | Used by |
 |---|---:|---|
-| `--interaction-hover-background` | `#FFDAA2` | Start Game choice hover/focus, ordinary Load-screen button hover, and in-game button hover. |
+| `--interaction-hover-background` | `#FFDAA2` | Startup screen choice hover/focus, ordinary Load-screen button hover, and in-game button hover. |
 | `--interaction-hover-text` | `#A85A00` | Text on the same hover surfaces. This is also the Market car-name hover colour. |
-| `--interaction-hover-danger-background` | `#FFAEBB` | Start Game **Quit**, Load-screen accent button, in-game primary/danger/error/warning/exit hover, and every `.danger-ghost` button. |
+| `--interaction-hover-danger-background` | `#FFAEBB` | Startup screen **Quit**, Load-screen accent button, in-game primary/danger/error/warning/exit hover, and every `.danger-ghost` button. |
 | `--interaction-hover-danger-text` | `#A00018` | Text on those danger hover surfaces. |
 | `--market-item-name-hover` | `var(--interaction-hover-text)` | Available Market item names when their button is hovered. |
 | `--market-item-name-unavailable-hover` | `var(--interaction-hover-danger-text)` | Unavailable Market item names when their button is hovered. |

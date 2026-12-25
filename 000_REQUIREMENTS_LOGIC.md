@@ -656,8 +656,13 @@ a championship round is not entered and its race day passes, it is recorded as
 a missed round and a DNF for sponsor-contract purposes. A missed championship
 round must also be reflected as a zero-point non-finish in the final
 championship classification; it must not be possible to improve the final
-position by skipping races. The sponsor contract DNF penalty is applied when
-the missed event matches the active contract.
+position by skipping races. Missed races are persisted as championship result
+entries with player position 0, and standings include the player with zero
+points even when every scoring round was missed. If the missed event is the
+final round, the championship still completes, reports the final standings,
+reviews sponsor contracts, and grants completion objects, invitations, and
+achievements based on the final classification. The sponsor contract DNF
+penalty is applied when the missed event matches the active contract.
 
 This is the intended balance: lower-level racing can be combined with work,
 semi-professional racing becomes exhausting, and professional/top-level racing
@@ -788,11 +793,12 @@ Winning a championship grants economic access to the next level. The step is
 economically ready when the budget plus the target championship's sponsor
 support covers its season cost, unless accident bills or off-path spending
 from the current season exceed 20% of that season cost. Accident costs are
-ledger entries whose cost belongs to a damage rule; off-path spending counts
-only race vehicles bought this season that the target championship, the
-championship being raced, and any configured next step do not require.
-Trailers, helmets and other riding gear, managers, trophies, licences, and
-loaned cars are never counted as waste. When
+ledger entries whose cost belongs to a damage rule; when they exceed the
+threshold, the reason shown is `high money risk at your current rate of
+accidents`. Off-path spending counts only race vehicles bought this season
+that the target championship, the championship being raced, and any configured
+next step do not require. Trailers, helmets and other riding gear, managers,
+trophies, licences, and loaned cars are never counted as waste. When
 a championship has no configured next step on the progression map, career
 goals pivot to lateral championships at the same level that do have an
 outgoing path.

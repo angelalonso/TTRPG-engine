@@ -3,6 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   getDefaultDatasetDialogPath,
   getAppConfig,
+  getLatestSaveSlot,
   getRememberedDatasetPaths,
   forgetDatasetPath,
   isDatasetPath,
@@ -41,10 +42,17 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
   const [loading, setLoading] = useState(false);
   const [loadSlots, setLoadSlots] = useState<SaveSlot[]>([]);
   const [loadModalOpen, setLoadModalOpen] = useState(false);
+  const [hasSavedGame, setHasSavedGame] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      if (settingsOpen) {
+        event.preventDefault();
+        setSettingsOpen(false);
+        return;
+      }
       if (mode === 'new' || mode === 'editor') {
         event.preventDefault();
         setMode('menu');
@@ -53,7 +61,24 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mode]);
+  }, [mode, settingsOpen]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const dataset = datasets[0];
+    if (!dataset) {
+      setHasSavedGame(false);
+      return;
+    }
+    getLatestSaveSlot(dataset)
+      .then((slot) => {
+        if (!cancelled) setHasSavedGame(Boolean(slot));
+      })
+      .catch(() => {
+        if (!cancelled) setHasSavedGame(false);
+      });
+    return () => { cancelled = true; };
+  }, [datasets]);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,6 +120,30 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
         setDatasets((current) => [selected, ...current.filter((path) => path !== selected)]);
         setSelectedDataset(selected);
       }
+    } catch (caught) {
+      setError(String(caught));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const continueGame = async () => {
+    const dataset = datasets[0];
+    if (!dataset) {
+      setError('No dataset has been configured yet.');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const latest = await getLatestSaveSlot(dataset);
+      if (!latest) {
+        setError('No saved game was found for the latest dataset.');
+        return;
+      }
+      const state = await loadGameFrom(dataset, latest.name);
+      rememberDatasetPath(dataset);
+      await onStarted(state, false);
     } catch (caught) {
       setError(String(caught));
     } finally {
@@ -160,20 +209,25 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
   return (
     <div style={styles.startup}>
       <div style={styles.card}>
-        <h1 style={{ textAlign: 'center' }}>{mode === 'new' ? 'New Game' : 'Start Game'}</h1>
+        <h1 style={{ textAlign: 'center' }}>{mode === 'new' ? 'New Game' : 'Broke+Fast'}</h1>
         {mode === 'menu' ? (
           <div style={styles.choices}>
-            <button className="startup-choice" style={styles.choice} onClick={() => void openLoadGame()} disabled={loading}>
-              Load Game
-            </button>
+            {hasSavedGame && (
+              <button className="startup-choice" style={styles.choice} onClick={() => void continueGame()} disabled={loading}>
+                Continue
+              </button>
+            )}
             <button className="startup-choice" style={styles.choice} onClick={() => { setMode('new'); setError(''); }} disabled={loading}>
               New Game
             </button>
-            <button className="startup-choice" style={styles.choice} onClick={() => { setMode('editor'); setError(''); }} disabled={loading}>
-              Dataset Editor
+            <button className="startup-choice" style={styles.choice} onClick={() => void openLoadGame()} disabled={loading}>
+              Load Game
+            </button>
+            <button className="startup-choice" style={styles.choice} onClick={() => { setSettingsOpen(true); setError(''); }} disabled={loading}>
+              Settings
             </button>
             <button className="startup-choice startup-choice-exit danger-ghost" style={styles.choice} onClick={() => void getCurrentWindow().close()} disabled={loading}>
-              Quit Game
+              Quit
             </button>
           </div>
         ) : mode === 'new' ? (
@@ -309,6 +363,39 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
         {loading && <p>Loading...</p>}
         {error && <p role="alert" style={styles.error}>{error}</p>}
       </div>
+      {settingsOpen && (
+        <div style={styles.settingsOverlay} onClick={() => setSettingsOpen(false)}>
+          <div
+            style={styles.settingsModal}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Settings"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 style={{ textAlign: 'center' }}>Settings</h2>
+            <div style={styles.settingsActions}>
+              <button
+                className="danger-ghost"
+                style={styles.secondaryButton}
+                onClick={() => setSettingsOpen(false)}
+              >
+                Close
+              </button>
+              <button
+                className="startup-choice"
+                style={styles.primaryButton}
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setMode('editor');
+                  setError('');
+                }}
+              >
+                Open Dataset Editor
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {loadModalOpen && datasets[0] && (
         <SaveSlotsModal
           mode="load"
@@ -377,5 +464,8 @@ const styles: Record<string, React.CSSProperties> = {
   primaryButton: { padding: '0.6rem 0.9rem', cursor: 'pointer', fontWeight: 'bold' },
   editorButton: { padding: '0.6rem 0.9rem', cursor: 'pointer', fontWeight: 'bold', color: 'var(--white-text)', background: 'var(--danger-action)', border: 0, borderRadius: 5 },
   profilePreview: { width: 140, height: 140, objectFit: 'cover', borderRadius: '10px', border: '1px solid var(--surface-border)' },
+  settingsOverlay: { position: 'fixed', inset: 0, zIndex: 2200, display: 'grid', placeItems: 'center', padding: '1rem', background: 'var(--modal-overlay)' },
+  settingsModal: { width: 'min(420px, 94vw)', padding: '1.5rem', background: 'var(--surface-background)', border: '1px solid var(--control-border)', borderRadius: '10px', color: 'var(--primary-text)' },
+  settingsActions: { display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' },
   error: { background: 'var(--error-background)', border: '1px solid var(--error-border)', borderRadius: '8px', padding: '0.75rem', color: 'var(--error-light-text)' },
 };

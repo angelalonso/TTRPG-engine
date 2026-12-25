@@ -141,6 +141,47 @@ class RaceResultsTests(unittest.TestCase):
         self.assertEqual(response["result"], "failure")
         self.assertEqual(response["player_position"], 0)
 
+    def test_standings_include_missed_round_as_zero_point_non_finish(self):
+        events = [
+            {
+                "id": "round_1",
+                "quest_id": "championship",
+                "position_rewards": "1:100;2:60;3:40",
+            },
+            {
+                "id": "round_2",
+                "quest_id": "championship",
+                "position_rewards": "1:100;2:60;3:40",
+            },
+            {
+                "id": "other_round",
+                "quest_id": "other_championship",
+                "position_rewards": "1:100;2:60;3:40",
+            },
+        ]
+        results = [
+            {
+                "event_id": "round_1",
+                "player_position": 2,
+                "competitors": [{"name": "Rival", "position": 1}],
+            },
+            {
+                "event_id": "other_round",
+                "player_position": 1,
+                "competitors": [{"name": "Outsider", "position": 2}],
+            },
+        ]
+        table = race_results.standings(events, results, events[1], 0, [], [])
+        self.assertEqual(
+            table,
+            [
+                {"name": "Rival", "points": 2},
+                {"name": "You", "points": 1},
+            ],
+        )
+        all_missed = race_results.standings([events[0]], [], events[0], 0, [], [])
+        self.assertEqual(all_missed, [{"name": "You", "points": 0}])
+
     def test_duplicate_positions_are_rejected_before_save(self):
         with self.assertRaisesRegex(ValueError, "already assigned"):
             race_results.process({
