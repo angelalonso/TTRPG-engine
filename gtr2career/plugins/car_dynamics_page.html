@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Driving Physics Sandbox</title>
+<style>
+  :root {
+    --app-background: #303438;
+    --app-background-gradient: linear-gradient(to bottom, #1D3A50, #3A2D52);
+    --surface-background: #111316;
+    --primary-accent: #b84a4a;
+    --primary-accent-border: #c5a87b;
+    --interaction-hover-background: #ffdaa2;
+    --primary-text: #e8e8e3;
+    --secondary-text: #b6bcc4;
+    --muted-text: #9aa0a6;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: var(--app-background-gradient), var(--app-background);
+    color: var(--primary-text);
+    font: 16px/1.35 'Rajdhani', 'Segoe UI', Tahoma, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 14px;
+    overflow-x: hidden;
+  }
+  .wrap { width: min(900px, 98vw); }
+  header.title {
+    text-align: center;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--primary-accent-border);
+    border-bottom: 1px solid rgba(197,168,123,0.45);
+    padding-bottom: 6px;
+    margin-bottom: 10px;
+  }
+  .hud {
+    display: flex;
+    gap: 1.2rem;
+    flex-wrap: wrap;
+    justify-content: center;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    font-size: 0.95rem;
+    margin: 0 0 8px;
+  }
+  .hud .value { color: var(--primary-text); }
+  .hud .k { color: var(--muted-text); font-weight: 500; }
+  #handling.UNDERSTEER { color: #ffb24a; font-weight: 700; }
+  #handling.OVERSTEER { color: #ff6b5e; font-weight: 700; }
+  #handling.NEUTRAL, #handling.STRAIGHT { color: #5ad07f; }
+  canvas {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    background: #0c1118;
+    border: 1px solid rgba(197,168,123,0.55);
+    border-radius: 10px;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.45);
+  }
+  .bars { display: flex; gap: 1.2rem; flex-wrap: wrap; justify-content: center; margin-top: 8px; font-size: .85rem; }
+  .grip-track { width: 150px; height: 8px; background: #2a2d33; border-radius: 999px; overflow: hidden; display: inline-block; vertical-align: middle; }
+  .grip-fill { height: 100%; background: linear-gradient(90deg, #5ad07f, #ffb24a, #ff6b5e); }
+  .btn {
+    background: transparent;
+    border: 1px solid var(--primary-accent-border);
+    color: var(--interaction-hover-background);
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    padding: 6px 18px;
+    cursor: pointer;
+  }
+  .btn:hover { background: var(--interaction-hover-background); color: #4a3200; }
+  footer.hint {
+    margin-top: 10px;
+    text-align: center;
+    font-size: 0.84rem;
+    color: var(--muted-text);
+    letter-spacing: 0.04em;
+  }
+  footer.hint b { color: var(--secondary-text); }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="title">DRIVING PHYSICS SANDBOX</header>
+    <div class="hud">
+      <span><span class="k">Speed</span> <span class="value" id="speed">0 km/h</span></span>
+      <span><span class="k">Lat G</span> <span class="value" id="latg">0.00</span></span>
+      <span><span class="k">Front slip</span> <span class="value" id="fslip">0.0°</span></span>
+      <span><span class="k">Rear slip</span> <span class="value" id="rslip">0.0°</span></span>
+      <span><span class="k">State</span> <span class="value" id="handling">STRAIGHT</span></span>
+    </div>
+    <canvas id="game" width="900" height="600"></canvas>
+    <div class="bars">
+      <span><span class="k">Grip used&nbsp;</span>
+        <span class="grip-track"><span class="grip-fill" id="gripfill" style="width:0%"></span></span></span>
+      <button class="btn" id="reset">Reset (R)</button>
+    </div>
+    <footer class="hint">
+      <b>↑</b> throttle &nbsp;<b>↓</b> brake / reverse (from standstill) &nbsp;
+      <b>←→</b> steer &nbsp;<b>Space</b> handbrake (drift) &nbsp;<b>R</b> reset<br>
+      Slip, grip and weight transfer are simulated: power-on or hard braking can unload an axle and make the car oversteer/understeer.
+    </footer>
+  </div>
+
+<script type="application/json" id="scenario">__SCENARIO_JSON__</script>
+<script>
+"use strict";
+
+const S = JSON.parse(document.getElementById("scenario").textContent);
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const speedEl = document.getElementById("speed");
+const latgEl = document.getElementById("latg");
+const fslipEl = document.getElementById("fslip");
+const rslipEl = document.getElementById("rslip");
+const handlingEl = document.getElementById("handling");
+const gripfillEl = document.getElementById("gripfill");
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+// ---- car state (body frame bicycle model, mirrors the Python core) ----------
+let car = {
+  x: S.area_x + S.area_w * 0.5,
+  y: S.area_y + S.area_h * 0.5,
+  yaw: 0,
+  vx: 0, vy: 0, omega: 0,
+  ax: 0, ay: 0,
+  frontSlip: 0, rearSlip: 0,
+  corneringG: 0, gripUsage: 0,
+  reversing: false, wasBraking: false,
+};
+
+function resetCar() {
+  car = {
+    x: S.area_x + S.area_w * 0.5,
+    y: S.area_y + S.area_h * 0.5,
+    yaw: 0,
+    vx: 0, vy: 0, omega: 0,
+    ax: 0, ay: 0,
+    frontSlip: 0, rearSlip: 0,
+    corneringG: 0, gripUsage: 0,
+    reversing: false, wasBraking: false,
+  };
+  marks.length = 0;
+  trail.length = 0;
+}
+
+function stepCar(dt, throttle, brake, steer, handbrake) {
+  const p = S;
+  throttle = clamp(throttle, 0, 1);
+  brake = clamp(brake, 0, 1);
+  steer = clamp(steer, -1, 1);
+  dt = Math.min(dt, 1 / 20);
+
+  const m = p.mass, g = p.g, L = p.lf + p.lr;
+  const speed = Math.hypot(car.vx, car.vy);
+  const vRef = Math.max(Math.abs(car.vx), 0.5);
+  const delta = steer * p.max_steer / (1 + Math.pow(speed / p.steer_speed, 2));
+
+  const af = Math.atan2(car.vy + p.lf * car.omega, vRef) - delta;
+  const ar = Math.atan2(car.vy - p.lr * car.omega, vRef);
+
+  const brakeDown = brake > 0.3;
+  if (throttle > 0.05) car.reversing = false;
+  if (brakeDown && !car.wasBraking && Math.abs(car.vx) < 0.6 && !car.reversing) car.reversing = true;
+  car.wasBraking = brakeDown;
+
+  let fx;
+  if (car.reversing) fx = -p.reverse_accel * m * brake;
+  else if (Math.abs(car.vx) < 0.6 && brake > 0 && throttle <= 0) fx = 0;
+  else fx = p.engine_accel * m * throttle - p.brake_decel * m * brake;
+
+  const drag = p.drag_coef * speed * speed;
+  const rolling = p.rolling_friction * m * g;
+  if (speed > 0.05) fx -= (drag + rolling) * (car.vx >= 0 ? 1 : -1);
+  const axEst = fx / m;
+
+  let nf = m * g * p.lr / L;
+  let nr = m * g * p.lf / L;
+  const transfer = axEst * m * p.cg_height / L;
+  nf -= transfer;
+  nr += transfer;
+  nf = Math.max(0.15 * m * g, nf);
+  nr = Math.max(0.15 * m * g, nr);
+
+  let fxFront, fxRear;
+  if (fx >= 0) { fxFront = 0; fxRear = fx; }
+  else { fxFront = fx * 0.6; fxRear = fx * 0.4; }
+  const gripFront = p.mu * nf;
+  const gripRear = handbrake ? p.mu * nr * 0.45 : p.mu * nr;
+  if (handbrake) fxRear = 0;
+
+  const remFront = Math.sqrt(Math.max(0, gripFront * gripFront - fxFront * fxFront));
+  const remRear = Math.sqrt(Math.max(0, gripRear * gripRear - fxRear * fxRear));
+  const vFactor = 1 - Math.exp(-speed / 2);
+
+  const fyFront = -remFront * Math.tanh(p.corner_front * af / Math.max(remFront, 1e-6)) * vFactor;
+  const fyRear = -remRear * Math.tanh(p.corner_rear * ar / Math.max(remRear, 1e-6)) * vFactor;
+
+  car.ax = (fx + fyFront * Math.sin(delta)) / m + car.vy * car.omega;
+  car.ay = (fyFront * Math.cos(delta) + fyRear) / m - car.vx * car.omega;
+  const angAcc = (fyFront * Math.cos(delta) * p.lf - fyRear * p.lr) / p.inertia;
+
+  car.vx += car.ax * dt;
+  car.vy += car.ay * dt;
+  car.omega += angAcc * dt;
+  car.yaw += car.omega * dt;
+  if (car.reversing) car.vx = Math.max(car.vx, -7);
+
+  const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw);
+  let wvx = car.vx * cy - car.vy * sy;
+  let wvy = car.vx * sy + car.vy * cy;
+  car.x += wvx * dt;
+  car.y += wvy * dt;
+
+  // borders are walls
+  const rest = 0.25;
+  let hit = false;
+  if (car.x < S.area_x) { car.x = S.area_x; wvx = Math.abs(wvx) * rest; hit = true; }
+  else if (car.x > S.area_x + S.area_w) { car.x = S.area_x + S.area_w; wvx = -Math.abs(wvx) * rest; hit = true; }
+  if (car.y < S.area_y) { car.y = S.area_y; wvy = Math.abs(wvy) * rest; hit = true; }
+  else if (car.y > S.area_y + S.area_h) { car.y = S.area_y + S.area_h; wvy = -Math.abs(wvy) * rest; hit = true; }
+  if (hit) {
+    car.vx = wvx * cy + wvy * sy;
+    car.vy = -wvx * sy + wvy * cy;
+    car.omega *= 0.5;
+  }
+
+  car.frontSlip = af * 180 / Math.PI;
+  car.rearSlip = ar * 180 / Math.PI;
+  car.corneringG = speed * car.omega / g;
+  car.gripUsage = Math.min(1, Math.hypot(car.corneringG, car.ax / g) / p.mu);
+
+  // skid marks from the rear axle when it is slipping
+  const rearX = car.x - p.lr * cy, rearY = car.y - p.lr * sy;
+  if (Math.abs(car.rearSlip) > 2.5 || Math.abs(car.omega) > 12) {
+    marks.push({ x: rearX, y: rearY, life: 1 });
+    if (marks.length > 260) marks.shift();
+  }
+  trail.push({ x: car.x, y: car.y, life: 1 });
+  if (trail.length > 90) trail.shift();
+}
+
+// ---- drawing ----------------------------------------------------------------
+const SCALE = Math.min(canvas.width / S.area_w, canvas.height / S.area_h);
+const OX = (canvas.width - S.area_w * SCALE) / 2;
+const OY = (canvas.height - S.area_h * SCALE) / 2;
+const CAR_SCALE = 2.8; // double the previous size for readability
+const marks = [];
+const trail = [];
+
+function deterministic(x, y) {
+  const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+  return (n - Math.floor(n));
+}
+
+function drawTerrain() {
+  // grass field
+  ctx.fillStyle = "#2f6a3a";
+  ctx.fillRect(OX, OY, S.area_w * SCALE, S.area_h * SCALE);
+  for (let i = 0; i < 700; i++) {
+    const gx = Math.random() * S.area_w * SCALE;
+    const gy = Math.random() * S.area_h * SCALE;
+    ctx.fillStyle = deterministic(gx, gy) > 0.5 ? "rgba(90,150,70,0.35)" : "rgba(30,90,45,0.30)";
+    ctx.fillRect(OX + gx, OY + gy, 3, 3);
+  }
+  // a decorative club-circuit ribbon (no collision - the field borders are the walls)
+  const cx = OX + S.area_w * SCALE * 0.5;
+  const cy = OY + S.area_h * SCALE * 0.5;
+  const rx = S.area_w * SCALE * 0.38;
+  const ry = S.area_h * SCALE * 0.33;
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = "#3a3d44";
+  ctx.lineWidth = 44;
+  ctx.stroke();
+  ctx.strokeStyle = "#4a4e56";
+  ctx.lineWidth = 40;
+  ctx.stroke();
+  ctx.strokeStyle = "#f6f2e6";
+  ctx.setLineDash([14, 12]);
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  // start/finish line
+  ctx.fillStyle = "#e9edf2";
+  ctx.fillRect(cx - 16 * SCALE / 5, cy - ry + 2, 8, 26);
+  // cones / tyres
+  for (const [px, py, color] of [[0.20, 0.25, "#ffb24a"], [0.80, 0.30, "#5ad07f"],
+                                [0.75, 0.80, "#5ad07f"], [0.22, 0.78, "#ffb24a"]]) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(OX + px * S.area_w * SCALE, OY + py * S.area_h * SCALE, 8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // border walls with hazard edge
+  ctx.lineWidth = 14;
+  ctx.strokeStyle = "#3f3f46";
+  ctx.strokeRect(OX, OY, S.area_w * SCALE, S.area_h * SCALE);
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = "#23242a";
+  ctx.strokeRect(OX, OY, S.area_w * SCALE, S.area_h * SCALE);
+  for (let t = 0; t < 2 * (S.area_w + S.area_h) * SCALE / 26; t++) {
+    const pos = (t * 26) % (2 * (S.area_w + S.area_h) * SCALE);
+    const seg = 13;
+    const alt = Math.floor(t / 1) % 2 === 0;
+    ctx.fillStyle = alt ? "#ff6b5e" : "#f2efe6";
+    // hazard blocks on the top and bottom edges
+    if (pos < S.area_w * SCALE) {
+      ctx.fillRect(OX + pos, OY + 6, seg, 6);
+      ctx.fillRect(OX + pos, OY + S.area_h * SCALE - 12, seg, 6);
+    }
+  }
+}
+
+function drawSkidMarks() {
+  for (const m of marks) {
+    m.life -= 0.008;
+    ctx.fillStyle = "rgba(30,32,38," + (0.5 * Math.max(0, m.life)) + ")";
+    ctx.fillRect(OX + m.x * SCALE - 2, OY + m.y * SCALE - 2, 4, 4);
+  }
+  while (marks.length && marks[0].life <= 0) marks.shift();
+}
+
+function drawCar() {
+  const sx = OX + car.x * SCALE;
+  const sy = OY + car.y * SCALE;
+  // velocity vector (blue) vs heading (white) - shows the slip
+  const vSpeed = Math.hypot(car.vx, car.vy);
+  if (vSpeed > 1.5) {
+    const wvx = car.vx * Math.cos(car.yaw) - car.vy * Math.sin(car.yaw);
+    const wvy = car.vx * Math.sin(car.yaw) + car.vy * Math.cos(car.yaw);
+    const vxw = sx + wvx * SCALE * CAR_SCALE * 0.45;
+    const vyw = sy + wvy * SCALE * CAR_SCALE * 0.45;
+    ctx.strokeStyle = "#4fc3f7";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(vxw, vyw);
+    ctx.stroke();
+  }
+  const cw = 1.05 * SCALE, ch = 2.3 * SCALE; // car footprint (map units -> px)
+  const bodyW = cw * CAR_SCALE, bodyH = ch * CAR_SCALE;
+  ctx.save();
+  ctx.translate(sx, sy);
+  // the sprite is drawn nose-"up"; the car's heading +x/forward needs the
+  // extra 90 degrees so the nose points where the physics actually sends it
+  ctx.rotate(car.yaw + Math.PI / 2);
+  // wheels
+  ctx.fillStyle = "#101113";
+  for (const [wx, wy, wsx, wsy] of [[-bodyW * 0.45, -bodyH * 0.38, 7, 13],
+                                    [bodyW * 0.45 - 7, -bodyH * 0.38, 7, 13],
+                                    [-bodyW * 0.45, bodyH * 0.38 - 11, 7, 14],
+                                    [bodyW * 0.45 - 7, bodyH * 0.38 - 11, 7, 14]]) {
+    ctx.fillRect(wx, wy, wsx, wsy);
+  }
+  // body
+  ctx.fillStyle = "#e8432f";
+  roundRect(-bodyW / 2, -bodyH / 2, bodyW, bodyH, 6);
+  ctx.fill();
+  // roof
+  ctx.fillStyle = "#2b2e36";
+  roundRect(-bodyW * 0.3, -bodyH * 0.15, bodyW * 0.6, bodyH * 0.42, 5);
+  ctx.fill();
+  // windscreen + rear window
+  ctx.fillStyle = "#9fd2e8";
+  ctx.fillRect(-bodyW * 0.34, -bodyH * 0.20, bodyW * 0.68, bodyH * 0.09);
+  ctx.fillRect(-bodyW * 0.34, bodyH * 0.28, bodyW * 0.68, bodyH * 0.07);
+  // front splitter / lights
+  ctx.fillStyle = "#ffe9a3";
+  ctx.fillRect(-bodyW * 0.42, -bodyH / 2, bodyW * 0.16, 3);
+  ctx.fillRect(bodyW * 0.26, -bodyH / 2, bodyW * 0.16, 3);
+  ctx.restore();
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawTrail() {
+  for (const t of trail) {
+    t.life -= 0.012;
+    ctx.fillStyle = "rgba(255,255,255," + (0.25 * Math.max(0, t.life)) + ")";
+    ctx.beginPath();
+    ctx.arc(OX + t.x * SCALE, OY + t.y * SCALE, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  while (trail.length && trail[0].life <= 0) trail.shift();
+}
+
+function drawHUD() {
+  const speed = Math.hypot(car.vx, car.vy) * 3.6;
+  speedEl.textContent = Math.round(speed) + " km/h";
+  latgEl.textContent = car.corneringG.toFixed(2);
+  fslipEl.textContent = car.frontSlip.toFixed(1) + "°";
+  rslipEl.textContent = car.rearSlip.toFixed(1) + "°";
+  gripfillEl.style.width = Math.round(car.gripUsage * 100) + "%";
+  const absF = Math.abs(car.frontSlip);
+  const absR = Math.abs(car.rearSlip);
+  let handling = "STRAIGHT";
+  if (absF + absR > 1.5) {
+    handling = absR > absF + 0.02 ? "OVERSTEER" : (absF > absR + 0.02 ? "UNDERSTEER" : "NEUTRAL");
+  }
+  handlingEl.textContent = handling;
+  handlingEl.className = handling;
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawTerrain();
+  drawSkidMarks();
+  drawTrail();
+  drawCar();
+  drawHUD();
+}
+
+// ---- input ------------------------------------------------------------------
+const keys = {};
+document.addEventListener("keydown", (e) => {
+  keys[e.code] = true;
+  if (e.code === "KeyR") resetCar();
+});
+document.addEventListener("keyup", (e) => { keys[e.code] = false; });
+
+document.getElementById("reset").addEventListener("click", resetCar);
+
+function controls() {
+  return {
+    throttle: keys.ArrowUp ? 1 : 0,
+    brake: keys.ArrowDown ? 1 : 0,
+    steer: (keys.ArrowLeft ? -1 : 0) + (keys.ArrowRight ? 1 : 0),
+    handbrake: !!keys.Space,
+  };
+}
+
+// ---- main loop (fixed timestep physics) -------------------------------------
+let last = performance.now();
+const PHYS_DT = 1 / 60;
+function loop(now) {
+  let dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  const c = controls();
+  while (dt > 0) {
+    const s = Math.min(PHYS_DT, dt);
+    stepCar(s, c.throttle, c.brake, c.steer, c.handbrake);
+    dt -= s;
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame((now) => { last = now; requestAnimationFrame(loop); });
+</script>
+</body>
+</html>
