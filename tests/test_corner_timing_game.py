@@ -395,7 +395,9 @@ class CornerTimingGameTest(unittest.TestCase):
         # enough at 170 km/h that the corner ahead is already visible
         self.assertIn("const VIEW_ANCHOR_KMH = 100;", page)
         self.assertIn("const VIEW_START_KMH = 170;", page)
+        self.assertIn("const VIEW_START_H = 250;", page)
         self.assertIn("function targetViewH(speed)", page)
+        self.assertIn("function updateCarScreenY()", page)
         self.assertNotIn('phase === "ready" ? 0 : speed', page)
 
     def test_cli_scripted_run(self):

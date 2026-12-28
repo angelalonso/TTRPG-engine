@@ -365,6 +365,7 @@ function newAttempt() {
   viewH = targetViewH(Math.hypot(car.vx, car.vy));
   SCALE = canvas.height / viewH;
   VIEW_W = canvas.width / SCALE;
+  updateCarScreenY();
   attempts += 1;
   verdictEl.classList.remove("show");
 }
@@ -868,15 +869,16 @@ function finish(v, why) {
 // ---- chase camera (damped yaw, rate cap, speed zoom-out) -------------------
 const VIEW_H_BASE = 46;
 const VIEW_H_SPEED = 12;
-// Keep the old view height at 100 km/h, but zoom out much further as speed
-// rises (at 170 km/h the turn ahead is already on screen at the start) and
-// zoom in below 100 km/h. The power law is anchored at those two points.
+// Keep the old view height at 100 km/h, zoom out with speed (250 m view
+// at 170 km/h keeps the braking and turn-in markers on screen at the
+// start) and zoom in below 100 km/h. The power law is anchored at those
+// two points.
 const VIEW_ANCHOR_KMH = 100;
 const VIEW_ANCHOR_H = VIEW_H_BASE + VIEW_H_SPEED
   * Math.min(1, (VIEW_ANCHOR_KMH / 3.6) / 40);
 const VIEW_STOPPED_H = 38;
 const VIEW_START_KMH = 170;
-const VIEW_START_H = 330;
+const VIEW_START_H = 250;
 const VIEW_SPEED_EXP = Math.log(
   (VIEW_START_H - VIEW_STOPPED_H) / (VIEW_ANCHOR_H - VIEW_STOPPED_H)
 ) / Math.log(VIEW_START_KMH / VIEW_ANCHOR_KMH);
@@ -893,8 +895,22 @@ let viewH = targetViewH(G.approach_kmh / 3.6);
 let SCALE = canvas.height / viewH;
 let VIEW_W = canvas.width / SCALE;
 const CAR_SCREEN_X = canvas.width / 2;
-const CAR_SCREEN_Y = canvas.height * 0.80;   // look further ahead than the sandbox
+// look further ahead than the sandbox. At normal zoom the car sits at 80%
+// down the screen as before; when zoomed far out at high speed it drops
+// lower so the corner ahead still fits on screen (at 170 km/h / 250 m view
+// height about 240 m are visible ahead, showing the corner entry at 220 m).
+const CAR_SCREEN_Y_MIN = canvas.height * 0.80;
+const CAR_SCREEN_Y_MAX = canvas.height * 0.96;
+const VIEW_ANCHOR_LOW_H = 70;
+let CAR_SCREEN_Y = CAR_SCREEN_Y_MIN;
+function updateCarScreenY() {
+  const t = clamp((viewH - VIEW_ANCHOR_LOW_H)
+    / (VIEW_START_H - VIEW_ANCHOR_LOW_H), 0, 1);
+  CAR_SCREEN_Y = CAR_SCREEN_Y_MIN
+    + (CAR_SCREEN_Y_MAX - CAR_SCREEN_Y_MIN) * t;
+}
 const CAR_SCALE = 2.8;
+updateCarScreenY();
 let camYaw = 0;
 let carScreenRot = 0;
 let camAngle = camYaw + Math.PI / 2;
@@ -1229,14 +1245,15 @@ function drawHUD() {
 
 function draw(dt) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  // speed zoom: wide at 170 km/h (the corner is visible from the start),
-  // old view height at 100 km/h, zooming in further at lower speeds and
-  // zooming back out as the car accelerates down the exit straight
+  // speed zoom: 250 m view at 170 km/h (braking and turn-in markers are
+  // visible from the start), old view height at 100 km/h, zooming in
+  // further at lower speeds and back out down the exit straight
   const speed = Math.hypot(car.vx, car.vy);
   const targetH = targetViewH(speed);
   viewH += (targetH - viewH) * (1 - Math.exp(-dt / 0.8));
   SCALE = canvas.height / viewH;
   VIEW_W = canvas.width / SCALE;
+  updateCarScreenY();
   // chase-camera yaw with exponential damping (standard "camera lag"),
   // biased toward where the car is going, with a cap on world rotation
   let target = car.yaw;
