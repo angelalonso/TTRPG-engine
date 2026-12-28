@@ -21,10 +21,13 @@ The steering itself is one precomputed, speed-compensated wheel-angle curve
 timing is calculated in advance for every generated track (a simulation
 bisects both the steering peak and the braking point) so that a perfect run
 traces the classic racing line: outside -> inside apex -> outside, at the
-maximum speed the tyres allow. The run ends when the whole car leaves the
-asphalt (verdict "off"), two seconds after it joins the exit straight
-(verdict "win"), or on a timeout. The score is the time from the start to
-the moment the car crosses onto the exit straight.
+maximum speed the tyres allow. The calibration runs several simulations
+and keeps the line with the fastest start-to-finish time. The run ends when
+the whole car leaves the asphalt (verdict "off"), when it crosses the
+finish line a couple of seconds down the exit straight (verdict "win"), or
+on a timeout. The score is the start-to-finish time. Kerbs ("pianos") mark
+the road border where the racing line hugs it: outside at the entry,
+inside at the apex and outside again on the exit.
 
 Standalone play opens the HTML5 canvas page in a browser:
 
@@ -74,10 +77,11 @@ DEFAULT_PARAMS: Dict[str, Any] = {
     "straight_out": 220.0,   # exit straight length (same as the approach)
     "approach_kmh": 170.0,   # cruise speed on the approach straight
     "start_margin": 1.0,     # car centre starts this far inside the road edge
-    "apex_tolerance": 0.4,   # how close the perfect apex must kiss the inside
+    "apex_tolerance": 0.8,   # how close the perfect apex must kiss the inside
     "steer_ramp": 30.0,      # steering ramp length in metres (in and out)
     "trail_seconds": 1.2,    # brake fade time after the turn-in press
-    "finish_seconds": 2.0,   # survive this long on the exit straight to win
+    "finish_line_dist": 60.0,  # finish line: this far past the arc end
+                               # (~2 s of straight-line driving)
     "grass_mu": 0.5,         # grip multiplier on grass: 50% less grip
     "grass_rolling": 0.10,   # rolling resistance on grass (asphalt: 0.015)
     "max_duration": 35.0,    # failsafe timeout for one attempt
@@ -104,6 +108,9 @@ class CornerTimingGame:
     """One straight, one corner, one straight. Three timed presses."""
 
     PHASE_FLOW = {"flat": "brake", "brake": "turn", "turn": "power"}
+    # calibrated racing lines, keyed by track + game parameters (the
+    # calibration is deterministic, so an identical road reuses its line)
+    _line_cache: Dict[Any, Dict[str, Any]] = {}
 
     def __init__(self, params: Optional[Dict[str, Any]] = None) -> None:
         self.params = {**DEFAULT_PARAMS, **(params or {})}
@@ -146,21 +153,42 @@ class CornerTimingGame:
         h = half - float(p["start_margin"])
         arc_len = radius * A
         lead = 0.55 * arc_len
+        s_exit = straight_in + arc_len + lead
         self.line = {
             "h": h,
             "s_ti": max(straight_in - lead, straight_in * 0.35),
             "s_apex": straight_in + arc_len / 2.0,
-            "s_exit": straight_in + arc_len + lead,
+            "s_exit": s_exit,
             "steer_max": 0.06,   # wheel-angle peak (rad), calibrated below
             "steer_ramp": 30.0,  # steering ramp length in metres
+            # the steering unwinds past the apex as (1 - u^shape)^power: it
+            # sheds most of the lock early, then keeps a gentle tail so the
+            # car finishes its rotation and is straight on the exit straight
+            "unwind_shape": 1.1,
+            "unwind_power": 1.17,
+            "unwind_end": s_exit + 0.20 * arc_len,
         }
+        # the finish line: far enough down the exit straight that the car
+        # has been driving straight for a couple of seconds before it
+        arc_end = straight_in + arc_len
+        self.line["s_finish"] = max(arc_end + float(p["finish_line_dist"]),
+                                    s_exit + 12.0)
         self.car = RigidCar({"area_x": -1e5, "area_y": -1e5,
                              "area_w": 2e5, "area_h": 2e5})
         sx, sy = self._line_point(0.0)
         self.car.reset(x=sx, y=sy, yaw=0.0)
         self.car.vx = float(p["approach_kmh"]) / 3.6
         # the perfect timing and steering, calculated in advance
-        self._calibrate()
+        key = (d, straight_in, radius, deg,
+               tuple(sorted((k, v) for k, v in p.items()
+                            if isinstance(v, (int, float, str, bool)) or v is None)),
+               tuple(sorted(CAR_PARAMS.items())))
+        cached = self._line_cache.get(key)
+        if cached is not None:
+            self.line = dict(cached)
+        else:
+            self._calibrate()
+            self._line_cache[key] = dict(self.line)
         self._reset_maneuver(self.line["brake_dist"])
 
     @property
@@ -173,9 +201,10 @@ class CornerTimingGame:
         turn-in to the apex, a slow fall to the exit. The input grows as the
         speed drops so the wheel angle (and the path radius) stay constant
         through the corner."""
-        ti, apex, ex = self.line["s_ti"], self.line["s_apex"], self.line["s_exit"]
+        ti, apex = self.line["s_ti"], self.line["s_apex"]
+        end = self.line["unwind_end"]
         delta_max = self.line["steer_max"]
-        if s <= ti or s >= ex:
+        if s <= ti or s >= end:
             return 0.0
         if s <= apex:
             u = (s - ti) / max(1e-6, apex - ti)
@@ -184,8 +213,10 @@ class CornerTimingGame:
             p2 = 0.08 * (0.5 - 0.5 * math.cos(math.pi * max(0.0, (u - 0.4) / 0.6)))
             delta = delta_max * (p1 + p2)
         else:
-            u = (s - apex) / max(1e-6, ex - apex)
-            delta = delta_max * (0.5 + 0.5 * math.cos(math.pi * u))
+            u = max(0.0, min(1.0, (s - apex) / max(1e-6, end - apex)))
+            shape = float(self.line.get("unwind_shape", 1.1))
+            power = float(self.line.get("unwind_power", 1.17))
+            delta = delta_max * max(0.0, (1.0 - u ** shape)) ** power
         v = math.hypot(car.vx, car.vy)
         vs = float(CAR_PARAMS["steer_speed"])
         max_steer = float(CAR_PARAMS["max_steer"])
@@ -195,62 +226,126 @@ class CornerTimingGame:
     def _calibrate(self) -> None:
         """Calculate the perfect timing and steering for this track.
 
-        Pass A: bisect the steering peak so the maneuver kisses the inside
-        at the apex (between the wide and the dive failure) with the braking
-        at a reference point. Pass B: bisect the braking point to the latest
-        that still survives - the maximum speed the tyres allow. Pass C:
-        nudge the peak up if the maximum-speed run turns in shallow.
+        The calibration drives the game itself (the exact live code path)
+        and runs several simulations to find the fastest start-to-finish
+        line:
+
+        For any braking point, the steering peak is bisected so the line
+        kisses the inside at the apex (close to the target, never diving past
+        the inside edge). With that inner loop, pass A calibrates a reference
+        braking point; pass B bisects the braking point to the latest one
+        that still survives and still kisses the apex - the maximum speed the
+        tyres allow; pass C sweeps a few nearby braking points and pass D a
+        few earlier ones, re-kissing the peak for each, and keeps the line
+        with the fastest start-to-finish time. Every candidate line is judged
+        on the full game run: the finish-line time and a surviving car.
         """
         p = self.params
-        half = float(p["road_width"]) / 2.0
         h = self.line["h"]
         target = -(h - float(p["apex_tolerance"]))  # deepest inside excursion
         dive_limit = -(h + 0.5)
+        # a run "kisses" when its deepest point is close to the target on
+        # either side, and never past the dive limit
+        kiss_window = 0.45
         v0 = float(p["approach_kmh"]) / 3.6
         stall_bound = min(80.0, 0.5 * v0 * v0 / 11.5, self.line["s_ti"] - 15.0)
         ref_brake = min(45.0, stall_bound)
-        # pass A: the steering peak for the apex kiss
-        dlo, dhi = 0.03, 0.12
-        self.line["steer_max"] = 0.06
-        for _ in range(7):
-            mid = (dlo + dhi) / 2.0
-            self.line["steer_max"] = mid
-            self._reset_maneuver(ref_brake)
-            deepest, _, survived, _ = self._run_maneuver()
-            if deepest < dive_limit:
-                dhi = mid      # diving off the inside: less steering
-            elif not survived or deepest > target:
-                dlo = mid      # too shallow / wide: more steering
-            else:
-                dhi = mid      # kissed: try a little less
-        self.line["steer_max"] = (dlo + dhi) / 2.0
-        # pass B: the latest surviving braking - the maximum speed
+
+        # the line must also come back out on the outside at the exit
+        exit_margin = 0.5
+
+        def kiss_peak(brake_dist: float, iters: int = 8) -> None:
+            """Solve the steering peak so the run kisses the apex.
+
+            The deepest arc offset is almost linear in the steering peak, so
+            a bracketed secant iteration hits the target in a few runs (a
+            plain bisection needs many more: the response is steep right at
+            the inside edge)."""
+            lo, hi = 0.03, 0.12
+            steer = min(max(self.line.get("steer_max", 0.055), lo + 1e-4),
+                        hi - 1e-4)
+            prev_steer: Optional[float] = None
+            prev_err: Optional[float] = None
+            best_steer, best_err = steer, float("inf")
+            for _ in range(iters):
+                self.line["steer_max"] = steer
+                self._reset_maneuver(brake_dist)
+                deepest, _, _, _, _, _ = self._run_maneuver()
+                err = deepest - target  # > 0 too wide, < 0 too deep
+                if abs(err) < best_err:
+                    best_err, best_steer = abs(err), steer
+                if abs(err) <= 0.10:
+                    break
+                if err > 0:
+                    lo = max(lo, steer)    # need more steering
+                else:
+                    hi = min(hi, steer)    # need less steering
+                nxt: Optional[float] = None
+                if (prev_err is not None
+                        and abs(err - prev_err) > 1e-9):
+                    nxt = steer - err * (steer - prev_steer) / (err - prev_err)
+                if nxt is None or not (lo + 1e-4 < nxt < hi - 1e-4):
+                    nxt = 0.5 * (lo + hi)
+                prev_steer, prev_err = steer, err
+                steer = nxt
+            self.line["steer_max"] = best_steer
+
+        def evaluate(brake_dist: float, peak_iters: int = 6
+                     ) -> Tuple[bool, float, float]:
+            """Kiss the apex at this braking point, then run the full game.
+            A feasible line survives to the finish, kisses the apex inside
+            the window and returns to the outside on the exit. Returns
+            (feasible, apex depth, finish time)."""
+            kiss_peak(brake_dist, peak_iters)
+            self._reset_maneuver(brake_dist)
+            deepest, finish_t, survived, exit_off, final_off, _ = (
+                self._run_maneuver())
+            ok = (survived and math.isfinite(finish_t)
+                  and target - kiss_window <= deepest <= target + kiss_window
+                  and deepest >= dive_limit
+                  and exit_off is not None and exit_off >= exit_margin
+                  and final_off is not None and final_off >= exit_margin)
+            return ok, deepest, finish_t
+
+        # pass A: reference apex kiss
+        kiss_peak(ref_brake)
+        # pass B: latest braking that survives with a proper apex kiss
         blo, bhi = 6.0, stall_bound
-        best_exit = None
-        for _ in range(8):
+        best: Optional[Tuple[float, float, float]] = None
+        for _ in range(7):
             mid = (blo + bhi) / 2.0
-            self._reset_maneuver(mid)
-            deepest, exit_t, survived, _ = self._run_maneuver()
-            if survived:
-                best_exit = (mid, exit_t)
+            ok, _, ft = evaluate(mid, peak_iters=6)
+            if ok:
+                best = (mid, self.line["steer_max"], ft)
                 bhi = mid      # try braking later (faster)
             else:
-                blo = mid      # too fast: wide off the outside
-        final_brake = best_exit[0] if best_exit else ref_brake
-        # pass C: nudge the peak up while the maximum-speed run turns shallow
-        # (stopping at the first sign of the inside dive)
-        self._reset_maneuver(final_brake)
-        deepest, _, _, _ = self._run_maneuver()
-        tries = 0
-        while survived and deepest > target and tries < 4:
-            self.line["steer_max"] = min(0.09, self.line["steer_max"] + 0.005)
-            self._reset_maneuver(final_brake)
-            deepest, _, survived, _ = self._run_maneuver()
-            tries += 1
-        self.line["brake_dist"] = final_brake
-        self.line["s_brake"] = max(10.0, self.line["s_ti"] - final_brake)
+                blo = mid      # too fast / off or no kiss: brake earlier
+        if best is None:
+            evaluate(ref_brake, peak_iters=9)
+            best = (ref_brake, self.line["steer_max"], self.finish_time)
+        # refine the best candidate with one more kiss iteration
+        ok, _, ft = evaluate(best[0], peak_iters=9)
+        if ok:
+            best = (best[0], self.line["steer_max"], ft)
+        else:
+            # keep the previously recorded peak for this braking point
+            self.line["steer_max"] = best[1]
+        best_setup = best
+        # pass C + D: sweep other braking points, each with its own apex
+        # kiss, and keep the fastest start-to-finish line
+        for extra in (-3.0, 3.0, 6.0, 9.0, 12.0):
+            bd = min(max(6.0, best[0] + extra), stall_bound)
+            if abs(bd - best[0]) < 0.5:
+                continue
+            ok, _, ft = evaluate(bd, peak_iters=6)
+            if ok and ft < best_setup[2]:
+                best_setup = (bd, self.line["steer_max"], ft)
+        self.line["brake_dist"] = best_setup[0]
+        self.line["steer_max"] = best_setup[1]
+        self.line["s_brake"] = max(10.0, self.line["s_ti"] - best_setup[0])
+        self.line["finish_time"] = best_setup[2]
         # restore the ready state at the final braking point
-        self._reset_maneuver(final_brake)
+        self._reset_maneuver(best_setup[0])
 
     def _reset_maneuver(self, brake_dist: float) -> None:
         """Reset the car to the start of the maneuver for a calibration run."""
@@ -268,8 +363,8 @@ class CornerTimingGame:
         self.t = 0.0
         self.phase_t = 0.0
         self.done_at = 0.0
-        self.finish_timer = 0.0
         self.exit_time = None
+        self.finish_time = None
         self.min_distance = float("inf")
         self.offset_min = 0.0
         self.offset_max = 0.0
@@ -278,22 +373,26 @@ class CornerTimingGame:
         self.line["s_brake"] = max(10.0, self.line["s_ti"] - brake_dist)
 
     def _run_maneuver(self, record: bool = False
-                      ) -> Tuple[float, float, bool, List[Tuple[float, float]]]:
+                      ) -> Tuple[float, float, bool, Optional[float],
+                                 Optional[float], List[Tuple[float, float]]]:
         """Drive the game itself through the maneuver with the autopilot
         presses at the precomputed points - the exact live code path.
 
-        Returns (deepest inside excursion, exit crossing time, survived,
-        the (progress, steer) trace)."""
+        Returns (deepest inside excursion during the corner arc, finish-line
+        time, survived, signed offset when crossing the exit, signed offset
+        at the end, the (progress, steer) trace)."""
         dt = 1.0 / 60.0
         deepest = 0.0
-        exit_t = float("inf")
         survived = True
+        exit_off: Optional[float] = None
+        final_off: Optional[float] = None
         trace: List[Tuple[float, float]] = []
-        arc_len = (float(self.track["corner_radius"])
-                   * math.radians(float(self.track["corner_deg"])))
-        s_arc_end = float(self.track["straight_in"]) + arc_len
         half = float(self.params["road_width"]) / 2.0
         off_limit = half + float(self.params["car_half_width"])
+        arc_len = (float(self.track["corner_radius"])
+                   * math.radians(float(self.track["corner_deg"])))
+        arc_start = float(self.track["straight_in"])
+        arc_end = arc_start + arc_len
         while self.verdict is None and self.t < float(self.params["max_duration"]) + 1.0:
             progress = self._path_progress_for(self.car)
             if self.phase == "flat" and progress >= self.line["s_brake"]:
@@ -306,14 +405,19 @@ class CornerTimingGame:
             if record and self.phase in ("turn", "power"):
                 trace.append((progress, self.last_inputs[2]))
             off = self._signed_offset_for(self.car)
-            deepest = min(deepest, off)
-            if exit_t == float("inf") and progress >= s_arc_end:
-                exit_t = self.t
+            s_now = self._path_progress_for(self.car)
+            if arc_start <= s_now <= arc_end:
+                deepest = min(deepest, off)
+            if exit_off is None and s_now >= self.line["s_exit"]:
+                exit_off = off
+            final_off = off
             if self.road_distance(self.car) > off_limit:
                 survived = False
             if self.phase == "done":
                 break
-        return deepest, exit_t, survived, trace
+        finish_t = (self.finish_time if (survived and self.finish_time is not None)
+                    else float("inf"))
+        return deepest, finish_t, survived, exit_off, final_off, trace
 
     # ------------------------------------------------------------- input
     def press(self) -> None:
@@ -360,11 +464,12 @@ class CornerTimingGame:
             return
         if self.exit_time is None and self.past_arc_end():
             self.exit_time = self.t
-        if self.exit_time is not None and not fully_off:
-            self.finish_timer += dt
-            if self.finish_timer >= float(p["finish_seconds"]):
-                self._finish("win", "clean exit")
-                return
+        if self.finish_time is None and progress >= self.line["s_finish"]:
+            # the finish line: crossed after a couple of seconds of straight
+            # driving past the corner exit - only now does the verdict show
+            self.finish_time = self.t
+            self._finish("win", "clean exit")
+            return
         if self.t > float(p["max_duration"]):
             self._finish("off", "ran out of time")
 
@@ -513,6 +618,30 @@ class CornerTimingGame:
             d_arc = min(math.hypot(x - L1, y), math.hypot(x - ex, y - ey))
         return min(d_in, d_arc, d_out)
 
+    def kerb_zones(self) -> List[Dict[str, Any]]:
+        """Kerb ("piano") strips along the road border where the line runs
+        close to it: outside at entry, inside at the apex, outside at exit.
+
+        Each zone is a dict with ``side`` ("outside" or "inside") and the
+        arc-length span ``s0`` .. ``s1`` along the road.
+        """
+        line = self.line
+        s_brake = max(0.0, line["s_brake"] - 10.0)
+        arc_len = (float(self.track["corner_radius"])
+                   * math.radians(float(self.track["corner_deg"])))
+        arc_start = float(self.track["straight_in"])
+        arc_end = arc_start + arc_len
+        # the outside kerbs reach slightly into the corner past the turn-in
+        # and exit points; the inside kerb spans the whole corner arc
+        kerb_extra = 1.0
+        return [
+            {"side": "outside", "s0": s_brake,
+             "s1": line["s_ti"] + kerb_extra},
+            {"side": "inside", "s0": arc_start, "s1": arc_end},
+            {"side": "outside", "s0": line["s_exit"] - 20.0 - kerb_extra,
+             "s1": line["s_finish"]},
+        ]
+
     # -------------------------------------------------------------- misc
     def _finish(self, verdict: str, reason: str) -> None:
         self.phase = "done"
@@ -536,10 +665,15 @@ class CornerTimingGame:
                 "s_apex": round(self.line["s_apex"], 1),
                 "brake_dist": round(self.line["brake_dist"], 1),
                 "steer_max": round(self.line["steer_max"], 3),
+                "s_exit": round(self.line["s_exit"], 1),
+                "s_finish": round(self.line["s_finish"], 1),
+                "finish_time": round(self.line["finish_time"], 3),
             },
+            "kerbs": [{k: (round(v, 1) if isinstance(v, float) else v)
+                       for k, v in zone.items()} for zone in self.kerb_zones()],
             "time": round(self.t, 3),
             "exit_time": None if self.exit_time is None else round(self.exit_time, 3),
-            "finish_timer": round(self.finish_timer, 3),
+            "finish_time": None if self.finish_time is None else round(self.finish_time, 3),
             "min_road_distance": round(self.min_distance, 2),
             "offset_min": round(self.offset_min, 2),
             "offset_max": round(self.offset_max, 2),
