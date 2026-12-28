@@ -203,8 +203,11 @@ class CornerTimingGame:
     # -------------------------------------------------------- calibration
     def _steer_at(self, s: float, car) -> float:
         """The wheel-angle bump, speed-compensated: it starts immediately at
-        5% of steering lock on the turning line, rises to its peak halfway
-        to the apex, then unwinds to zero by the exit straight."""
+        5% of full steering lock on the turning line, increases smoothly to
+        its peak halfway to the apex, then unwinds to zero by the exit
+        straight. Starting at 5% of lock (not 5% of the speed-reduced input,
+        which is almost no wheel angle at 160 km/h) makes the car visibly
+        turn in right at the line."""
         ti = self.line["s_ti"]
         peak = self.line["s_steer_peak"]
         end = self.line["unwind_end"]
@@ -218,12 +221,9 @@ class CornerTimingGame:
         peak_input = delta_max * speed_factor
         if s <= peak:
             u = (s - ti) / max(1e-6, peak - ti)
-            attack = min(1.0, u / 0.4)
-            p1 = 0.92 * (0.5 - 0.5 * math.cos(math.pi * attack))
-            p2 = 0.08 * (0.5 - 0.5 * math.cos(math.pi * max(0.0, (u - 0.4) / 0.6)))
-            rise = p1 + p2
-            # start from 5% input immediately at the turn-in line
-            command = 0.05 + max(0.0, peak_input - 0.05) * rise
+            start_lock = 0.05 * max_steer * speed_factor
+            base = min(peak_input, start_lock)
+            command = base + max(0.0, peak_input - base) * min(1.0, u)
         else:
             u = max(0.0, min(1.0, (s - peak) / max(1e-6, end - peak)))
             shape = float(self.line.get("unwind_shape", 1.1))
@@ -653,9 +653,11 @@ class CornerTimingGame:
                 # full steering would overload the front tyres and push wide
                 throttle = max(0.0, min(1.0, 1.1 - abs(steer) * 1.5))
             else:
-                # trail braking: full brake at the turn-in press, fading out
-                # over the next couple of seconds while the car rotates
-                brake = max(0.0, min(1.0, 1.0 - phase_t / float(self.params["trail_seconds"])))
+                # trail braking: full brake at the turn-in press, released
+                # quickly at first (freeing front lateral grip so the car
+                # turns immediately) then tapering off over trail_seconds
+                u = max(0.0, min(1.0, phase_t / float(self.params["trail_seconds"])))
+                brake = max(0.0, min(1.0, 1.0 - math.sqrt(u)))
         return throttle, brake, steer
 
     def _cruise_for(self, car) -> float:

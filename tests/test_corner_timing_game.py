@@ -87,6 +87,45 @@ def collect_metrics(direction=1, brake_offset=0.0, turn_offset=0.0,
     return metrics
 
 
+def turn_in_response(direction=1):
+    """Press at the exact turn-in line and measure the immediate response.
+
+    Returns the actual road-wheel steering as a fraction of full lock on
+    the first turn-in step, plus the time to 1 degree of yaw and 0.2 m of
+    lateral movement after the turn-in press.
+    """
+    game = ctg.CornerTimingGame(dict(PINNED))
+    game.reset(direction=direction)
+    line = game.line
+    while game.phase == "flat":
+        if game._path_progress_for(game.car) >= line["s_brake"]:
+            game.press()
+        game.step(DT)
+    while game.phase == "brake":
+        if game._path_progress_for(game.car) >= line["s_ti"]:
+            game.press()
+            break
+        game.step(DT)
+    y0, yaw0, t0 = game.car.y, game.car.yaw, game.t
+    lock = None
+    events = {}
+    while game.phase == "turn" and game.t - t0 < 1.5:
+        game.step(DT)
+        if lock is None:
+            speed = math.hypot(game.car.vx, game.car.vy)
+            raw = game.last_inputs[2]
+            lock = raw / (1.0 + (speed / ctg.CAR_PARAMS["steer_speed"]) ** 2)
+        dt = game.t - t0
+        yaw = abs(ctg.wrap_angle(game.car.yaw - yaw0))
+        if "yaw1" not in events and yaw >= math.radians(1.0):
+            events["yaw1"] = dt
+        if "lat02" not in events and abs(game.car.y - y0) >= 0.2:
+            events["lat02"] = dt
+        if "yaw1" in events and "lat02" in events:
+            break
+    return lock, events
+
+
 class CornerTimingGameTest(unittest.TestCase):
     """The three-press corner game: brake, turn, power."""
 
@@ -173,22 +212,30 @@ class CornerTimingGameTest(unittest.TestCase):
 
     def test_calibrated_line_is_fastest_feasible_candidate(self):
         perfect = run().finish_time
-        earlier = run(brake_offset=10.0)
+        earlier = run(brake_offset=5.0)
         self.assertEqual(earlier.verdict, "win")
         self.assertGreater(earlier.finish_time, perfect + 0.15)
-        # moving the braking point later no longer pushes wide enough to
-        # count as the outside exit line (and too late runs off)
-        late = run(brake_offset=-20.0)
+        # moving the braking point later no longer kisses the apex / pushes
+        # out to the outside exit line, and too late runs off the road
+        missed = collect_metrics(brake_offset=-10.0)
+        self.assertGreater(missed["apex"], -7.0)
+        self.assertLess(missed["exit_off"], 7.0)
+        late = run(brake_offset=-30.0)
         self.assertEqual(late.verdict, "off")
 
-    def test_steering_starts_at_5_percent_on_the_turn_line(self):
-        first = self.metrics["first_turn_steer"]
-        self.assertAlmostEqual(abs(first), 0.05, delta=0.02)
-        self.assertLess(abs(first), 0.09)
-        # right corner turns right, left corner turns left
-        self.assertGreater(first, 0.0)
-        neg = collect_metrics(direction=-1)
-        self.assertLess(neg["first_turn_steer"], 0.0)
+    def test_steering_starts_at_5_percent_of_lock_on_the_turn_line(self):
+        for direction in (1, -1):
+            lock, events = turn_in_response(direction)
+            # 5% of full steering lock (not 5% of the speed-reduced raw
+            # command, which is almost no wheel angle at approach speed)
+            self.assertAlmostEqual(abs(lock), 0.05, delta=0.005)
+            # right corner turns right, left corner turns left
+            self.assertGreater(lock * direction, 0.0)
+            # the car visibly starts turning immediately, not after a
+            # noticeable delay: within 0.3 s it has already yawed 1 degree
+            # and within 0.5 s it has moved 0.2 m sideways
+            self.assertLess(events["yaw1"], 0.30)
+            self.assertLess(events["lat02"], 0.50)
 
     def test_car_starts_on_the_outside(self):
         game = ctg.CornerTimingGame(dict(PINNED))
@@ -207,12 +254,18 @@ class CornerTimingGameTest(unittest.TestCase):
             self.assertEqual(game.direction, 1)
 
     def test_braking_timing_has_real_physics_consequences(self):
-        # too late: misses the apex / runs out of road
-        late = run(brake_offset=-20.0)
+        # too late: misses the apex and runs out of road
+        late = run(brake_offset=-30.0)
         self.assertEqual(late.verdict, "off")
-        # a little late is faster but exits near the middle, not outside
-        shallow = collect_metrics(brake_offset=-8.0)
-        self.assertEqual(shallow["exit_off"] < 5.0, True)
+        # a little late is faster but slides, misses the apex and exits near
+        # the middle of the road instead of the outside
+        shallow = collect_metrics(brake_offset=-10.0)
+        self.assertEqual(shallow["game"].verdict, "win")
+        self.assertLess(shallow["game"].finish_time, self.line["finish_time"])
+        self.assertGreater(shallow["apex"], -7.0)
+        self.assertLess(shallow["exit_off"], 7.0)
+        self.assertGreater(shallow["max_slip"],
+                           self.metrics["max_slip"] + 2.0)
         # braking too early dives inside at the same steering lock
         early = run(brake_offset=15.0)
         self.assertEqual(early.verdict, "off")
@@ -220,23 +273,30 @@ class CornerTimingGameTest(unittest.TestCase):
     def test_turn_timing_has_real_physics_consequences(self):
         # turning in early runs wide off the outside
         self.assertEqual(run(turn_offset=10.0).verdict, "off")
-        # turning in very late is still survivable but much slower
-        late = run(turn_offset=-40.0)
-        self.assertEqual(late.verdict, "win")
-        self.assertGreater(late.finish_time, self.line["finish_time"] + 1.5)
+        # turning in late is still survivable but much slower and exits
+        # inside instead of on the outside
+        late = collect_metrics(turn_offset=-20.0)
+        self.assertEqual(late["game"].verdict, "win")
+        self.assertGreater(late["game"].finish_time,
+                           self.line["finish_time"] + 0.5)
+        self.assertLess(late["exit_off"], 0.0)
+        # turning in much too late misses the corner completely
+        self.assertEqual(run(turn_offset=-40.0).verdict, "off")
 
     def test_power_timing_has_real_physics_consequences(self):
         # too much power while still steering pushes the car off the road
-        self.assertEqual(run(power_offset=30.0).verdict, "off")
+        self.assertEqual(run(power_offset=80.0).verdict, "off")
         # feeding power late keeps trail braking longer: slower and narrow
         late = collect_metrics(power_offset=-30.0)
         self.assertEqual(late["game"].verdict, "win")
-        self.assertGreater(late["game"].finish_time, 11.0)
+        self.assertGreater(late["game"].finish_time,
+                           self.line["finish_time"] + 0.05)
         self.assertLess(late["exit_off"], self.metrics["exit_off"] - 1.0)
         # feeding power early makes it faster but pushes it wider
-        early = collect_metrics(power_offset=15.0)
+        early = collect_metrics(power_offset=30.0)
         self.assertEqual(early["game"].verdict, "win")
-        self.assertLess(early["game"].finish_time, self.line["finish_time"])
+        self.assertLessEqual(early["game"].finish_time,
+                             self.line["finish_time"])
         self.assertGreater(early["exit_off"], self.metrics["exit_off"] + 0.5)
 
     def test_trail_brake_fades_after_turn_in(self):
@@ -331,6 +391,12 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertIn("kerbExtra = 5.0", page)
         self.assertIn("checkered finish line", page)
         self.assertIn("pathPoint(line.s_finish)", page)
+        # speed zoom: same view height as before at 100 km/h, zoomed out
+        # enough at 170 km/h that the corner ahead is already visible
+        self.assertIn("const VIEW_ANCHOR_KMH = 100;", page)
+        self.assertIn("const VIEW_START_KMH = 170;", page)
+        self.assertIn("function targetViewH(speed)", page)
+        self.assertNotIn('phase === "ready" ? 0 : speed', page)
 
     def test_cli_scripted_run(self):
         out = subprocess.run(

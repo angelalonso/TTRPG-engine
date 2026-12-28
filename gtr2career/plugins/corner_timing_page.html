@@ -305,7 +305,10 @@ function stepCar(c, dt, throttle, brake, steer) {
 
   c.frontSlip = slipF * 180 / Math.PI;
   c.rearSlip = slipR * 180 / Math.PI;
-  c.grip_usage = Math.min(1, Math.hypot(c.ax, c.ay) / (surfaceMu * p.mu * g));
+  // actual tyre utilisation: centripetal (speed * yaw rate) plus
+  // longitudinal acceleration over the available grip
+  c.grip_usage = Math.min(1, Math.hypot(speed * c.omega / g, c.ax / g)
+                            / (surfaceMu * p.mu));
 
   // skid marks and trail only for the live car (the calibration sim drives
   // private car objects through the same physics)
@@ -358,6 +361,10 @@ let autopilot = false;     // A: the car presses the perfect phases on its own
 function newAttempt() {
   layoutTrack(G.corner_dir ?? (Math.random() < 0.5 ? -1 : 1));
   resetManeuver(line.brakeDist);
+  // start the new attempt already zoomed to its approach speed
+  viewH = targetViewH(Math.hypot(car.vx, car.vy));
+  SCALE = canvas.height / viewH;
+  VIEW_W = canvas.width / SCALE;
   attempts += 1;
   verdictEl.classList.remove("show");
 }
@@ -383,8 +390,10 @@ function cruiseFor(c) {
 
 function steerAt(s, c) {
   // the wheel-angle bump, speed-compensated: it starts immediately at 5%
-  // of steering lock on the turning line, rises to its peak halfway to the
-  // apex, then unwinds to zero by the exit straight.
+  // of full steering lock on the turning line, increases smoothly to its
+  // peak halfway to the apex, then unwinds to zero by the exit straight.
+  // (5% of the speed-reduced input would be almost no wheel angle at 160
+  // km/h, so the car looked like it waited before turning in.)
   const ti = line.s_ti, peak = line.s_steer_peak, end = line.unwind_end;
   const deltaMax = line.steer_max;
   if (s <= ti || s >= end) return 0;
@@ -394,13 +403,10 @@ function steerAt(s, c) {
   const peakInput = deltaMax * speedFactor;
   let command;
   if (s <= peak) {
-    const u = (s - ti) / Math.max(1e-6, peak - ti);
-    const attack = Math.min(1, u / 0.4);
-    const p1 = 0.92 * (0.5 - 0.5 * Math.cos(Math.PI * attack));
-    const p2 = 0.08 * (0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, (u - 0.4) / 0.6)));
-    const rise = p1 + p2;
-    // start from 5% input immediately at the turn-in line
-    command = 0.05 + Math.max(0, peakInput - 0.05) * rise;
+    const u = clamp((s - ti) / Math.max(1e-6, peak - ti), 0, 1);
+    const startLock = 0.05 * maxSteer * speedFactor;
+    const base = Math.min(peakInput, startLock);
+    command = base + Math.max(0, peakInput - base) * u;
   } else {
     const u = clamp((s - peak) / Math.max(1e-6, end - peak), 0, 1);
     command = peakInput * Math.pow(Math.max(0, 1 - Math.pow(u, line.unwind_shape)),
@@ -424,8 +430,11 @@ function driverInputs(c, ph, progress, phT, dt) {
       // steering would overload the front tyres and push wide
       throttle = clamp(1.1 - Math.abs(steer) * 1.5, 0, 1);
     } else {
-      // trail braking: full brake at the turn-in press, fading out
-      brake = clamp(1 - phT / G.trail_seconds, 0, 1);
+      // trail braking: full brake at the turn-in press, released quickly at
+      // first (freeing front lateral grip so the car turns immediately)
+      // then tapering off over trail_seconds
+      const u = clamp(phT / G.trail_seconds, 0, 1);
+      brake = clamp(1 - Math.sqrt(u), 0, 1);
     }
   }
   return [throttle, brake, steer];
@@ -859,11 +868,28 @@ function finish(v, why) {
 // ---- chase camera (damped yaw, rate cap, speed zoom-out) -------------------
 const VIEW_H_BASE = 46;
 const VIEW_H_SPEED = 12;
+// Keep the old view height at 100 km/h, but zoom out much further as speed
+// rises (at 170 km/h the turn ahead is already on screen at the start) and
+// zoom in below 100 km/h. The power law is anchored at those two points.
+const VIEW_ANCHOR_KMH = 100;
+const VIEW_ANCHOR_H = VIEW_H_BASE + VIEW_H_SPEED
+  * Math.min(1, (VIEW_ANCHOR_KMH / 3.6) / 40);
+const VIEW_STOPPED_H = 38;
+const VIEW_START_KMH = 170;
+const VIEW_START_H = 330;
+const VIEW_SPEED_EXP = Math.log(
+  (VIEW_START_H - VIEW_STOPPED_H) / (VIEW_ANCHOR_H - VIEW_STOPPED_H)
+) / Math.log(VIEW_START_KMH / VIEW_ANCHOR_KMH);
 const CAM_TAU = 0.8;
 const CAM_MAX_RATE = 60 * Math.PI / 180;
 const CAM_MAX_TILT = 45 * Math.PI / 180;
 const CAM_VELOCITY_BLEND = 0.35;
-let viewH = VIEW_H_BASE;
+function targetViewH(speed) {
+  const kmh = Math.max(0, speed * 3.6);
+  return VIEW_STOPPED_H + (VIEW_ANCHOR_H - VIEW_STOPPED_H)
+    * Math.pow(kmh / VIEW_ANCHOR_KMH, VIEW_SPEED_EXP);
+}
+let viewH = targetViewH(G.approach_kmh / 3.6);
 let SCALE = canvas.height / viewH;
 let VIEW_W = canvas.width / SCALE;
 const CAR_SCREEN_X = canvas.width / 2;
@@ -902,7 +928,9 @@ function getRoadPath() {
     // straights tangentially for any corner angle
     const a0 = -dir * Math.PI / 2;
     const a1 = dir * (A - Math.PI / 2);
-    roadPath.moveTo(-40, 0);
+    // extend behind the start line too: at 170 km/h the camera is zoomed
+    // far enough out to see 60+ m behind the car before the green drops
+    roadPath.moveTo(-120, 0);
     roadPath.lineTo(L1, 0);
     roadPath.arc(center[0], center[1], R, a0, a1, dir === -1);
     roadPath.lineTo(exitPoint[0] + exitDir[0] * runOut,
@@ -1142,9 +1170,11 @@ function drawTireDebug() {
     ctx.lineTo(sx - r, syScreen + r);
     ctx.stroke();
   }
-  // turn indicator: how much the car is being rotated right now
+  // turn indicator: how much the car is being rotated right now, and the
+  // actual road-wheel steering as a percentage of full lock
   const yawRate = car.omega * 180 / Math.PI;          // deg/s, + = right
-  const steerPct = lastInputs[2] * 100;
+  const steerPct = lastInputs[2] * 100
+    / (1 + Math.pow(vSpeed / P.steer_speed, 2));
   const [tx, ty] = toScreen(car.x, car.y);
   const text = `turn ${yawRate >= 0 ? "R" : "L"} ${Math.abs(yawRate).toFixed(1)} deg/s · steer ${steerPct >= 0 ? "+" : ""}${steerPct.toFixed(0)}%`;
   ctx.font = "bold 13px monospace";
@@ -1199,10 +1229,11 @@ function drawHUD() {
 
 function draw(dt) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  // speed zoom-out (the 2D equivalent of widening the FOV with speed)
+  // speed zoom: wide at 170 km/h (the corner is visible from the start),
+  // old view height at 100 km/h, zooming in further at lower speeds and
+  // zooming back out as the car accelerates down the exit straight
   const speed = Math.hypot(car.vx, car.vy);
-  const zoomSpeed = phase === "ready" ? 0 : speed;
-  const targetH = VIEW_H_BASE + VIEW_H_SPEED * Math.min(1, zoomSpeed / 40);
+  const targetH = targetViewH(speed);
   viewH += (targetH - viewH) * (1 - Math.exp(-dt / 0.8));
   SCALE = canvas.height / viewH;
   VIEW_W = canvas.width / SCALE;

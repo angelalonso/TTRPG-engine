@@ -257,7 +257,11 @@ class RigidCar:
 
         self.front_slip = math.degrees(slip_f)
         self.rear_slip = math.degrees(slip_r)
-        self.grip_usage = min(1.0, math.hypot(self.ax, self.ay) / (p["mu"] * g))
+        # actual tyre utilisation: centripetal (speed * yaw rate) plus
+        # longitudinal acceleration over the available grip, not body-frame
+        # acceleration (which is ~zero in a steady corner)
+        self.grip_usage = min(1.0, math.hypot(
+            speed * self.omega / g, self.ax / g) / p["mu"])
 
     # ---------------------------------------------------------------- report
     def report(self, handbrake: bool = False) -> Dict[str, Any]:
