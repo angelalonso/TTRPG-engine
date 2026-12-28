@@ -117,15 +117,21 @@ function layoutTrack(d) {
   const h = G.road_width / 2 - G.start_margin;
   const arcLen = R * A;
   const lead = 0.55 * arcLen;
+  const sTi = Math.max(L1 - lead, L1 * 0.35);
+  const sApex = L1 + arcLen / 2;
+  const sExit = L1 + arcLen + lead;
   line = {
     h,
-    s_ti: Math.max(L1 - lead, L1 * 0.35),
-    s_apex: L1 + arcLen / 2,
-    s_exit: L1 + arcLen + lead,
-    // the unwinding tail: (1 - u^shape)^power out to past the exit
+    s_ti: sTi,
+    s_apex: sApex,
+    // steering reaches full lock halfway from turn-in to the apex, then
+    // unwinds all the way out to the exit straight
+    s_steer_peak: sTi + 0.5 * (sApex - sTi),
+    s_exit: sExit,
+    // the unwinding tail: (1 - u^shape)^power; exponent calibrated below
     unwind_shape: 1.1,
-    unwind_power: 1.17,
-    unwind_end: L1 + arcLen + lead + 0.20 * arcLen,
+    unwind_power: 0.45,
+    unwind_end: sExit + 12,
   };
   // the finish line: far enough down the exit straight that the car has been
   // on a straight line for a couple of seconds
@@ -299,6 +305,7 @@ function stepCar(c, dt, throttle, brake, steer) {
 
   c.frontSlip = slipF * 180 / Math.PI;
   c.rearSlip = slipR * 180 / Math.PI;
+  c.grip_usage = Math.min(1, Math.hypot(c.ax, c.ay) / (surfaceMu * p.mu * g));
 
   // skid marks and trail only for the live car (the calibration sim drives
   // private car objects through the same physics)
@@ -375,28 +382,31 @@ function cruiseFor(c) {
 }
 
 function steerAt(s, c) {
-  // the wheel-angle bump, speed-compensated: a slow rise from the turn-in
-  // to the apex, a slow fall to the exit. The input grows as the speed
-  // drops so the wheel angle (and the path radius) stay constant through
-  // the corner.
-  const ti = line.s_ti, apex = line.s_apex, end = line.unwind_end;
+  // the wheel-angle bump, speed-compensated: it starts immediately at 5%
+  // of steering lock on the turning line, rises to its peak halfway to the
+  // apex, then unwinds to zero by the exit straight.
+  const ti = line.s_ti, peak = line.s_steer_peak, end = line.unwind_end;
   const deltaMax = line.steer_max;
   if (s <= ti || s >= end) return 0;
-  let delta;
-  if (s <= apex) {
-    const u = (s - ti) / Math.max(1e-6, apex - ti);
+  const v = Math.hypot(c.vx, c.vy);
+  const vs = P.steer_speed, maxSteer = P.max_steer;
+  const speedFactor = (1 + (v / vs) ** 2) / maxSteer;
+  const peakInput = deltaMax * speedFactor;
+  let command;
+  if (s <= peak) {
+    const u = (s - ti) / Math.max(1e-6, peak - ti);
     const attack = Math.min(1, u / 0.4);
     const p1 = 0.92 * (0.5 - 0.5 * Math.cos(Math.PI * attack));
     const p2 = 0.08 * (0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, (u - 0.4) / 0.6)));
-    delta = deltaMax * (p1 + p2);
+    const rise = p1 + p2;
+    // start from 5% input immediately at the turn-in line
+    command = 0.05 + Math.max(0, peakInput - 0.05) * rise;
   } else {
-    const u = clamp((s - apex) / Math.max(1e-6, end - apex), 0, 1);
-    delta = deltaMax * Math.pow(Math.max(0, 1 - Math.pow(u, line.unwind_shape)),
-                               line.unwind_power);
+    const u = clamp((s - peak) / Math.max(1e-6, end - peak), 0, 1);
+    command = peakInput * Math.pow(Math.max(0, 1 - Math.pow(u, line.unwind_shape)),
+                                   line.unwind_power);
   }
-  const v = Math.hypot(c.vx, c.vy);
-  const vs = P.steer_speed, maxSteer = P.max_steer;
-  return dir * clamp(delta * (1 + (v / vs) ** 2) / maxSteer, -1, 1);
+  return dir * clamp(command, -1, 1);
 }
 
 function driverInputs(c, ph, progress, phT, dt) {
@@ -422,101 +432,209 @@ function driverInputs(c, ph, progress, phT, dt) {
 }
 
 function calibrate() {
-  // calculate the perfect timing and steering for this track:
-  // for any braking point the steering peak is bisected so the line kisses
-  // the inside at the apex; pass A calibrates a reference braking point,
-  // pass B bisects the braking point to the latest one that still survives
-  // and still kisses the apex - the maximum speed the tyres allow; pass C/D
-  // sweep nearby and earlier braking points, re-kissing the peak for each,
-  // and keep the line with the fastest start-to-finish time. The calibration
+  // calculate the perfect timing and steering for this track. For any
+  // braking point two nested 1-D solves are used: the steering peak is
+  // solved so the line kisses the inside at the apex, and the unwind
+  // exponent is solved so the car is straight at the finish (zero yaw
+  // error relative to the exit straight). The braking point is then moved
+  // later while the line remains feasible (survives, kisses the apex,
+  // finishes on the outside near the road edge, straight and without
+  // sliding), and the fastest feasible candidate is kept. The calibration
   // drives the game itself (the exact live code path).
   const target = -(line.h - G.apex_tolerance);
   const diveLimit = -(line.h + 0.5);
   const kissWindow = 0.45;
-  const exitMargin = 0.5;
+  const half = G.road_width / 2;
+  const exitMargin = line.h - 2.0;
   const v0 = G.approach_kmh / 3.6;
   const stallBound = Math.min(80, 0.5 * v0 * v0 / 11.5, line.s_ti - 15);
-  const refBrake = Math.min(45, stallBound);
+  const state = {
+    slopeApex: -1200,
+    r: line.unwind_power ?? 0.45,
+    slopeYaw: -60,
+    steer: line.steer_max ?? 0.058,
+  };
 
-  const kissPeak = (brakeDist, iters = 8) => {
-    // Solve the steering peak so the run kisses the apex. The deepest arc
-    // offset is almost linear in the steering peak, so a bracketed secant
-    // iteration hits the target in a few runs (a plain bisection needs many
-    // more: the response is steep right at the inside edge).
-    let lo = 0.03, hi = 0.12;
-    let steer = Math.min(Math.max(line.steer_max ?? 0.055, lo + 1e-4), hi - 1e-4);
+  const probe = (brakeDist, steer, r) => {
+    line.steer_max = steer;
+    line.unwind_power = r;
+    resetManeuver(brakeDist);
+    const m = runManeuver();
+    const yaw = dir * wrapAngle(car.yaw - exitYaw) * 180 / Math.PI;
+    const exitYawErr = m.exitYaw === null ? null : m.exitYaw * dir;
+    return {
+      verdict, finish: m.finish, survived: m.survived,
+      deepest: m.deepest, exitOff: m.exitOff, finalOff: m.finalOff,
+      exitYaw: exitYawErr, yaw, slip: m.maxSlip, beta: m.maxBeta,
+      grip: m.maxGrip, steer, r, brakeDist,
+    };
+  };
+
+  const apexSolve = (brakeDist, r, stGuess, iters = 5, tol = 0.10) => {
+    let lo = 0.025, hi = 0.16;
+    let steer = Math.min(Math.max(stGuess, lo + 1e-4), hi - 1e-4);
     let prevSteer = null, prevErr = null;
-    let bestSteer = steer, bestErr = Infinity;
+    let bestSteer = steer, bestErr = Infinity, best = null;
     for (let i = 0; i < iters; i++) {
-      line.steer_max = steer;
-      resetManeuver(brakeDist);
-      const m = runManeuver();
-      const err = m.deepest - target;               // > 0 wide, < 0 deep
-      if (Math.abs(err) < bestErr) { bestErr = Math.abs(err); bestSteer = steer; }
-      if (Math.abs(err) <= 0.10) break;
-      if (err > 0) lo = Math.max(lo, steer);        // need more steering
-      else hi = Math.min(hi, steer);                // need less steering
+      const res = probe(brakeDist, steer, r);
+      const err = res.deepest - target;             // > 0 wide, < 0 deep
+      if (Math.abs(err) < bestErr) {
+        bestErr = Math.abs(err); bestSteer = steer; best = res;
+      }
+      if (Math.abs(err) <= tol) {
+        if (prevErr !== null && prevSteer !== null && Math.abs(steer - prevSteer) > 1e-7) {
+          const slope = (err - prevErr) / (steer - prevSteer);
+          if (slope < 0) state.slopeApex = slope;
+        }
+        return [steer, res];
+      }
+      if (err > 0) lo = Math.max(lo, steer);
+      else hi = Math.min(hi, steer);
       let nxt = null;
-      if (prevErr !== null && Math.abs(err - prevErr) > 1e-9) {
-        nxt = steer - err * (steer - prevSteer) / (err - prevErr);
+      if (prevErr !== null && prevSteer !== null
+          && Math.abs(err - prevErr) > 1e-9
+          && Math.abs(steer - prevSteer) > 1e-9) {
+        const slope = (err - prevErr) / (steer - prevSteer);
+        if (Math.abs(slope) > 1e-9) {
+          if (slope < 0) state.slopeApex = slope;
+          nxt = steer - err / slope;
+        }
+      } else if (Math.abs(state.slopeApex) > 1e-9) {
+        nxt = steer - err / state.slopeApex;
       }
       if (nxt === null || !(nxt > lo + 1e-4 && nxt < hi - 1e-4)) {
         nxt = (lo + hi) / 2;
       }
       prevSteer = steer; prevErr = err; steer = nxt;
     }
-    line.steer_max = bestSteer;
+    return [bestSteer, best];
   };
 
-  const evaluate = (brakeDist, peakIters = 6) => {
-    kissPeak(brakeDist, peakIters);
-    resetManeuver(brakeDist);
-    const m = runManeuver();
-    const ok = m.survived && isFinite(m.finish)
-      && m.deepest >= target - kissWindow && m.deepest <= target + kissWindow
-      && m.deepest >= diveLimit
-      && m.exitOff !== null && m.exitOff >= exitMargin
-      && m.finalOff !== null && m.finalOff >= exitMargin;
-    return { ok, deepest: m.deepest, finish: m.finish };
+  const yawSolve = (brakeDist) => {
+    let r = state.r, stGuess = state.steer;
+    let best = null, prev = null;
+    for (let i = 0; i < 4; i++) {
+      const [steer, res0] = apexSolve(brakeDist, r, stGuess);
+      const res = { ...res0, steer, r, brakeDist };
+      if (best === null || Math.abs(res.yaw) < Math.abs(best.yaw)) best = res;
+      if (Math.abs(res.yaw) <= 0.35) break;
+      if (prev !== null && Math.abs(res.yaw - prev.yaw) > 1e-9
+          && Math.abs(r - prev.r) > 1e-9) {
+        const slope = (res.yaw - prev.yaw) / (r - prev.r);
+        if (slope < 0) state.slopeYaw = slope;
+      }
+      if (Math.abs(state.slopeYaw) <= 1e-9) break;
+      const rNext = clamp(r - res.yaw / state.slopeYaw, 0.08, 1.3);
+      if (Math.abs(rNext - r) < 1e-6) break;
+      prev = res; r = rNext; stGuess = steer;
+    }
+    state.r = best.r;
+    state.steer = best.steer;
+    line.steer_max = best.steer;
+    line.unwind_power = best.r;
+    return best;
   };
 
-  // pass A: reference apex kiss
-  kissPeak(refBrake);
-  // pass B: latest braking that survives with a proper apex kiss
-  let blo = 6, bhi = stallBound, best = null;
-  for (let i = 0; i < 7; i++) {
-    const mid = (blo + bhi) / 2;
-    const r = evaluate(mid, 6);
-    if (r.ok) {
-      best = [mid, line.steer_max, r.finish];
-      bhi = mid;                                    // try braking later
-    } else blo = mid;                               // too fast / no kiss
+  const feasible = (r) => (
+    r.verdict === "win" && isFinite(r.finish)
+    && r.deepest >= target - kissWindow && r.deepest <= target + kissWindow
+    && r.deepest >= diveLimit
+    && r.exitOff !== null && r.exitOff >= exitMargin && r.exitOff <= half
+    && r.finalOff !== null && r.finalOff >= exitMargin && r.finalOff <= half
+    && Math.abs(r.yaw) <= 1.5
+    && r.exitYaw !== null && Math.abs(r.exitYaw) <= 4.0
+    && r.slip <= 10.0 && r.beta <= 6.0
+  );
+
+  const solved = new Map();
+  const solveAt = (brakeDist) => {
+    const key = Math.round(brakeDist * 1000);
+    if (!solved.has(key)) solved.set(key, yawSolve(brakeDist));
+    return solved.get(key);
+  };
+
+  // pass A: find a feasible anchor braking point
+  let bd = Math.max(6, Math.min(30, 0.30 * stallBound));
+  let res = solveAt(bd);
+  for (let i = 0; i < 6; i++) {
+    if (feasible(res)) break;
+    const tooWide = res.finalOff !== null
+      && (res.finalOff > half || (res.exitOff !== null && res.exitOff > half));
+    if (tooWide) bd = Math.max(4, bd * 0.6);
+    else bd = Math.min(stallBound, bd * 1.5);
+    res = solveAt(bd);
   }
-  if (best === null) {
-    const r = evaluate(refBrake, 9);
-    best = [refBrake, line.steer_max, r.finish];
-  }
-  // refine the best candidate with one more kiss iteration
-  const refined = evaluate(best[0], 9);
-  if (refined.ok) best = [best[0], line.steer_max, refined.finish];
-  else line.steer_max = best[1];
-  let bestSetup = best.slice();
-  // pass C/D: sweep other braking points, each with its own apex kiss,
-  // and keep the fastest start-to-finish line
-  for (const extra of [-3, 3, 6, 9, 12]) {
-    const bd = Math.min(Math.max(6, best[0] + extra), stallBound);
-    if (Math.abs(bd - best[0]) < 0.5) continue;
-    const r = evaluate(bd, 6);
-    if (r.ok && r.finish < bestSetup[2]) {
-      bestSetup = [bd, line.steer_max, r.finish];
+
+  // pass B: move the braking point later (smaller brake distance here)
+  // until the exit-line constraint is violated
+  let hiBd = bd, hiRes = res;
+  let loBd = null, loRes = null;
+  let step = 0.55;
+  for (let i = 0; i < 3; i++) {
+    const bdn = Math.max(4, hiBd * step);
+    if (Math.abs(bdn - hiBd) < 0.5) break;
+    const rn = solveAt(bdn);
+    if (feasible(rn)) {
+      hiBd = bdn; hiRes = rn; step = 0.7;
+    } else {
+      loBd = bdn; loRes = rn; break;
     }
   }
-  line.brakeDist = bestSetup[0];
-  line.steer_max = bestSetup[1];
-  line.s_brake = Math.max(10, line.s_ti - bestSetup[0]);
-  line.finish_time = bestSetup[2];
+
+  // pass C: refine the edge of feasibility on the exit offset
+  if (loBd !== null && loRes !== null) {
+    for (let i = 0; i < 5; i++) {
+      if (hiBd - loBd <= 0.25) break;
+      let cand = 0.5 * (loBd + hiBd);
+      const loExit = loRes.exitOff, hiExit = hiRes.exitOff;
+      if (loExit !== null && hiExit !== null && Math.abs(hiExit - loExit) > 1e-6) {
+        const guess = loBd + (exitMargin - loExit) * (hiBd - loBd) / (hiExit - loExit);
+        if (guess > loBd + 0.08 && guess < hiBd - 0.08) cand = guess;
+      }
+      const rm = solveAt(cand);
+      if (feasible(rm)) { hiBd = cand; hiRes = rm; }
+      else { loBd = cand; loRes = rm; }
+    }
+  }
+
+  // pass D: keep the fastest feasible start-to-finish line among all
+  // braking points evaluated during calibration
+  const candidates = [...solved.values()].filter(feasible)
+    .sort((a, b) => (a.finish - b.finish) || (a.brakeDist - b.brakeDist));
+  let best;
+  if (candidates.length) {
+    best = candidates[0];
+  } else {
+    // fall back to the least-bad candidate if nothing met every constraint
+    const penalty = (v) => {
+      let sc = v.verdict === "win" ? 0 : 1000;
+      sc += 10 * Math.abs(v.deepest - target);
+      sc += 5 * Math.abs(v.yaw);
+      if (v.exitOff === null) sc += 500;
+      else {
+        sc += 10 * Math.max(0, exitMargin - v.exitOff);
+        sc += 10 * Math.max(0, v.exitOff - half);
+      }
+      if (v.finalOff !== null) {
+        sc += 10 * Math.max(0, exitMargin - v.finalOff);
+        sc += 10 * Math.max(0, v.finalOff - half);
+      }
+      if (v.exitYaw !== null) sc += 3 * Math.max(0, Math.abs(v.exitYaw) - 4);
+      sc += Math.max(0, v.slip - 10);
+      if (!isFinite(v.finish)) sc += 500;
+      return sc;
+    };
+    best = [...solved.values()].sort((a, b) =>
+      (penalty(a) - penalty(b)) || ((isFinite(a.finish) ? a.finish : 1e9) - (isFinite(b.finish) ? b.finish : 1e9)))[0];
+  }
+  const bestBd = best.brakeDist;
+  line.brakeDist = bestBd;
+  line.steer_max = best.steer;
+  line.unwind_power = best.r;
+  line.s_brake = Math.max(10, line.s_ti - bestBd);
+  line.finish_time = best.finish;
   // restore the ready state at the final braking point
-  resetManeuver(bestSetup[0]);
+  resetManeuver(bestBd);
 }
 
 function resetManeuver(brakeDist) {
@@ -543,13 +661,14 @@ function runManeuver() {
   // drive the game itself through the maneuver with the autopilot presses
   // at the precomputed points - the exact live code path.
   // Returns the deepest inside excursion during the corner arc, the
-  // finish-line time, whether it survived, the signed offsets when crossing
-  // the exit and at the end.
+  // finish-line time, whether it survived, signed offsets when crossing
+  // the exit and at the end, plus yaw/slip/grip diagnostics.
   const autoWas = autopilot;
   autopilot = false;
   let survived = true;
   let deepest = 0;
-  let exitOff = null, finalOff = null;
+  let exitOff = null, finalOff = null, exitYawErr = null;
+  let maxGrip = 0, maxSlip = 0, maxBeta = 0;
   let guard = 40 * 60;
   const offLimit = G.road_width / 2 + G.car_half_width;
   const arcStart = L1, arcEnd = L1 + R * A;
@@ -562,14 +681,22 @@ function runManeuver() {
     const sNow = pathProgressFor(car);
     const off = signedOffsetFor(car);
     if (sNow >= arcStart && sNow <= arcEnd) deepest = Math.min(deepest, off);
-    if (exitOff === null && sNow >= line.s_exit) exitOff = off;
+    maxGrip = Math.max(maxGrip, car.grip_usage);
+    maxSlip = Math.max(maxSlip, Math.abs(car.frontSlip), Math.abs(car.rearSlip));
+    const beta = Math.abs(Math.atan2(car.vy, Math.max(Math.abs(car.vx), 0.5))) * 180 / Math.PI;
+    maxBeta = Math.max(maxBeta, beta);
+    if (exitOff === null && sNow >= line.s_exit) {
+      exitOff = off;
+      exitYawErr = wrapAngle(car.yaw - exitYaw) * 180 / Math.PI;
+    }
     finalOff = off;
     if (roadDistance(car.x, car.y) > offLimit) survived = false;
     if (phase === "done") break;
   }
   autopilot = autoWas;
   const finish = (survived && finishTime !== null) ? finishTime : Infinity;
-  return { deepest, finish, survived, exitOff, finalOff };
+  return { deepest, finish, survived, exitOff, finalOff, exitYaw: exitYawErr,
+           maxGrip, maxSlip, maxBeta };
 }
 
 
@@ -660,7 +787,9 @@ function kerbZones() {
   // close to it: outside at entry and exit (reaching slightly into the
   // corner), and the inside from the start of the corner arc to its end
   const arcLen = R * A;
-  const kerbExtra = 1.0;
+  // tiny visual overhang into the corner: at the corner camera zoom
+  // (~11 px/m, 37.8 px/cm) 5 m is about 1.4 screen cm
+  const kerbExtra = 5.0;
   return [
     { side: "outside", s0: Math.max(0, line.s_brake - 10), s1: line.s_ti + kerbExtra },
     { side: "inside", s0: L1, s1: L1 + arcLen },

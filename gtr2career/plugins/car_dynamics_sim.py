@@ -200,10 +200,10 @@ class RigidCar:
         v_factor = 1.0 - math.exp(-speed / 2.0)
 
         fy_front = -rem_front * math.tanh(
-            p["corner_front"] * alpha_f / max(rem_front, 1e-6)
+            p["corner_front"] * slip_f / max(rem_front, 1e-6)
         ) * v_factor
         fy_rear = -rem_rear * math.tanh(
-            p["corner_rear"] * alpha_r / max(rem_rear, 1e-6)
+            p["corner_rear"] * slip_r / max(rem_rear, 1e-6)
         ) * v_factor
 
         # body-frame accelerations
