@@ -83,8 +83,8 @@ class CarDynamicsTests(DriveTestBase):
         for _ in range(int(15.0 / DT)):
             car.step(0.5, 0.0, 0.5, dt=DT)
             max_g = max(max_g, car.report()["lateral_g"])
-        # tyres cap cornering at roughly mu*g (mu = 1.0)
-        self.assertLess(max_g, 1.1)
+        # tyres cap cornering at roughly mu*g (mu = 1.35 for the sports kit)
+        self.assertLess(max_g, 1.45)
         self.assertGreater(max_g, 0.5)
 
     def test_steady_cruise_steering_tends_to_understeer(self):
@@ -110,14 +110,14 @@ class CarDynamicsTests(DriveTestBase):
         top_speed = 0.0
         fast_count = 0
         inside = True
-        for _ in range(int(18.0 / DT)):
+        for _ in range(int(30.0 / DT)):
             car.step(1.0, 0.0, 0.0, dt=DT)
             speed = car.report()["speed_kmh"]
             top_speed = max(top_speed, speed)
             if speed > 60.0:
                 fast_count += 1
-            if not (0.0 - 0.01 <= car.x <= 180.0 + 0.01
-                    and 0.0 - 0.01 <= car.y <= 120.0 + 0.01):
+            if not (0.0 - 0.01 <= car.x <= 360.0 + 0.01
+                    and 0.0 - 0.01 <= car.y <= 240.0 + 0.01):
                 inside = False
         self.assertTrue(inside)
         self.assertGreater(top_speed, 60.0)

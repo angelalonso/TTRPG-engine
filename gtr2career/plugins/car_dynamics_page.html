@@ -139,6 +139,7 @@ let car = {
   vx: 0, vy: 0, omega: 0,
   ax: 0, ay: 0,
   frontSlip: 0, rearSlip: 0,
+  frontSlipEff: 0, rearSlipEff: 0,
   corneringG: 0, gripUsage: 0,
   reversing: false, wasBraking: false,
 };
@@ -151,9 +152,12 @@ function resetCar() {
     vx: 0, vy: 0, omega: 0,
     ax: 0, ay: 0,
     frontSlip: 0, rearSlip: 0,
+    frontSlipEff: 0, rearSlipEff: 0,
     corneringG: 0, gripUsage: 0,
     reversing: false, wasBraking: false,
   };
+  camYaw = car.yaw;
+  carScreenRot = 0;
   marks.length = 0;
   trail.length = 0;
 }
@@ -168,10 +172,19 @@ function stepCar(dt, throttle, brake, steer, handbrake) {
   const m = p.mass, g = p.g, L = p.lf + p.lr;
   const speed = Math.hypot(car.vx, car.vy);
   const vRef = Math.max(Math.abs(car.vx), 0.5);
-  const delta = steer * p.max_steer / (1 + Math.pow(speed / p.steer_speed, 2));
+  // steering happens at the front axle: while rolling backwards the same
+  // wheel angle yaws the car the other way, so flip the steer input
+  const steerSign = car.vx < -0.05 ? -1 : 1;
+  const delta = steerSign * steer * p.max_steer / (1 + Math.pow(speed / p.steer_speed, 2));
 
   const af = Math.atan2(car.vy + p.lf * car.omega, vRef) - delta;
   const ar = Math.atan2(car.vy - p.lr * car.omega, vRef);
+  // tire relaxation: the carcass needs a moment to build force, so the
+  // tires respond to a low-passed slip angle. This makes breakaway
+  // progressive instead of instant.
+  car.frontSlipEff += (af - car.frontSlipEff) * Math.min(1, dt / Math.max(0.005, p.relax_front));
+  car.rearSlipEff += (ar - car.rearSlipEff) * Math.min(1, dt / Math.max(0.005, p.relax_rear));
+  const slipF = car.frontSlipEff, slipR = car.rearSlipEff;
 
   const brakeDown = brake > 0.3;
   if (throttle > 0.05) car.reversing = false;
@@ -198,21 +211,39 @@ function stepCar(dt, throttle, brake, steer, handbrake) {
 
   let fxFront, fxRear;
   if (fx >= 0) { fxFront = 0; fxRear = fx; }
-  else { fxFront = fx * 0.6; fxRear = fx * 0.4; }
+  else { fxFront = fx * 0.68; fxRear = fx * 0.32; }
   const gripFront = p.mu * nf;
   const gripRear = handbrake ? p.mu * nr * 0.45 : p.mu * nr;
   if (handbrake) fxRear = 0;
+  // the engine can never claim more than traction_cap of the rear grip:
+  // wheelspin must not silently consume the whole rear friction budget
+  if (fxRear > p.traction_cap * gripRear) fxRear = p.traction_cap * gripRear;
+  // brake bias with ABS/EBD-style per-axle caps: the front brakes may use
+  // most of the front grip (a saturated front understeers - the stable
+  // failure), the rear brakes stay limited so the rear keeps the
+  // cornering grip that stops the car spinning mid-corner
+  if (fxFront < 0) fxFront = Math.max(fxFront, -p.brake_cap_front * gripFront);
+  if (fxRear < 0) fxRear = Math.max(fxRear, -p.brake_cap_rear * gripRear);
 
   const remFront = Math.sqrt(Math.max(0, gripFront * gripFront - fxFront * fxFront));
   const remRear = Math.sqrt(Math.max(0, gripRear * gripRear - fxRear * fxRear));
   const vFactor = 1 - Math.exp(-speed / 2);
 
-  const fyFront = -remFront * Math.tanh(p.corner_front * af / Math.max(remFront, 1e-6)) * vFactor;
-  const fyRear = -remRear * Math.tanh(p.corner_rear * ar / Math.max(remRear, 1e-6)) * vFactor;
+  const fyFront = -remFront * Math.tanh(p.corner_front * slipF / Math.max(remFront, 1e-6)) * vFactor;
+  const fyRear = -remRear * Math.tanh(p.corner_rear * slipR / Math.max(remRear, 1e-6)) * vFactor;
 
   car.ax = (fx + fyFront * Math.sin(delta)) / m + car.vy * car.omega;
   car.ay = (fyFront * Math.cos(delta) + fyRear) / m - car.vx * car.omega;
-  const angAcc = (fyFront * Math.cos(delta) * p.lf - fyRear * p.lr) / p.inertia;
+  let angAcc = (fyFront * Math.cos(delta) * p.lf - fyRear * p.lr) / p.inertia;
+  // yaw damping stands in for tire scrub and aero: without it a slide
+  // keeps building yaw rate and becomes a flat spin
+  angAcc -= p.yaw_damp * car.omega;
+  // limited-slip differential: forcing both rear tyres to the same speed
+  // while the car yaws scrubs the tyres, which adds stability in proportion
+  // to how hard the rear axle is driven
+  if (fxRear > 0) {
+    angAcc -= p.diff_lock * (fxRear / m) * car.omega * p.track_width / (p.lf + p.lr);
+  }
 
   car.vx += car.ax * dt;
   car.vy += car.ay * dt;
@@ -239,114 +270,271 @@ function stepCar(dt, throttle, brake, steer, handbrake) {
     car.omega *= 0.5;
   }
 
-  car.frontSlip = af * 180 / Math.PI;
-  car.rearSlip = ar * 180 / Math.PI;
+  car.frontSlip = slipF * 180 / Math.PI;
+  car.rearSlip = slipR * 180 / Math.PI;
   car.corneringG = speed * car.omega / g;
   car.gripUsage = Math.min(1, Math.hypot(car.corneringG, car.ax / g) / p.mu);
 
-  // skid marks from the rear axle when it is slipping
-  const rearX = car.x - p.lr * cy, rearY = car.y - p.lr * sy;
-  if (Math.abs(car.rearSlip) > 2.5 || Math.abs(car.omega) > 12) {
-    marks.push({ x: rearX, y: rearY, life: 1 });
-    if (marks.length > 260) marks.shift();
+  // skid marks: one per tire, at each wheel's world position. Tires spinning
+  // freely (handbrake, wheelspin, spin) lay marks continuously; marks from
+  // grip-limited slides are sparse (10% duty) so normal cornering keeps the
+  // asphalt mostly clean.
+  car.skidTick = (car.skidTick || 0) + 1;
+  const dense = car.skidTick % 10 === 1;
+  const spinning = Math.abs(car.omega) > 0.9;
+  const slide = Math.abs(car.vy) > 3.0;
+  const hardSlide = slide && Math.abs(car.vy) > 4.5;
+  const wheels = [
+    { dx: p.lf, dy: -p.track_width / 2, front: true },
+    { dx: p.lf, dy: p.track_width / 2, front: true },
+    { dx: -p.lr, dy: -p.track_width / 2, front: false },
+    { dx: -p.lr, dy: p.track_width / 2, front: false },
+  ];
+  for (const wheel of wheels) {
+    let emit = false;
+    if (wheel.front) {
+      emit = Math.abs(car.frontSlip) > 9 && (spinning ? true : dense);
+    } else if (handbrake || spinning) {
+      emit = true; // rear wheels spinning freely: full marks, as before
+    } else {
+      emit = (Math.abs(car.rearSlip) > 5 || hardSlide) && dense;
+    }
+    if (!emit) continue;
+    marks.push({
+      x: car.x + cy * wheel.dx - sy * wheel.dy,
+      y: car.y + sy * wheel.dx + cy * wheel.dy,
+      yaw: car.yaw,
+      front: wheel.front,
+      life: 1,
+    });
   }
+  while (marks.length > 600) marks.shift();
   trail.push({ x: car.x, y: car.y, life: 1 });
   if (trail.length > 90) trail.shift();
 }
 
-// ---- drawing ----------------------------------------------------------------
-const SCALE = Math.min(canvas.width / S.area_w, canvas.height / S.area_h);
-const OX = (canvas.width - S.area_w * SCALE) / 2;
-const OY = (canvas.height - S.area_h * SCALE) / 2;
-const CAR_SCALE = 2.8; // double the previous size for readability
+// ---- drawing (chase camera: the car sits at the centre-bottom, nose up, and
+// the whole world scrolls and rotates around it; physics untouched) -----------
+// Modelled on how racing games do it: the camera yaw is exponentially damped
+// toward where the car points (biased slightly toward where it is going), the
+// world's rotation speed is capped, and the view zooms out with speed (the 2D
+// equivalent of widening the FOV) so less optical flow hits the eye per metre.
+const VIEW_H_BASE = 42;   // metres of ground visible at rest
+const VIEW_H_SPEED = 12;  // extra metres visible at full speed
+const CAM_TAU = 0.8;      // s — camera-yaw smoothing time constant (camera lag)
+const CAM_MAX_RATE = 60 * Math.PI / 180; // rad/s — cap on world rotation speed
+const CAM_MAX_TILT = 45 * Math.PI / 180; // rad — max car tilt on screen
+const CAM_VELOCITY_BLEND = 0.35; // how far the camera looks where the car GOES
+let viewH = VIEW_H_BASE;
+let SCALE = canvas.height / viewH;
+let VIEW_W = canvas.width / SCALE;
+const CAR_SCREEN_X = canvas.width / 2;
+const CAR_SCREEN_Y = canvas.height * 0.74;
+const CAR_SCALE = 2.8;
 const marks = [];
 const trail = [];
+let camYaw = car.yaw;
+let carScreenRot = 0;
+let camAngle = camYaw + Math.PI / 2;
+let camCos = Math.cos(-camAngle);
+let camSin = Math.sin(-camAngle);
+
+function wrapAngle(a) {
+  return ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+}
+
+function toScreen(worldX, worldY) {
+  const dx = worldX - car.x, dy = worldY - car.y;
+  return [
+    CAR_SCREEN_X + (dx * camCos - dy * camSin) * SCALE,
+    CAR_SCREEN_Y + (dx * camSin + dy * camCos) * SCALE,
+  ];
+}
+// screen-space orientation of something aligned with a world yaw
+function screenRotation(worldYaw) {
+  return worldYaw - camAngle;
+}
 
 function deterministic(x, y) {
   const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
   return (n - Math.floor(n));
 }
 
-function drawTerrain() {
-  // grass field
-  ctx.fillStyle = "#2f6a3a";
-  ctx.fillRect(OX, OY, S.area_w * SCALE, S.area_h * SCALE);
-  for (let i = 0; i < 700; i++) {
-    const gx = Math.random() * S.area_w * SCALE;
-    const gy = Math.random() * S.area_h * SCALE;
-    ctx.fillStyle = deterministic(gx, gy) > 0.5 ? "rgba(90,150,70,0.35)" : "rgba(30,90,45,0.30)";
-    ctx.fillRect(OX + gx, OY + gy, 3, 3);
+// ---- the club circuit --------------------------------------------------------
+// corner apexes: [x, y, corner radius] in field-local metres (field is 360 x
+// 240). The straights are the edges between apexes; each apex is rounded with
+// a circular arc of its own radius, tangent to both edges — true straights
+// and corners of very different character (45 m sweeper ... 17 m hairpin).
+// Decorative only: the field borders are the walls.
+const TRACK_VERTICES = [
+  [-110.0, 90.0, 45.0],   // final corner onto the start/finish straight
+  [115.0, 90.0, 40.0],    // T1, bottom right
+  [115.0, -95.0, 36.0],   // T2, end of the back straight
+  [-15.0, -95.0, 24.0],   // tight top-left
+  [-15.0, -35.0, 30.0],   // fast kink into the infield
+  [-64.5, 14.5, 17.0],    // hairpin
+  [-71.0, -60.2, 22.0],   // hairpin exit loop
+  [-130.1, -49.8, 20.0],  // onto the run down to the final corner
+];
+
+function buildTrackPath(scale) {
+  const path = new Path2D();
+  const n = TRACK_VERTICES.length;
+  const arcs = [];
+  for (let i = 0; i < n; i++) {
+    const [px, py] = TRACK_VERTICES[(i + n - 1) % n];
+    const [vx, vy, r] = TRACK_VERTICES[i];
+    const [nx, ny] = TRACK_VERTICES[(i + 1) % n];
+    const inLen = Math.hypot(vx - px, vy - py), outLen = Math.hypot(nx - vx, ny - vy);
+    const inDir = [(vx - px) / inLen, (vy - py) / inLen];
+    const outDir = [(nx - vx) / outLen, (ny - vy) / outLen];
+    const cross = inDir[0] * outDir[1] - inDir[1] * outDir[0]; // >0: curves right
+    const dot = clamp(inDir[0] * outDir[0] + inDir[1] * outDir[1], -1, 1);
+    const turn = Math.acos(dot) * (cross >= 0 ? 1 : -1);
+    // tangent length along both edges, clamped so tight geometry still renders
+    const d = Math.min(r * Math.tan(Math.abs(turn) / 2), inLen * 0.45, outLen * 0.45);
+    const entry = [vx - inDir[0] * d, vy - inDir[1] * d];
+    const exit = [vx + outDir[0] * d, vy + outDir[1] * d];
+    // arc centre sits r metres to the side of the entry point (right for
+    // right-hand bends, left for left-hand ones)
+    const side = cross >= 0 ? 1 : -1;
+    const centre = [entry[0] + side * r * -inDir[1], entry[1] + side * r * inDir[0]];
+    const a0 = Math.atan2(entry[1] - centre[1], entry[0] - centre[0]);
+    const a1 = Math.atan2(exit[1] - centre[1], exit[0] - centre[0]);
+    arcs.push({ entry, exit, centre, r, a0, a1, ccw: cross < 0 });
   }
-  // a decorative club-circuit ribbon (no collision - the field borders are the walls)
-  const cx = OX + S.area_w * SCALE * 0.5;
-  const cy = OY + S.area_h * SCALE * 0.5;
-  const rx = S.area_w * SCALE * 0.38;
-  const ry = S.area_h * SCALE * 0.33;
+  path.moveTo(arcs[0].entry[0] * scale, arcs[0].entry[1] * scale);
+  for (let i = 0; i < n; i++) {
+    const a = arcs[i], b = arcs[(i + 1) % n];
+    path.arc(a.centre[0] * scale, a.centre[1] * scale, a.r * scale, a.a0, a.a1, a.ccw);
+    path.lineTo(b.entry[0] * scale, b.entry[1] * scale);
+  }
+  path.closePath();
+  return path;
+}
+// the path is built for the current zoom; rebuild it only when the speed
+// zoom-out has moved SCALE meaningfully
+let trackPath = null;
+let trackScale = 0;
+function getTrackPath() {
+  if (!trackPath || Math.abs(trackScale - SCALE) > 0.01) {
+    trackPath = buildTrackPath(SCALE);
+    trackScale = SCALE;
+  }
+  return trackPath;
+}
+
+function drawTerrain() {
+  // void beyond the field
+  ctx.fillStyle = "#1b1d22";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const fieldW = S.area_w * SCALE, fieldH = S.area_h * SCALE;
+  // the field is a rectangle anchored to the world; draw it in a frame
+  // translated to its centre and rotated with the camera
+  const [fcx, fcy] = toScreen(S.area_x + S.area_w / 2, S.area_y + S.area_h / 2);
   ctx.save();
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.translate(fcx, fcy);
+  ctx.rotate(-camAngle);
+
+  // grass
+  ctx.fillStyle = "#2f6a3a";
+  ctx.fillRect(-fieldW / 2, -fieldH / 2, fieldW, fieldH);
+
+  // world-anchored grass speckles over the visible strip (stable while scrolling)
+  const diag = Math.sqrt(VIEW_W * VIEW_W + viewH * viewH) / 2 + 4;
+  const clx = car.x - S.area_x, cly = car.y - S.area_y;
+  const gx0 = Math.max(0, Math.floor((clx - diag) / 3) * 3);
+  const gx1 = Math.min(S.area_w, clx + diag);
+  const gy0 = Math.max(0, Math.floor((cly - diag) / 3) * 3);
+  const gy1 = Math.min(S.area_h, cly + diag);
+  for (let gx = gx0; gx < gx1; gx += 3) {
+    for (let gy = gy0; gy < gy1; gy += 3) {
+      const jitter = deterministic(S.area_x + gx, S.area_y + gy);
+      const jx = gx + jitter * 2, jy = gy + deterministic(S.area_y + gy, S.area_x + gx) * 2;
+      ctx.fillStyle = jitter > 0.5 ? "rgba(90,150,70,0.35)" : "rgba(30,90,45,0.30)";
+      ctx.fillRect((jx - S.area_w / 2) * SCALE, (jy - S.area_h / 2) * SCALE, 3, 3);
+    }
+  }
+
+  // the club circuit: an edge stroke, the asphalt and a dashed centre line,
+  // all following the same rounded-apex centreline
+  const track = getTrackPath();
   ctx.strokeStyle = "#3a3d44";
-  ctx.lineWidth = 44;
-  ctx.stroke();
+  ctx.lineWidth = 88;
+  ctx.stroke(track);
   ctx.strokeStyle = "#4a4e56";
-  ctx.lineWidth = 40;
-  ctx.stroke();
+  ctx.lineWidth = 80;
+  ctx.stroke(track);
   ctx.strokeStyle = "#f6f2e6";
   ctx.setLineDash([14, 12]);
   ctx.lineWidth = 3;
-  ctx.stroke();
+  ctx.stroke(track);
   ctx.setLineDash([]);
-  ctx.restore();
-  // start/finish line
+  // start/finish line across the main straight (y = 90, heading east)
   ctx.fillStyle = "#e9edf2";
-  ctx.fillRect(cx - 16 * SCALE / 5, cy - ry + 2, 8, 26);
+  ctx.fillRect(-32 * SCALE, (90 - 3.4) * SCALE, 4, 6.8 * SCALE);
   // cones / tyres
   for (const [px, py, color] of [[0.20, 0.25, "#ffb24a"], [0.80, 0.30, "#5ad07f"],
                                 [0.75, 0.80, "#5ad07f"], [0.22, 0.78, "#ffb24a"]]) {
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(OX + px * S.area_w * SCALE, OY + py * S.area_h * SCALE, 8, 0, Math.PI * 2);
+    ctx.arc((px - 0.5) * S.area_w * SCALE, (py - 0.5) * S.area_h * SCALE, 8, 0, Math.PI * 2);
     ctx.fill();
   }
-  // border walls with hazard edge
+  ctx.restore();
+  // border walls with hazard edge (same rotated frame)
+  ctx.save();
+  ctx.translate(fcx, fcy);
+  ctx.rotate(-camAngle);
   ctx.lineWidth = 14;
   ctx.strokeStyle = "#3f3f46";
-  ctx.strokeRect(OX, OY, S.area_w * SCALE, S.area_h * SCALE);
+  ctx.strokeRect(-fieldW / 2, -fieldH / 2, fieldW, fieldH);
   ctx.lineWidth = 5;
   ctx.strokeStyle = "#23242a";
-  ctx.strokeRect(OX, OY, S.area_w * SCALE, S.area_h * SCALE);
-  for (let t = 0; t < 2 * (S.area_w + S.area_h) * SCALE / 26; t++) {
-    const pos = (t * 26) % (2 * (S.area_w + S.area_h) * SCALE);
-    const seg = 13;
-    const alt = Math.floor(t / 1) % 2 === 0;
-    ctx.fillStyle = alt ? "#ff6b5e" : "#f2efe6";
-    // hazard blocks on the top and bottom edges
-    if (pos < S.area_w * SCALE) {
-      ctx.fillRect(OX + pos, OY + 6, seg, 6);
-      ctx.fillRect(OX + pos, OY + S.area_h * SCALE - 12, seg, 6);
-    }
+  ctx.strokeRect(-fieldW / 2, -fieldH / 2, fieldW, fieldH);
+  // hazard blocks along the top and bottom edges
+  for (let t = 0; t < fieldW / 26; t++) {
+    const x = -fieldW / 2 + t * 26;
+    ctx.fillStyle = (t % 2 === 0) ? "#ff6b5e" : "#f2efe6";
+    ctx.fillRect(x, -fieldH / 2 + 6, 13, 6);
+    ctx.fillRect(x, fieldH / 2 - 12, 13, 6);
   }
+  ctx.restore();
 }
 
 function drawSkidMarks() {
   for (const m of marks) {
-    m.life -= 0.008;
-    ctx.fillStyle = "rgba(30,32,38," + (0.5 * Math.max(0, m.life)) + ")";
-    ctx.fillRect(OX + m.x * SCALE - 2, OY + m.y * SCALE - 2, 4, 4);
+    m.life -= 0.006;
+    const alpha = 0.55 * Math.max(0, m.life);
+    const [mx, my] = toScreen(m.x, m.y);
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(screenRotation(m.yaw));
+    // tire footprint: a short segment along the rolling direction, slightly
+    // darker/thicker for the rear tires (they carry the power)
+    ctx.fillStyle = "rgba(30,32,38," + alpha + ")";
+    if (m.front) {
+      ctx.fillRect(-3.5, -1.4, 7, 2.8);
+    } else {
+      ctx.fillRect(-4.5, -1.7, 9, 3.4);
+    }
+    ctx.restore();
   }
   while (marks.length && marks[0].life <= 0) marks.shift();
 }
 
 function drawCar() {
-  const sx = OX + car.x * SCALE;
-  const sy = OY + car.y * SCALE;
+  const [sx, sy] = toScreen(car.x, car.y);
   // velocity vector (blue) vs heading (white) - shows the slip
   const vSpeed = Math.hypot(car.vx, car.vy);
   if (vSpeed > 1.5) {
     const wvx = car.vx * Math.cos(car.yaw) - car.vy * Math.sin(car.yaw);
     const wvy = car.vx * Math.sin(car.yaw) + car.vy * Math.cos(car.yaw);
-    const vxw = sx + wvx * SCALE * CAR_SCALE * 0.45;
-    const vyw = sy + wvy * SCALE * CAR_SCALE * 0.45;
+    const vxs = wvx * camCos - wvy * camSin;
+    const vys = wvx * camSin + wvy * camCos;
+    const vxw = sx + vxs * SCALE * CAR_SCALE * 0.45;
+    const vyw = sy + vys * SCALE * CAR_SCALE * 0.45;
     ctx.strokeStyle = "#4fc3f7";
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -358,24 +546,25 @@ function drawCar() {
   const bodyW = cw * CAR_SCALE, bodyH = ch * CAR_SCALE;
   ctx.save();
   ctx.translate(sx, sy);
-  // the sprite is drawn nose-"up"; the car's heading +x/forward needs the
-  // extra 90 degrees so the nose points where the physics actually sends it
-  ctx.rotate(car.yaw + Math.PI / 2);
-  // wheels
+  // the damped camera trails the car's heading, so the sprite carries the
+  // remaining lag as an on-screen tilt (capped at CAM_MAX_TILT)
+  ctx.rotate(carScreenRot);
+  // wheels (sized relative to the body so the sprite scales with zoom)
+  const wheelW = bodyW * 0.167, wheelHF = bodyH * 0.141, wheelHR = bodyH * 0.152;
   ctx.fillStyle = "#101113";
-  for (const [wx, wy, wsx, wsy] of [[-bodyW * 0.45, -bodyH * 0.38, 7, 13],
-                                    [bodyW * 0.45 - 7, -bodyH * 0.38, 7, 13],
-                                    [-bodyW * 0.45, bodyH * 0.38 - 11, 7, 14],
-                                    [bodyW * 0.45 - 7, bodyH * 0.38 - 11, 7, 14]]) {
+  for (const [wx, wy, wsx, wsy] of [[-bodyW * 0.45, -bodyH * 0.38, wheelW, wheelHF],
+                                    [bodyW * 0.45 - wheelW, -bodyH * 0.38, wheelW, wheelHF],
+                                    [-bodyW * 0.45, bodyH * 0.38 - wheelHR, wheelW, wheelHR],
+                                    [bodyW * 0.45 - wheelW, bodyH * 0.38 - wheelHR, wheelW, wheelHR]]) {
     ctx.fillRect(wx, wy, wsx, wsy);
   }
   // body
   ctx.fillStyle = "#e8432f";
-  roundRect(-bodyW / 2, -bodyH / 2, bodyW, bodyH, 6);
+  roundRect(-bodyW / 2, -bodyH / 2, bodyW, bodyH, bodyW * 0.14);
   ctx.fill();
   // roof
   ctx.fillStyle = "#2b2e36";
-  roundRect(-bodyW * 0.3, -bodyH * 0.15, bodyW * 0.6, bodyH * 0.42, 5);
+  roundRect(-bodyW * 0.3, -bodyH * 0.15, bodyW * 0.6, bodyH * 0.42, bodyW * 0.12);
   ctx.fill();
   // windscreen + rear window
   ctx.fillStyle = "#9fd2e8";
@@ -383,8 +572,8 @@ function drawCar() {
   ctx.fillRect(-bodyW * 0.34, bodyH * 0.28, bodyW * 0.68, bodyH * 0.07);
   // front splitter / lights
   ctx.fillStyle = "#ffe9a3";
-  ctx.fillRect(-bodyW * 0.42, -bodyH / 2, bodyW * 0.16, 3);
-  ctx.fillRect(bodyW * 0.26, -bodyH / 2, bodyW * 0.16, 3);
+  ctx.fillRect(-bodyW * 0.42, -bodyH / 2, bodyW * 0.16, bodyH * 0.033);
+  ctx.fillRect(bodyW * 0.26, -bodyH / 2, bodyW * 0.16, bodyH * 0.033);
   ctx.restore();
 }
 
@@ -401,9 +590,10 @@ function roundRect(x, y, w, h, r) {
 function drawTrail() {
   for (const t of trail) {
     t.life -= 0.012;
+    const [tx, ty] = toScreen(t.x, t.y);
     ctx.fillStyle = "rgba(255,255,255," + (0.25 * Math.max(0, t.life)) + ")";
     ctx.beginPath();
-    ctx.arc(OX + t.x * SCALE, OY + t.y * SCALE, 2, 0, Math.PI * 2);
+    ctx.arc(tx, ty, 2, 0, Math.PI * 2);
     ctx.fill();
   }
   while (trail.length && trail[0].life <= 0) trail.shift();
@@ -426,8 +616,46 @@ function drawHUD() {
   handlingEl.className = handling;
 }
 
-function draw() {
+function draw(dt = 1 / 60) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // speed zoom-out (the 2D equivalent of widening the FOV with speed):
+  // more world on screen at speed means less optical flow per metre driven
+  const speed = Math.hypot(car.vx, car.vy);
+  const targetH = VIEW_H_BASE + VIEW_H_SPEED * Math.min(1, speed / 40);
+  viewH += (targetH - viewH) * (1 - Math.exp(-dt / 0.8));
+  SCALE = canvas.height / viewH;
+  VIEW_W = canvas.width / SCALE;
+  // chase-camera yaw with exponential damping (standard "camera lag"): the
+  // view eases toward where the car points, biased toward where it is going.
+  // Small corrections barely move the ground, sustained rotation swings it
+  // smoothly, releasing the steering eases the view back behind the car —
+  // and because the damping is exponential it never starts or stops abruptly
+  // and never overshoots. The rate cap bounds how fast the world may spin.
+  let target = car.yaw;
+  if (speed > 3) {
+    const vAng = Math.atan2(car.vy, car.vx);
+    // forward motion only: while reversing the camera keeps facing forward
+    if (Math.cos(vAng - car.yaw) > 0.3) {
+      target = car.yaw + wrapAngle(vAng - car.yaw)
+        * CAM_VELOCITY_BLEND * Math.min(1, speed / 15);
+    }
+  }
+  const lag = wrapAngle(target - camYaw);
+  let step = lag * (1 - Math.exp(-dt / CAM_TAU));
+  step = clamp(step, -CAM_MAX_RATE * dt, CAM_MAX_RATE * dt);
+  camYaw += step;
+  carScreenRot = wrapAngle(car.yaw - camYaw);
+  if (Math.abs(carScreenRot) > CAM_MAX_TILT) { // hard cap on the car's tilt
+    carScreenRot = CAM_MAX_TILT * Math.sign(carScreenRot);
+    camYaw = car.yaw - carScreenRot;
+  }
+  if (Math.abs(carScreenRot) < 0.001) { // snap: stop micro-updates once aligned
+    camYaw = car.yaw;
+    carScreenRot = 0;
+  }
+  camAngle = camYaw + Math.PI / 2;
+  camCos = Math.cos(-camAngle);
+  camSin = Math.sin(-camAngle);
   drawTerrain();
   drawSkidMarks();
   drawTrail();
@@ -460,13 +688,14 @@ const PHYS_DT = 1 / 60;
 function loop(now) {
   let dt = Math.min((now - last) / 1000, 0.1);
   last = now;
+  const frameDt = dt; // kept for camera work: the physics loop consumes dt
   const c = controls();
   while (dt > 0) {
     const s = Math.min(PHYS_DT, dt);
     stepCar(s, c.throttle, c.brake, c.steer, c.handbrake);
     dt -= s;
   }
-  draw();
+  draw(frameDt);
   requestAnimationFrame(loop);
 }
 requestAnimationFrame((now) => { last = now; requestAnimationFrame(loop); });

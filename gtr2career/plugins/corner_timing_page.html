@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Corner Attack — brake · turn · power</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #14161a; color: #d8dce4;
+    font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding: 14px;
+  }
+  header.title { font-weight: 700; letter-spacing: 3px; font-size: 18px; color: #f2f4f8; }
+  .hud { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; justify-content: center; }
+  .hud span { white-space: nowrap; }
+  .k { color: #8a93a5; margin-right: 6px; font-size: 12px; }
+  .value { font-weight: 600; font-variant-numeric: tabular-nums; }
+  #phase { padding: 2px 10px; border-radius: 4px; background: #2a2e36; }
+  #phase.brake { background: #7a2d24; color: #ffd9d2; }
+  #phase.turn  { background: #2d5a7a; color: #d2ecff; }
+  #phase.power { background: #2d7a3f; color: #d9ffe2; }
+  #arrow { font-size: 24px; font-weight: 800; color: #ffd25e; min-width: 150px; text-align: center; }
+  #game { background: #1b1d22; border-radius: 6px; }
+  .verdict {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    flex-direction: column; gap: 8px; background: rgba(10, 12, 16, 0.55); text-align: center;
+  }
+  .verdict.show { display: flex; }
+  .verdict h1 { font-size: 44px; margin: 0; letter-spacing: 4px; }
+  .verdict h1.win { color: #7ce38b; }
+  .verdict h1.off { color: #ff7b6e; }
+  .verdict p { margin: 0; color: #cfd6e2; }
+  footer.hint { color: #8a93a5; font-size: 12px; text-align: center; }
+  footer.hint b { color: #cfd6e2; }
+</style>
+</head>
+<body>
+  <header class="title">CORNER ATTACK</header>
+  <div class="hud">
+    <span><span class="k">Phase</span><span class="value" id="phase">READY</span></span>
+    <span id="arrow"></span>
+    <span><span class="k">Speed</span><span class="value" id="speed">0 km/h</span></span>
+    <span><span class="k">Corner in</span><span class="value" id="dist">—</span></span>
+    <span><span class="k">Corner time</span><span class="value" id="score">—</span></span>
+    <span><span class="k">Best</span><span class="value" id="best">—</span></span>
+    <span><span class="k">Attempt</span><span class="value" id="attempt">0</span></span>
+  </div>
+  <canvas id="game" width="900" height="600"></canvas>
+  <div class="verdict" id="verdict">
+    <h1 id="verdictTitle">CLEAN</h1>
+    <p id="verdictSub"></p>
+    <p class="k">SPACE / ENTER — next attempt</p>
+  </div>
+  <footer class="hint">
+    <b>SPACE / ENTER</b> brake → turn → power (one press each) &nbsp; <b>A</b> autopilot &nbsp;
+    <b>R</b> new attempt &nbsp; <b>D</b> debug (tyres, vectors, turn)<br>
+    Brake at the red board, turn in at the white one, power out at the apex.
+    Fully off the asphalt ends the run.
+  </footer>
+<script type="application/json" id="scenario">__SCENARIO_JSON__</script>
+<script>
+// ---------------------------------------------------------------------------
+// CORNER ATTACK - a three-press rhythm driving game on the car-dynamics
+// physics. The Python core (corner_timing_game.py) mirrors this logic.
+// ---------------------------------------------------------------------------
+const S = JSON.parse(document.getElementById("scenario").textContent);
+const P = S.car;   // vehicle parameters (car_dynamics_sim.DEFAULT_PARAMS)
+const G = S.game;  // game/track parameters (corner_timing_game.DEFAULT_PARAMS)
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const phaseEl = document.getElementById("phase");
+const arrowEl = document.getElementById("arrow");
+const speedEl = document.getElementById("speed");
+const distEl = document.getElementById("dist");
+const scoreEl = document.getElementById("score");
+const bestEl = document.getElementById("best");
+const attemptEl = document.getElementById("attempt");
+const verdictEl = document.getElementById("verdict");
+const verdictTitle = document.getElementById("verdictTitle");
+const verdictSub = document.getElementById("verdictSub");
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function wrapAngle(a) {
+  return ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+}
+
+// ---- track geometry (world metres; start at the origin heading +x) --------
+// Every attempt gets a fresh track: a random straight length, corner side,
+// radius and angle (90-180 deg). Pinned scenario values disable the
+// randomiser (used by scripted runs and tests).
+let A = 90 * Math.PI / 180, R = 60, L1 = 220, cornerDeg = 90;
+let dir = -1;
+let center, exitPoint, exitYaw, exitDir;
+let roadPath = null;
+let line = null;         // the racing line: s_ti / s_apex / s_exit / s_brake
+let perfect = null;
+function randRange(a, b) { return a + Math.random() * (b - a); }
+function layoutTrack(d) {
+  dir = d;
+  L1 = G.straight_in ?? randRange(G.straight_in_min, G.straight_in_max);
+  R = G.corner_radius ?? randRange(G.corner_radius_min, G.corner_radius_max);
+  cornerDeg = G.corner_deg ?? randRange(G.corner_deg_min, G.corner_deg_max);
+  A = cornerDeg * Math.PI / 180;
+  center = [L1, dir * R];
+  exitPoint = [L1 + R, dir * R];
+  exitYaw = dir * A;
+  exitDir = [Math.cos(dir * A), Math.sin(dir * A)];
+  roadPath = null;   // the drawn road must follow the new track
+  // racing line: outside -> apex (inside) -> outside. The car starts on the
+  // outside: a left corner (dir -1) begins on the right side of the road.
+  const h = G.road_width / 2 - G.start_margin;
+  const arcLen = R * A;
+  const lead = 0.55 * arcLen;
+  line = {
+    h,
+    s_ti: Math.max(L1 - lead, L1 * 0.35),
+    s_apex: L1 + arcLen / 2,
+    s_exit: L1 + arcLen + lead,
+  };
+  calibrate();
+  scatterTrees();
+}
+
+// decorative trees, bushes and rocks on the grass - never near the road,
+// just landmarks so the eye can read the world's motion
+let trees = [];
+function scatterTrees() {
+  trees = [];
+  const clearance = G.road_width / 2 + 6.5;  // one car-length off the asphalt
+  const yLo = Math.min(0, dir * (R + G.straight_out + 100)) - 30;
+  const yHi = Math.max(0, dir * (R + G.straight_out + 100)) + 30;
+  let tries = 0;
+  while (trees.length < 70 && tries < 400) {
+    tries++;
+    const x = randRange(-80, L1 + R + 60);
+    const y = randRange(yLo, yHi);
+    if (roadDistance(x, y) < clearance) continue;
+    const kind = Math.random();
+    trees.push({
+      x, y,
+      kind: kind < 0.6 ? "tree" : (kind < 0.85 ? "bush" : "rock"),
+      size: 0.7 + Math.random() * 0.8,
+      shade: Math.random(),
+    });
+  }
+}
+
+function segDist(px, py, ax, ay, bx, by) {
+  const abx = bx - ax, aby = by - ay;
+  const ab2 = abx * abx + aby * aby;
+  if (ab2 <= 1e-9) return Math.hypot(px - ax, py - ay);
+  const t = clamp(((px - ax) * abx + (py - ay) * aby) / ab2, 0, 1);
+  return Math.hypot(px - (ax + abx * t), py - (ay + aby * t));
+}
+
+function roadDistance(x, y) {
+  const half = G.road_width / 2;
+  const dIn = segDist(x, y, -40, 0, L1, 0);
+  const outLen = G.straight_out + 80;
+  const dOut = segDist(x, y, exitPoint[0], exitPoint[1],
+                       exitPoint[0] + exitDir[0] * outLen, exitPoint[1] + exitDir[1] * outLen);
+  const r = Math.hypot(x - center[0], y - center[1]);
+  const thetaStart = -dir * Math.PI / 2;
+  const thetaEnd = dir * (A - Math.PI / 2);
+  const lo = Math.min(thetaStart, thetaEnd), hi = Math.max(thetaStart, thetaEnd);
+  const rel = wrapAngle(Math.atan2(y - center[1], x - center[0]));
+  const dArc = (lo <= rel && rel <= hi)
+    ? Math.abs(r - R)
+    : Math.min(Math.hypot(x - L1, y), Math.hypot(x - exitPoint[0], y - exitPoint[1]));
+  return Math.min(dIn, dArc, dOut);
+}
+
+function pastArcEnd(x, y) {
+  // only counts once the car has actually rounded the corner: for corner
+  // angles past 90 deg the exit direction points back towards the approach,
+  // so the bare projection would fire during the approach
+  if (pathProgressFor(car) < L1 + R * A - 1) return false;
+  const dx = x - exitPoint[0], dy = y - exitPoint[1];
+  return dx * exitDir[0] + dy * exitDir[1] > 0;
+}
+
+// ---- car state (body-frame bicycle model, mirrors the Python core) --------
+const marks = [];
+const trail = [];
+let surfaceMu = 1.0;   // grip multiplier: 1 on asphalt, grass_mu off it
+let surfaceRoll = P.rolling_friction; // rolling resistance: asphalt, grass is worse
+let car;
+
+function makeCar() {
+  car = {
+    x: 0, y: 0, yaw: 0,
+    vx: G.approach_kmh / 3.6, vy: 0, omega: 0,
+    ax: 0, ay: 0,
+    frontSlip: 0, rearSlip: 0,
+    frontSlipEff: 0, rearSlipEff: 0,
+    wasBraking: false, reversing: false,
+  };
+}
+
+function stepCar(c, dt, throttle, brake, steer) {
+  const p = P;
+  throttle = clamp(throttle, 0, 1);
+  brake = clamp(brake, 0, 1);
+  steer = clamp(steer, -1, 1);
+  dt = Math.min(dt, 1 / 20);
+
+  const m = p.mass, g = p.g, L = p.lf + p.lr;
+  const speed = Math.hypot(c.vx, c.vy);
+  const vRef = Math.max(Math.abs(c.vx), 0.5);
+  const steerSign = c.vx < -0.05 ? -1 : 1;
+  const delta = steerSign * steer * p.max_steer / (1 + Math.pow(speed / p.steer_speed, 2));
+
+  const af = Math.atan2(c.vy + p.lf * c.omega, vRef) - delta;
+  const ar = Math.atan2(c.vy - p.lr * c.omega, vRef);
+  c.frontSlipEff += (af - c.frontSlipEff) * Math.min(1, dt / Math.max(0.005, p.relax_front));
+  c.rearSlipEff += (ar - c.rearSlipEff) * Math.min(1, dt / Math.max(0.005, p.relax_rear));
+  const slipF = c.frontSlipEff, slipR = c.rearSlipEff;
+
+  const brakeDown = brake > 0.3;
+  if (throttle > 0.05) c.reversing = false;
+  if (brakeDown && !c.wasBraking && Math.abs(c.vx) < 0.6 && !c.reversing) c.reversing = true;
+  c.wasBraking = brakeDown;
+
+  let fx;
+  if (c.reversing) fx = -p.reverse_accel * m * brake;
+  else if (Math.abs(c.vx) < 0.6 && brake > 0 && throttle <= 0) fx = 0;
+  else fx = p.engine_accel * m * throttle - p.brake_decel * m * brake;
+
+  const drag = p.drag_coef * speed * speed;
+  const rolling = surfaceRoll * m * g;
+  if (speed > 0.05) fx -= (drag + rolling) * (c.vx >= 0 ? 1 : -1);
+  const axEst = fx / m;
+
+  let nf = m * g * p.lr / L;
+  let nr = m * g * p.lf / L;
+  const transfer = axEst * m * p.cg_height / L;
+  nf -= transfer;
+  nr += transfer;
+  nf = Math.max(0.15 * m * g, nf);
+  nr = Math.max(0.15 * m * g, nr);
+
+  let fxFront, fxRear;
+  if (fx >= 0) { fxFront = 0; fxRear = fx; }
+  else { fxFront = fx * 0.68; fxRear = fx * 0.32; }
+  const gripFront = surfaceMu * p.mu * nf;
+  const gripRear = surfaceMu * p.mu * nr;
+  if (fxRear > p.traction_cap * gripRear) fxRear = p.traction_cap * gripRear;
+  if (fxFront < 0) fxFront = Math.max(fxFront, -p.brake_cap_front * gripFront);
+  if (fxRear < 0) fxRear = Math.max(fxRear, -p.brake_cap_rear * gripRear);
+
+  const remFront = Math.sqrt(Math.max(0, gripFront * gripFront - fxFront * fxFront));
+  const remRear = Math.sqrt(Math.max(0, gripRear * gripRear - fxRear * fxRear));
+  const vFactor = 1 - Math.exp(-speed / 2);
+
+  const fyFront = -remFront * Math.tanh(p.corner_front * slipF / Math.max(remFront, 1e-6)) * vFactor;
+  const fyRear = -remRear * Math.tanh(p.corner_rear * slipR / Math.max(remRear, 1e-6)) * vFactor;
+
+  c.ax = (fx + fyFront * Math.sin(delta)) / m + c.vy * c.omega;
+  c.ay = (fyFront * Math.cos(delta) + fyRear) / m - c.vx * c.omega;
+  let angAcc = (fyFront * Math.cos(delta) * p.lf - fyRear * p.lr) / p.inertia;
+  angAcc -= p.yaw_damp * c.omega;
+  if (fxRear > 0) {
+    angAcc -= p.diff_lock * (fxRear / m) * c.omega * p.track_width / (p.lf + p.lr);
+  }
+
+  c.vx += c.ax * dt;
+  c.vy += c.ay * dt;
+  c.omega += angAcc * dt;
+  c.yaw += c.omega * dt;
+
+  const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw);
+  c.x += (c.vx * cy - c.vy * sy) * dt;
+  c.y += (c.vx * sy + c.vy * cy) * dt;
+
+  c.frontSlip = slipF * 180 / Math.PI;
+  c.rearSlip = slipR * 180 / Math.PI;
+
+  // skid marks and trail only for the live car (the calibration sim drives
+  // private car objects through the same physics)
+  if (c !== car) return;
+  car.skidTick = (car.skidTick || 0) + 1;
+  const dense = car.skidTick % 10 === 1;
+  const spinning = Math.abs(car.omega) > 0.9;
+  const slide = Math.abs(car.vy) > 3.0;
+  const hardSlide = slide && Math.abs(car.vy) > 4.5;
+  const wheels = [
+    { dx: p.lf, dy: -p.track_width / 2, front: true },
+    { dx: p.lf, dy: p.track_width / 2, front: true },
+    { dx: -p.lr, dy: -p.track_width / 2, front: false },
+    { dx: -p.lr, dy: p.track_width / 2, front: false },
+  ];
+  for (const wheel of wheels) {
+    let emit = false;
+    if (wheel.front) {
+      emit = Math.abs(car.frontSlip) > 9 && (spinning ? true : dense);
+    } else if (spinning) {
+      emit = true;
+    } else {
+      emit = (Math.abs(car.rearSlip) > 5 || hardSlide) && dense;
+    }
+    if (!emit) continue;
+    marks.push({
+      x: car.x + cy * wheel.dx - sy * wheel.dy,
+      y: car.y + sy * wheel.dx + cy * wheel.dy,
+      yaw: car.yaw,
+      front: wheel.front,
+      life: 1,
+    });
+  }
+  while (marks.length > 600) marks.shift();
+  trail.push({ x: car.x, y: car.y, life: 1 });
+  if (trail.length > 90) trail.shift();
+}
+
+// ---- game state machine (mirrors the Python core) --------------------------
+let phase = "ready";       // ready -> flat -> brake -> turn -> power -> done
+let verdict = null;        // "win" | "off" | null
+let reason = "";
+let runT = 0, phaseT = 0, doneAt = 0, finishTimer = 0, exitTime = null;
+let best = null, attempts = 0;
+let offsetMin = 0, offsetMax = 0;
+let lastInputs = [0, 0, 0];
+let debugTires = false;    // D: show a red X where each tyre is
+let autopilot = false;     // A: the car presses the perfect phases on its own
+
+function newAttempt() {
+  layoutTrack(G.corner_dir ?? (Math.random() < 0.5 ? -1 : 1));
+  resetManeuver(dir);
+  attempts += 1;
+  verdictEl.classList.remove("show");
+}
+
+function press() {
+  if (phase === "ready") { newAttempt(); return; }
+  if (phase === "done") {
+    if (runT - doneAt >= 0.5) newAttempt();
+    return;
+  }
+  if (phase === "flat") phase = "brake";
+  else if (phase === "brake") phase = "turn";
+  else if (phase === "turn") phase = "power";
+  phaseT = 0;
+}
+
+function cruiseFor(c) {
+  // hold the approach speed exactly (feed-forward + proportional)
+  const vTarget = G.approach_kmh / 3.6;
+  const drag = P.drag_coef * c.vx * c.vx + P.rolling_friction * P.mass * P.g;
+  return clamp((vTarget - c.vx) * 2.0 + drag / (P.mass * P.engine_accel), 0, 1);
+}
+
+function steerAt(s, c) {
+  // the wheel-angle bump, speed-compensated: a slow rise from the turn-in
+  // to the apex, a slow fall to the exit. The input grows as the speed
+  // drops so the wheel angle (and the path radius) stay constant through
+  // the corner.
+  const ti = line.s_ti, apex = line.s_apex, ex = line.s_exit;
+  const deltaMax = line.steer_max;
+  if (s <= ti || s >= ex) return 0;
+  let delta;
+  if (s <= apex) {
+    const u = (s - ti) / Math.max(1e-6, apex - ti);
+    const attack = Math.min(1, u / 0.4);
+    const p1 = 0.92 * (0.5 - 0.5 * Math.cos(Math.PI * attack));
+    const p2 = 0.08 * (0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, (u - 0.4) / 0.6)));
+    delta = deltaMax * (p1 + p2);
+  } else {
+    const u = (s - apex) / Math.max(1e-6, ex - apex);
+    delta = deltaMax * (0.5 + 0.5 * Math.cos(Math.PI * u));
+  }
+  const v = Math.hypot(c.vx, c.vy);
+  const vs = P.steer_speed, maxSteer = P.max_steer;
+  return dir * clamp(delta * (1 + (v / vs) ** 2) / maxSteer, -1, 1);
+}
+
+function driverInputs(c, ph, progress, phT, dt) {
+  // throttle / brake / steer for the current phase
+  let throttle = 0, brake = 0, steer = 0;
+  if (ph === "flat") throttle = cruiseFor(c);
+  else if (ph === "brake") brake = 1;
+  else if (ph === "turn" || ph === "power") {
+    // one constant wheel-angle through the corner (speed-compensated):
+    // a slow ramp in at the turn-in, held through the apex, a slow ramp
+    // out to the exit - the same rehearsed curve every run
+    steer = steerAt(progress, c);
+    if (ph === "power") {
+      // feed the power in as the wheel unwinds: full throttle at full
+      // steering would overload the front tyres and push wide
+      throttle = clamp(1.1 - Math.abs(steer) * 1.5, 0, 1);
+    } else {
+      // trail braking: full brake at the turn-in press, fading out
+      brake = clamp(1 - phT / G.trail_seconds, 0, 1);
+    }
+  }
+  return [throttle, brake, steer];
+}
+
+function calibrate() {
+  // calculate the perfect timing for this track:
+  // pass A: bisect the steering peak so the maneuver kisses the inside at
+  //         the apex (between the wide and the dive failure);
+  // pass B: bisect the braking point to the latest that still survives -
+  //         the maximum speed the tyres allow;
+  // pass C: nudge the peak up while the maximum-speed run turns shallow.
+  // The calibration drives the game itself (the exact live code path).
+  const target = -(line.h - G.apex_tolerance);
+  const diveLimit = -(line.h + 0.5);
+  const v0 = G.approach_kmh / 3.6;
+  const stallBound = Math.min(80, 0.5 * v0 * v0 / 11.5, line.s_ti - 15);
+  const refBrake = Math.min(45, stallBound);
+  // the autopilot presses for a calibration run (the exact live path)
+  const runCalibration = () => {
+    let guard = 40 * 60;
+    while (verdict === null && guard-- > 0) {
+      const prog = pathProgressFor(car);
+      if (phase === "flat" && prog >= line.s_brake) press();
+      else if (phase === "brake" && prog >= line.s_ti) press();
+      else if (phase === "turn" && prog >= line.s_apex) press();
+      gameStep(1 / 60);
+      if (phase === "done") break;
+    }
+  };
+  // pass A: the steering peak for the apex kiss
+  let dlo = 0.03, dhi = 0.12;
+  line.steer_max = 0.06;
+  for (let i = 0; i < 7; i++) {
+    line.steer_max = (dlo + dhi) / 2;
+    resetManeuver(refBrake);
+    runCalibration();
+    if (offsetMin < diveLimit) {
+      dhi = line.steer_max;                       // the inside dive
+    } else if (verdict !== "win" || offsetMin > target) {
+      dlo = line.steer_max;                       // wide / shallow
+    } else {
+      dhi = line.steer_max;                       // kissed: try less
+    }
+  }
+  line.steer_max = (dlo + dhi) / 2;
+  // pass B: the latest surviving braking - the maximum speed
+  let blo = 6, bhi = stallBound, bestExit = null;
+  for (let i = 0; i < 8; i++) {
+    const mid = (blo + bhi) / 2;
+    resetManeuver(mid);
+    runCalibration();
+    if (verdict === "win") { bestExit = mid; blo = mid; }
+    else bhi = mid;                               // too fast: wide
+  }
+  const finalBrake = bestExit ?? refBrake;
+  // pass C: nudge the peak up while the maximum-speed run turns shallow
+  // (stopping at the first sign of the inside dive)
+  resetManeuver(finalBrake);
+  let tries = 0;
+  while (verdict === "win" && offsetMin > target && tries < 4) {
+    line.steer_max = Math.min(0.09, line.steer_max + 0.005);
+    resetManeuver(finalBrake);
+    runCalibration();
+    tries++;
+  }
+  line.brakeDist = finalBrake;
+  line.s_brake = Math.max(10, line.s_ti - finalBrake);
+  perfect = { s_brake: line.s_brake, s_ti: line.s_ti, s_apex: line.s_apex };
+}
+
+function resetManeuver(brakeDist) {
+  // reset the car to the start of the maneuver for a calibration run
+  makeCar();
+  const start = linePoint(0);
+  car.x = start[0]; car.y = start[1];
+  car.vx = G.approach_kmh / 3.6;
+  surfaceMu = 1.0;
+  surfaceRoll = P.rolling_friction;
+  phase = "flat";
+  verdict = null;
+  reason = "";
+  runT = 0; phaseT = 0; doneAt = 0; finishTimer = 0; exitTime = null;
+  offsetMin = 0; offsetMax = 0;
+  marks.length = 0;
+  trail.length = 0;
+  camYaw = 0; carScreenRot = 0;
+  line.brakeDist = brakeDist;
+  line.s_brake = Math.max(10, line.s_ti - brakeDist);
+}
+
+function runManeuver() {
+  // drive the game itself through the maneuver with the autopilot presses
+  // at the precomputed points - the exact live code path
+  let survived = true;
+  let guard = 40 * 60;
+  const offLimit = G.road_width / 2 + G.car_half_width;
+  while (verdict === null && guard-- > 0) {
+    const prog = pathProgressFor(car);
+    if (phase === "flat" && prog >= line.s_brake) press();
+    else if (phase === "brake" && prog >= line.s_ti) press();
+    else if (phase === "turn" && prog >= line.s_apex) press();
+    gameStep(1 / 60);
+    if (roadDistance(car.x, car.y) > offLimit) survived = false;
+    if (phase === "done") break;
+  }
+  return survived;
+}
+
+
+function pathProgressFor(c) {
+  // arc-length position of a car along the road centreline
+  const arcLen = R * A;
+  const x = c.x, y = c.y;
+  const d = dir;
+  const tIn = clamp(x / L1, 0, 1);
+  const thetaStart = -d * Math.PI / 2;
+  const thetaEnd = d * (A - Math.PI / 2);
+  const lo = Math.min(thetaStart, thetaEnd), hi = Math.max(thetaStart, thetaEnd);
+  const ang = wrapAngle(Math.atan2(y - d * R, x - L1));
+  const rel = clamp(ang, lo, hi);
+  const arcDist = (lo <= ang && ang <= hi)
+    ? Math.abs(Math.hypot(x - L1, y - d * R) - R)
+    : Math.min(Math.hypot(x - L1, y), Math.hypot(x - exitPoint[0], y - exitPoint[1]));
+  let sOut = (x - exitPoint[0]) * exitDir[0] + (y - exitPoint[1]) * exitDir[1];
+  sOut = Math.max(0, sOut);
+  const cands = [
+    [Math.hypot(x - L1 * tIn, y), L1 * tIn],
+    [arcDist, L1 + R * Math.abs(rel - thetaStart)],
+    [Math.hypot(x - (exitPoint[0] + exitDir[0] * sOut), y - (exitPoint[1] + exitDir[1] * sOut)),
+     L1 + arcLen + sOut],
+  ];
+  return cands.reduce((a, b) => (b[0] < a[0] ? b : a))[1];
+}
+
+function pathPoint(s) {
+  // point on the road centreline at arc length s from the start
+  const arcLen = R * A;
+  const outLen = G.straight_out + 80;
+  if (s <= 0) return [Math.max(s, -40), 0];
+  if (s <= L1) return [s, 0];
+  if (s <= L1 + arcLen) {
+    const theta = -dir * Math.PI / 2 + dir * (s - L1) / R;
+    return [L1 + R * Math.cos(theta), dir * R + R * Math.sin(theta)];
+  }
+  const rest = Math.min(s, L1 + arcLen + outLen) - (L1 + arcLen);
+  return [exitPoint[0] + exitDir[0] * rest, exitPoint[1] + exitDir[1] * rest];
+}
+
+function outNormal(s) {
+  // unit normal pointing away from the corner (towards the outside)
+  const arcLen = R * A;
+  if (s <= L1) return [0, -dir];
+  if (s <= L1 + arcLen) {
+    const [px, py] = pathPoint(s);
+    const vx = px - center[0], vy = py - center[1];
+    const n = Math.hypot(vx, vy) || 1;
+    return [vx / n, vy / n];
+  }
+  return [Math.sin(A), -dir * Math.cos(A)];
+}
+
+function lineOffset(s) {
+  // lateral offset of the racing line: + outside, - inside
+  const ti = line.s_ti, apex = line.s_apex, ex = line.s_exit, h = line.h;
+  if (s <= ti) return h;
+  if (s <= apex) {
+    const u = (s - ti) / Math.max(1e-6, apex - ti);
+    return h - 2 * h * (0.5 - 0.5 * Math.cos(Math.PI * u));
+  }
+  if (s <= ex) {
+    const u = (s - apex) / Math.max(1e-6, ex - apex);
+    return -h + 2 * h * (0.5 - 0.5 * Math.cos(Math.PI * u));
+  }
+  return h;
+}
+
+function linePoint(s) {
+  const [px, py] = pathPoint(Math.max(-40, s));
+  const [nx, ny] = outNormal(s);
+  const o = lineOffset(s);
+  return [px + nx * o, py + ny * o];
+}
+
+function signedOffsetFor(c) {
+  // lateral offset from the centreline: + outside, - inside
+  const s = pathProgressFor(c);
+  const [px, py] = pathPoint(s);
+  const [nx, ny] = outNormal(s);
+  return (c.x - px) * nx + (c.y - py) * ny;
+}
+
+function gameStep(dt) {
+  runT += dt; // the clock also runs while done: the press lockout
+  if (phase === "ready" || phase === "done") {
+    // autopilot keeps looping perfect attempts
+    if (autopilot && phase === "done" && runT - doneAt >= 0.5) newAttempt();
+    return;
+  }
+  phaseT += dt;
+  const progress = pathProgressFor(car);
+  if (autopilot) {
+    // the precomputed perfect timing, pressed automatically at the latest
+    // working braking point (the maximum speed the tyres allow)
+    const speed = Math.hypot(car.vx, car.vy);
+    if (phase === "flat" && progress >= line.s_brake) press();
+    else if (phase === "brake" && (progress >= line.s_ti || speed < 3)) press();
+    else if (phase === "turn" && (progress >= line.s_apex || speed < 1)) press();
+  }
+  const [th, br, st] = driverInputs(car, phase, progress, phaseT, dt);
+  lastInputs = [th, br, st];
+  stepCar(car, dt, th, br, st);
+  const dist = roadDistance(car.x, car.y);
+  const half = G.road_width / 2;
+  const fullyOff = dist > half + G.car_half_width;
+  surfaceMu = dist <= half ? 1.0 : G.grass_mu;
+  surfaceRoll = dist <= half ? P.rolling_friction : G.grass_rolling;
+  const off = signedOffsetFor(car);
+  offsetMin = Math.min(offsetMin, off);
+  offsetMax = Math.max(offsetMax, off);
+
+  if (fullyOff) { finish("off", "off the road - into the grass"); return; }
+  if (exitTime === null && pastArcEnd(car.x, car.y)) exitTime = runT;
+  if (exitTime !== null) {
+    finishTimer += dt;
+    if (finishTimer >= G.finish_seconds) { finish("win", "clean exit"); return; }
+  }
+  if (runT > G.max_duration) finish("off", "ran out of time");
+}
+
+function finish(v, why) {
+  phase = "done";
+  verdict = v;
+  reason = why;
+  doneAt = runT;
+  verdictTitle.textContent = v === "win" ? "CLEAN" : "OFF";
+  verdictTitle.className = v;
+  const exitKmh = (Math.hypot(car.vx, car.vy) * 3.6).toFixed(0);
+  verdictSub.textContent = (v === "win")
+    ? "corner " + exitTime.toFixed(2) + " s · exit speed " + exitKmh + " km/h"
+    : reason;
+  if (v === "win") {
+    if (best === null || exitTime < best) best = exitTime;
+    bestEl.textContent = best.toFixed(2) + " s";
+  }
+  verdictEl.classList.add("show");
+}
+
+// ---- chase camera (damped yaw, rate cap, speed zoom-out) -------------------
+const VIEW_H_BASE = 46;
+const VIEW_H_SPEED = 12;
+const CAM_TAU = 0.8;
+const CAM_MAX_RATE = 60 * Math.PI / 180;
+const CAM_MAX_TILT = 45 * Math.PI / 180;
+const CAM_VELOCITY_BLEND = 0.35;
+let viewH = VIEW_H_BASE;
+let SCALE = canvas.height / viewH;
+let VIEW_W = canvas.width / SCALE;
+const CAR_SCREEN_X = canvas.width / 2;
+const CAR_SCREEN_Y = canvas.height * 0.80;   // look further ahead than the sandbox
+const CAR_SCALE = 2.8;
+let camYaw = 0;
+let carScreenRot = 0;
+let camAngle = camYaw + Math.PI / 2;
+let camCos = Math.cos(-camAngle);
+let camSin = Math.sin(-camAngle);
+
+function toScreen(worldX, worldY) {
+  const dx = worldX - car.x, dy = worldY - car.y;
+  return [
+    CAR_SCREEN_X + (dx * camCos - dy * camSin) * SCALE,
+    CAR_SCREEN_Y + (dx * camSin + dy * camCos) * SCALE,
+  ];
+}
+function screenRotation(worldYaw) { return worldYaw - camAngle; }
+
+function deterministic(x, y) {
+  const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+  return (n - Math.floor(n));
+}
+
+// ---- road rendering --------------------------------------------------------
+// The path is built in world metres and drawn inside the camera frame, so it
+// is part of the ground: it scrolls and rotates with the terrain around the
+// car, exactly like the speckles, boards and skid marks do.
+function getRoadPath() {
+  if (!roadPath) {
+    roadPath = new Path2D();
+    const runOut = G.straight_out + 80;
+    // the arc spans from the entry point (L1, 0) - at angle -dir*90 deg from
+    // the corner centre - through the corner angle, so it joins both
+    // straights tangentially for any corner angle
+    const a0 = -dir * Math.PI / 2;
+    const a1 = dir * (A - Math.PI / 2);
+    roadPath.moveTo(-40, 0);
+    roadPath.lineTo(L1, 0);
+    roadPath.arc(center[0], center[1], R, a0, a1, dir === -1);
+    roadPath.lineTo(exitPoint[0] + exitDir[0] * runOut,
+                    exitPoint[1] + exitDir[1] * runOut);
+  }
+  return roadPath;
+}
+
+function drawWorld() {
+  // grass everywhere: leaving the road means driving on this
+  ctx.fillStyle = "#2f6a3a";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // world-anchored grass speckles over the visible strip
+  const diag = Math.sqrt(VIEW_W * VIEW_W + viewH * viewH) / 2 + 4;
+  const gx0 = Math.floor((car.x - diag) / 3) * 3, gx1 = car.x + diag;
+  const gy0 = Math.floor((car.y - diag) / 3) * 3, gy1 = car.y + diag;
+  for (let gx = gx0; gx < gx1; gx += 3) {
+    for (let gy = gy0; gy < gy1; gy += 3) {
+      const jitter = deterministic(gx, gy);
+      const jx = gx + jitter * 2, jy = gy + deterministic(gy, gx) * 2;
+      ctx.fillStyle = jitter > 0.5 ? "rgba(90,150,70,0.35)" : "rgba(30,90,45,0.30)";
+      const [px, py] = toScreen(jx, jy);
+      ctx.fillRect(px, py, 3, 3);
+    }
+  }
+  // trees / bushes / rocks, world-anchored landmarks on the grass
+  const cull = Math.hypot(VIEW_W, viewH) / 2 + 12;
+  for (const t of trees) {
+    const dxt = t.x - car.x, dyt = t.y - car.y;
+    if (dxt * dxt + dyt * dyt > cull * cull) continue;
+    const [sx, sy] = toScreen(t.x, t.y);
+    const r = t.size * (t.kind === "tree" ? 3.2 : t.kind === "bush" ? 1.5 : 1.1) * SCALE;
+    if (t.kind === "rock") {
+      ctx.fillStyle = "#6b7078";
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#8a9099";
+      ctx.beginPath(); ctx.arc(sx - r * 0.25, sy - r * 0.25, r * 0.55, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = t.shade > 0.5 ? "#1e4d28" : "#245631";
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = t.shade > 0.5 ? "#2f6a3a" : "#357a42";
+      ctx.beginPath(); ctx.arc(sx - r * 0.3, sy - r * 0.3, r * 0.55, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // the road ribbon: dark edge and asphalt - drawn in world metres inside
+  // the camera frame (translate to the car, rotate with the camera, scale
+  // metres->pixels), so it moves with the ground
+  const road = getRoadPath();
+  ctx.save();
+  ctx.translate(CAR_SCREEN_X, CAR_SCREEN_Y);
+  ctx.rotate(-camAngle);
+  ctx.scale(SCALE, SCALE);
+  ctx.translate(-car.x, -car.y);
+  ctx.lineCap = "butt";
+  ctx.strokeStyle = "#3a3d44";
+  ctx.lineWidth = G.road_width + 1.4;
+  ctx.stroke(road);
+  ctx.strokeStyle = "#4a4e56";
+  ctx.lineWidth = G.road_width;
+  ctx.stroke(road);
+  ctx.restore();
+
+  // the calculated markers painted across the road: the braking point
+  // (red) and the turn-in point (white)
+  for (const [sMark, color] of [[line.s_brake, "#ff6b5e"], [line.s_ti, "#f2efe6"]]) {
+    const [mx, my] = linePoint(sMark);
+    const [nx, ny] = outNormal(sMark);
+    const halfW = G.road_width / 2;
+    const [axp, ayp] = toScreen(mx - nx * halfW, my - ny * halfW);
+    const [bxp, byp] = toScreen(mx + nx * halfW, my + ny * halfW);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(3, 0.7 * SCALE);
+    ctx.beginPath();
+    ctx.moveTo(axp, ayp);
+    ctx.lineTo(bxp, byp);
+    ctx.stroke();
+  }
+  // painted chevrons pointing into the corner
+  ctx.fillStyle = "rgba(246,242,230,0.8)";
+  for (const cx of [L1 - 28, L1 - 20]) {
+    const tipY = dir * 4.2, baseY = dir * 0.8;
+    const [ax, ay] = toScreen(cx, tipY);
+    const [bx1, by1] = toScreen(cx - 2.2, baseY);
+    const [bx2, by2] = toScreen(cx + 2.2, baseY);
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx1, by1);
+    ctx.lineTo(bx2, by2);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function drawSkidMarks() {
+  for (const mk of marks) {
+    mk.life -= 0.006;
+    const alpha = 0.55 * Math.max(0, mk.life);
+    const [mx, my] = toScreen(mk.x, mk.y);
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(screenRotation(mk.yaw));
+    ctx.fillStyle = "rgba(30,32,38," + alpha + ")";
+    if (mk.front) ctx.fillRect(-3.5, -1.4, 7, 2.8);
+    else ctx.fillRect(-4.5, -1.7, 9, 3.4);
+    ctx.restore();
+  }
+  while (marks.length && marks[0].life <= 0) marks.shift();
+}
+
+function drawTrail() {
+  for (const t of trail) {
+    t.life -= 0.012;
+    const [tx, ty] = toScreen(t.x, t.y);
+    ctx.fillStyle = "rgba(255,255,255," + (0.25 * Math.max(0, t.life)) + ")";
+    ctx.beginPath();
+    ctx.arc(tx, ty, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawCar() {
+  const [sx, sy] = toScreen(car.x, car.y);
+  // velocity vector (blue): shows the speed and its direction - debug only
+  const vSpeed = Math.hypot(car.vx, car.vy);
+  if (debugTires && vSpeed > 1.5) {
+    const wvx = car.vx * Math.cos(car.yaw) - car.vy * Math.sin(car.yaw);
+    const wvy = car.vx * Math.sin(car.yaw) + car.vy * Math.cos(car.yaw);
+    const vxs = wvx * camCos - wvy * camSin;
+    const vys = wvx * camSin + wvy * camCos;
+    ctx.strokeStyle = "#4fc3f7";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + vxs * SCALE * CAR_SCALE * 0.45, sy + vys * SCALE * CAR_SCALE * 0.45);
+    ctx.stroke();
+  }
+  const cw = 1.05 * SCALE, ch = 2.3 * SCALE;
+  const bodyW = cw * CAR_SCALE, bodyH = ch * CAR_SCALE;
+  ctx.save();
+  ctx.translate(sx, sy);
+  // the damped camera trails the car's heading, so the sprite carries the
+  // remaining lag as an on-screen tilt (capped at CAM_MAX_TILT)
+  ctx.rotate(carScreenRot);
+  const wheelW = bodyW * 0.167, wheelHF = bodyH * 0.141, wheelHR = bodyH * 0.152;
+  ctx.fillStyle = "#101113";
+  for (const [wx, wy, wsx, wsy] of [[-bodyW * 0.45, -bodyH * 0.38, wheelW, wheelHF],
+                                    [bodyW * 0.45 - wheelW, -bodyH * 0.38, wheelW, wheelHF],
+                                    [-bodyW * 0.45, bodyH * 0.38 - wheelHR, wheelW, wheelHR],
+                                    [bodyW * 0.45 - wheelW, bodyH * 0.38 - wheelHR, wheelW, wheelHR]]) {
+    ctx.fillRect(wx, wy, wsx, wsy);
+  }
+  ctx.fillStyle = "#e8432f";
+  roundRect(-bodyW / 2, -bodyH / 2, bodyW, bodyH, bodyW * 0.14);
+  ctx.fill();
+  ctx.fillStyle = "#2b2e36";
+  roundRect(-bodyW * 0.3, -bodyH * 0.15, bodyW * 0.6, bodyH * 0.42, bodyW * 0.12);
+  ctx.fill();
+  ctx.fillStyle = "#9fd2e8";
+  ctx.fillRect(-bodyW * 0.34, -bodyH * 0.20, bodyW * 0.68, bodyH * 0.09);
+  ctx.fillRect(-bodyW * 0.34, bodyH * 0.28, bodyW * 0.68, bodyH * 0.07);
+  ctx.fillStyle = "#ffe9a3";
+  ctx.fillRect(-bodyW * 0.42, -bodyH / 2, bodyW * 0.16, bodyH * 0.033);
+  ctx.fillRect(bodyW * 0.26, -bodyH / 2, bodyW * 0.16, bodyH * 0.033);
+  ctx.restore();
+}
+
+function drawTireDebug() {
+  if (!debugTires) return;
+  const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw);
+  // the X's sit on the DRAWN car: flush with the side lines, tucked towards
+  // the nose and the tail (the sprite is larger than the physics wheelbase,
+  // so the raw lf/lr/track_width would land inside the body)
+  const along = 2.3 * CAR_SCALE / 2 - 0.9;    // ~2.3 m forward / backward
+  const across = 1.05 * CAR_SCALE / 2 - 0.25; // ~1.2 m either side
+  const wheels = [
+    { dx: along, dy: -across },
+    { dx: along, dy: across },
+    { dx: -along, dy: -across },
+    { dx: -along, dy: across },
+  ];
+  ctx.strokeStyle = "#000000";
+  ctx.lineWidth = 2;
+  for (const w of wheels) {
+    const wx = car.x + cy * w.dx - sy * w.dy;
+    const wy = car.y + sy * w.dx + cy * w.dy;
+    const [sx, syScreen] = toScreen(wx, wy);
+    const r = 6;
+    ctx.beginPath();
+    ctx.moveTo(sx - r, syScreen - r);
+    ctx.lineTo(sx + r, syScreen + r);
+    ctx.moveTo(sx + r, syScreen - r);
+    ctx.lineTo(sx - r, syScreen + r);
+    ctx.stroke();
+  }
+  // turn indicator: how much the car is being rotated right now
+  const yawRate = car.omega * 180 / Math.PI;          // deg/s, + = right
+  const steerPct = lastInputs[2] * 100;
+  const [tx, ty] = toScreen(car.x, car.y);
+  const text = `turn ${yawRate >= 0 ? "R" : "L"} ${Math.abs(yawRate).toFixed(1)} deg/s · steer ${steerPct >= 0 ? "+" : ""}${steerPct.toFixed(0)}%`;
+  ctx.font = "bold 13px monospace";
+  const measured = ctx.measureText ? ctx.measureText(text) : null;
+  const w = (measured && measured.width) || text.length * 7;
+  ctx.fillStyle = "rgba(10, 12, 16, 0.75)";
+  ctx.fillRect(tx - w / 2 - 8, ty - 74, w + 16, 20);
+  ctx.fillStyle = yawRate >= 0 ? "#ffd25e" : "#8ecbff";
+  ctx.fillText(text, tx - w / 2, ty - 60);
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawHUD() {
+  const kmh = Math.hypot(car.vx, car.vy) * 3.6;
+  speedEl.textContent = kmh.toFixed(0) + " km/h";
+  const labels = { ready: "READY", flat: "FLAT OUT", brake: "BRAKE!", turn: "TURN!",
+                   power: "POWER", done: verdict === "win" ? "CLEAN" : "OFF" };
+  phaseEl.textContent = (labels[phase] || phase.toUpperCase())
+    + (autopilot && phase !== "ready" ? " · AUTO" : "");
+  phaseEl.className = "value " + (phase === "ready" || phase === "done" ? "" : phase);
+  if (phase === "ready") arrowEl.textContent = "PRESS SPACE";
+  else if (phase === "flat" || phase === "brake") {
+    arrowEl.textContent = (dir === -1 ? "◀ LEFT" : "RIGHT ▶")
+      + " · R" + R.toFixed(0) + " · " + cornerDeg.toFixed(0) + "°";
+  }
+  else arrowEl.textContent = "";
+  const prog = pathProgressFor(car);
+  if (phase === "ready") distEl.textContent = "—";
+  else if (phase === "flat") {
+    distEl.textContent = "brake in " + Math.max(0, line.s_brake - prog).toFixed(0) + " m";
+  } else if (phase === "brake") {
+    distEl.textContent = "turn in " + Math.max(0, line.s_ti - prog).toFixed(0) + " m";
+  } else if (phase === "turn") {
+    distEl.textContent = "trail to apex";
+  } else if (phase === "power") {
+    distEl.textContent = "hold " + Math.max(0, G.finish_seconds - finishTimer).toFixed(1) + " s";
+  } else {
+    distEl.textContent = "—";
+  }
+  scoreEl.textContent = exitTime === null ? "—" : exitTime.toFixed(2) + " s";
+  attemptEl.textContent = String(attempts);
+}
+
+function draw(dt) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // speed zoom-out (the 2D equivalent of widening the FOV with speed)
+  const speed = Math.hypot(car.vx, car.vy);
+  const zoomSpeed = phase === "ready" ? 0 : speed;
+  const targetH = VIEW_H_BASE + VIEW_H_SPEED * Math.min(1, zoomSpeed / 40);
+  viewH += (targetH - viewH) * (1 - Math.exp(-dt / 0.8));
+  SCALE = canvas.height / viewH;
+  VIEW_W = canvas.width / SCALE;
+  // chase-camera yaw with exponential damping (standard "camera lag"),
+  // biased toward where the car is going, with a cap on world rotation
+  let target = car.yaw;
+  if (speed > 3) {
+    const vAng = Math.atan2(car.vy, car.vx);
+    if (Math.cos(vAng - car.yaw) > 0.3) {
+      target = car.yaw + wrapAngle(vAng - car.yaw)
+        * CAM_VELOCITY_BLEND * Math.min(1, speed / 15);
+    }
+  }
+  const lag = wrapAngle(target - camYaw);
+  let step = lag * (1 - Math.exp(-dt / CAM_TAU));
+  step = clamp(step, -CAM_MAX_RATE * dt, CAM_MAX_RATE * dt);
+  camYaw += step;
+  carScreenRot = wrapAngle(car.yaw - camYaw);
+  if (Math.abs(carScreenRot) > CAM_MAX_TILT) {
+    carScreenRot = CAM_MAX_TILT * Math.sign(carScreenRot);
+    camYaw = car.yaw - carScreenRot;
+  }
+  if (Math.abs(carScreenRot) < 0.001) { camYaw = car.yaw; carScreenRot = 0; }
+  camAngle = camYaw + Math.PI / 2;
+  camCos = Math.cos(-camAngle);
+  camSin = Math.sin(-camAngle);
+  drawWorld();
+  drawSkidMarks();
+  if (debugTires) drawTrail();
+  drawCar();
+  drawTireDebug();
+  drawHUD();
+}
+
+// ---- input -----------------------------------------------------------------
+window.addEventListener("keydown", (e) => {
+  if (e.repeat) return;
+  if (e.code === "Space" || e.code === "Enter") {
+    e.preventDefault();
+    press();
+  } else if (e.code === "KeyR") {
+    newAttempt();
+  } else if (e.code === "KeyD") {
+    debugTires = !debugTires;
+  } else if (e.code === "KeyA") {
+    autopilot = !autopilot;
+    if (autopilot && phase === "ready") press();
+  }
+});
+
+// ---- main loop (fixed timestep physics) ------------------------------------
+let last = performance.now();
+const PHYS_DT = 1 / 60;
+function loop(now) {
+  let dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  const frameDt = dt; // kept for camera work: the physics loop consumes dt
+  while (dt > 0) {
+    const s = Math.min(PHYS_DT, dt);
+    gameStep(s);
+    dt -= s;
+  }
+  draw(frameDt);
+  requestAnimationFrame(loop);
+}
+layoutTrack(G.corner_dir ?? (Math.random() < 0.5 ? -1 : 1));
+makeCar();
+const start0 = linePoint(0);
+car.x = start0[0]; car.y = start0[1];
+car.vx = G.approach_kmh / 3.6;
+phase = "ready";
+verdict = null;
+requestAnimationFrame((now) => { last = now; requestAnimationFrame(loop); });
+</script>
+</body>
+</html>

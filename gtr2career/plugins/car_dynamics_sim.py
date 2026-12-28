@@ -8,6 +8,11 @@ real bicycle model:
 - tyre slip angles at the front and rear axles, with force saturation at the
   tyre grip limit (``mu * load``) - so the tyres give up smoothly instead of
   snapping;
+- tire relaxation: the carcass takes a moment to build force
+  (``relax_front``/``relax_rear``), so breakaway is progressive and slides
+  are catchable;
+- yaw damping, which bleeds yaw rate so a slide decays instead of turning
+  into a flat spin;
 - combined-slip grip budget (engine on the rear axle, brakes split front/rear):
   using the tyres for acceleration or braking leaves less grip for cornering,
   which is what produces understeer and oversteer;
@@ -34,10 +39,10 @@ import argparse
 import json
 import math
 import sys
+import tempfile
 import webbrowser
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import quote
 
 PLUGIN_ID = "car_dynamics"
 PROTOCOL_VERSION = 1
@@ -47,16 +52,24 @@ DEFAULT_PARAMS: Dict[str, float] = {
     # vehicle
     "mass": 1200.0,
     "g": 9.81,
-    "mu": 1.1,              # tyre-road friction coefficient (dry tarmac)
-    "cg_height": 0.35,      # metres, for longitudinal weight transfer
+    "mu": 1.35,             # tyre-road friction coefficient (sports tyres)
+    "cg_height": 0.30,      # metres, for longitudinal weight transfer
     "lf": 1.2,              # distance CG -> front axle
     "lr": 1.4,              # distance CG -> rear axle  (wheelbase = lf + lr)
-    "inertia": 2800.0,      # yaw moment of inertia (kg*m^2)
     "corner_front": 120000.0,  # cornering stiffness per unit of load (N/rad)
-    "corner_rear": 175000.0,   # stiffer rear = more stable, understeer-biased
+    "corner_rear": 150000.0,   # rear plateau slips a bit later than stock
+    "inertia": 3300.0,      # yaw moment of inertia (kg*m^2)
+    "yaw_damp": 0.45,       # 1/s: bleeds yaw rate so slides are catchable
+    "relax_front": 0.06,    # s: tire slip relaxation, front axle
+    "relax_rear": 0.11,     # s: tire slip relaxation, rear axle (heavier)
+    "traction_cap": 0.85,   # max share of rear grip the engine may consume
+    "brake_cap_front": 0.90,  # front brakes may use this share of front grip
+    "brake_cap_rear": 0.60,   # rear brakes limited: the rear keeps cornering grip
+    "diff_lock": 0.35,      # limited-slip rear differential (0 open, 1 welded)
+    "track_width": 1.6,     # metres, axle track (four-tire skid marks)
     # powertrain / brakes
-    "engine_accel": 3.8,    # max thrust acceleration (m/s^2)
-    "brake_decel": 8.0,     # max braking deceleration (m/s^2)
+    "engine_accel": 5.5,    # max thrust acceleration (m/s^2)
+    "brake_decel": 11.0,    # max braking deceleration (m/s^2)
     "reverse_accel": 3.2,   # reverse capability from standstill
     "drag_coef": 1.5,       # aero drag (N per (m/s)^2)
     "rolling_friction": 0.015,
@@ -65,8 +78,8 @@ DEFAULT_PARAMS: Dict[str, float] = {
     # terrain (fixed camera, walls on the borders)
     "area_x": 0.0,
     "area_y": 0.0,
-    "area_w": 180.0,
-    "area_h": 120.0,
+    "area_w": 360.0,
+    "area_h": 240.0,
 }
 
 
@@ -90,6 +103,8 @@ class RigidCar:
         self.ay = 0.0
         self.front_slip = 0.0
         self.rear_slip = 0.0
+        self.front_slip_eff = 0.0   # tire relaxation: what the tires respond to
+        self.rear_slip_eff = 0.0
         self.grip_usage = 0.0
         self.reversing = False
         self.was_braking = False
@@ -115,6 +130,14 @@ class RigidCar:
         # tyre slip angles (body frame)
         alpha_f = math.atan2(self.vy + p["lf"] * self.omega, v_ref) - delta
         alpha_r = math.atan2(self.vy - p["lr"] * self.omega, v_ref)
+        # tire relaxation: the carcass needs a moment to build force, so the
+        # tires respond to a low-passed slip angle. This makes breakaway
+        # progressive instead of instant.
+        self.front_slip_eff += (alpha_f - self.front_slip_eff) * min(
+            1.0, dt / max(0.005, p["relax_front"]))
+        self.rear_slip_eff += (alpha_r - self.rear_slip_eff) * min(
+            1.0, dt / max(0.005, p["relax_rear"]))
+        slip_f, slip_r = self.front_slip_eff, self.rear_slip_eff
 
         # longitudinal force demand. Reverse only engages when the driver
         # presses the brake again while already (nearly) stopped - a plain
@@ -147,16 +170,28 @@ class RigidCar:
         n_front = max(0.15 * m * g, n_front)
         n_rear = max(0.15 * m * g, n_rear)
 
-        # longitudinal split: engine pushes the rear, braking is biased strongly
-        # toward the front so the rear tyres keep lateral grip under braking
+        # longitudinal split: engine pushes the rear, braking is biased toward
+        # the front so the rear tyres keep lateral grip under braking
         if fx >= 0.0:
             fx_front, fx_rear = 0.0, fx
         else:
-            fx_front, fx_rear = fx * 0.85, fx * 0.15
+            fx_front, fx_rear = fx * 0.68, fx * 0.32
         grip_front = p["mu"] * n_front
         grip_rear = p["mu"] * n_rear if not handbrake else p["mu"] * n_rear * 0.45
         if handbrake:
             fx_rear = 0.0
+        # the engine can never claim more than traction_cap of the rear grip:
+        # wheelspin must not silently consume the whole rear friction budget
+        if fx_rear > p["traction_cap"] * grip_rear:
+            fx_rear = p["traction_cap"] * grip_rear
+        # brake bias with ABS/EBD-style per-axle caps: the front brakes may use
+        # most of the front grip (a saturated front understeers - the stable
+        # failure), the rear brakes stay limited so the rear keeps the
+        # cornering grip that stops the car spinning mid-corner
+        if fx_front < 0.0:
+            fx_front = max(fx_front, -p["brake_cap_front"] * grip_front)
+        if fx_rear < 0.0:
+            fx_rear = max(fx_rear, -p["brake_cap_rear"] * grip_rear)
 
         # lateral grip remaining after the axle is used longitudinally
         rem_front = math.sqrt(max(0.0, grip_front * grip_front - fx_front * fx_front))
@@ -177,6 +212,17 @@ class RigidCar:
         angular_accel = (
             fy_front * math.cos(delta) * p["lf"] - fy_rear * p["lr"]
         ) / p["inertia"]
+        # yaw damping stands in for tire scrub and aero: without it a slide
+        # keeps building yaw rate and becomes a flat spin
+        angular_accel -= p["yaw_damp"] * self.omega
+        # limited-slip differential: forcing both rear tyres to the same
+        # speed while the car yaws scrubs the tyres, which adds stability in
+        # proportion to how hard the rear axle is driven
+        if fx_rear > 0.0:
+            angular_accel -= (
+                p["diff_lock"] * (fx_rear / m) * self.omega
+                * p["track_width"] / wheelbase
+            )
 
         # integrate (semi-implicit Euler)
         self.vx += self.ax * dt
@@ -209,12 +255,12 @@ class RigidCar:
             self.vy = -world_vx * sin_yaw + world_vy * cos_yaw
             self.omega *= 0.5
 
-        self.front_slip = math.degrees(alpha_f)
-        self.rear_slip = math.degrees(alpha_r)
+        self.front_slip = math.degrees(slip_f)
+        self.rear_slip = math.degrees(slip_r)
         self.grip_usage = min(1.0, math.hypot(self.ax, self.ay) / (p["mu"] * g))
 
     # ---------------------------------------------------------------- report
-    def report(self) -> Dict[str, Any]:
+    def report(self, handbrake: bool = False) -> Dict[str, Any]:
         p = self.params
         speed = math.hypot(self.vx, self.vy)
         speed_kmh = speed * 3.6  # km/h
@@ -248,6 +294,9 @@ class RigidCar:
                 min(1.0, math.hypot(cornering_g, longitudinal_g) / p["mu"]), 2
             ),
             "handling": handling,
+            "front_skidding": abs(self.front_slip) > 9.0,
+            "rear_skidding": abs(self.rear_slip) > 5.0 or handbrake
+                or abs(self.omega) > 0.9,
         }
 
     def scenario(self) -> Dict[str, Any]:
@@ -263,13 +312,14 @@ def simulate(params: Optional[Dict[str, float]],
     car = RigidCar(params)
     samples: List[Dict[str, Any]] = []
     steps = int(duration / dt)
+    handbrake_active = False
     for i in range(steps):
         car.step(throttle, brake, steer,
-                 handbrake=False,
+                 handbrake=handbrake_active,
                  dt=dt)
         if i % sample_every == 0:
-            samples.append(car.report())
-    samples.append(car.report())
+            samples.append(car.report(handbrake=handbrake_active))
+    samples.append(car.report(handbrake=handbrake_active))
     return samples
 
 
@@ -301,7 +351,15 @@ def write_gui_page(params: Optional[Dict[str, float]], output: Optional[Path],
             webbrowser.open(output.resolve().as_uri())
         return 0
     if open_page:
-        webbrowser.open("data:text/html;charset=utf-8," + quote(page))
+        # top-level data: URIs are blocked or truncated by many browsers -
+        # write a temp file and open that instead
+        handle = tempfile.NamedTemporaryFile(
+            prefix="car_dynamics_", suffix=".html", delete=False)
+        handle.write(page.encode("utf-8"))
+        handle.close()
+        print(f"Wrote driving page to {handle.name} (temp file - safe to "
+              f"delete)", file=sys.stderr)
+        webbrowser.open(Path(handle.name).as_uri())
         return 0
     sys.stdout.write(page)
     return 0
