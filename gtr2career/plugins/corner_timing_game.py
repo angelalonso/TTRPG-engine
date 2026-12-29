@@ -65,6 +65,10 @@ DEFAULT_PARAMS: Dict[str, Any] = {
     "road_width": 24.0,      # metres of asphalt
     "car_half_width": 0.9,   # visual car half-width (wheels use the real
                              # track_width / axle geometry for the off test)
+    "kerb_width": 1.2,       # kerb ("piano") strip beyond the asphalt edge:
+                             # wheels on it still count as on track, so the
+                             # car is only off once all 4 wheels have left
+                             # the piano and are in the grass
     "straight_in": 220.0,    # approach straight length (metres)
     "straight_in_min": 160.0,
     "straight_in_max": 260.0,
@@ -176,7 +180,7 @@ _PRECOMPUTED_PARAM_KEYS = (
     "road_width", "car_half_width", "approach_kmh", "start_margin",
     "apex_tolerance", "steer_ramp", "trail_seconds", "finish_line_dist",
     "grass_mu", "grass_rolling", "max_duration", "straight_out",
-    "exit_align_deg", "exit_stop_len",
+    "exit_align_deg", "exit_stop_len", "kerb_width",
 )
 _PRECOMPUTED_LINES: Dict[Tuple[int, float, float, float], Dict[str, Any]] = {}
 for _example in EXAMPLE_CORNERS:
@@ -939,10 +943,11 @@ class CornerTimingGame:
 
         dist = self.road_distance()
         self.min_distance = min(self.min_distance, dist)
-        on_surface = self.wheels_on_asphalt() > 0  # grip while any wheel is on
+        on_surface = self.wheels_on_track() > 0  # grip while any wheel is on
         # the car is only "out of track" once all four wheels are off the
-        # asphalt - with a couple of wheels still on it is still racing (and
-        # can ride the kerbs / the outside line rather than being thrown off)
+        # asphalt and the kerb strip - with any wheel still on the rim of the
+        # track it is still racing (and can ride the kerbs / the outside line
+        # rather than being thrown off)
         fully_off = not on_surface
         # grass: 50% less grip and much higher rolling resistance
         self.car.params["mu"] = self.base_mu * (
@@ -1179,15 +1184,18 @@ class CornerTimingGame:
             (car.x - c * lr + s * hw, car.y - s * lr - c * hw),  # rear-right
         ]
 
-    def wheels_on_asphalt(self) -> int:
-        """How many of the four wheels are still on the asphalt."""
-        half = float(self.params["road_width"]) / 2.0
+    def wheels_on_track(self) -> int:
+        """How many of the four wheels are still on the track (asphalt or the
+        kerb / "piano" strip along the edge)."""
+        track_half = (float(self.params["road_width"]) / 2.0
+                      + float(self.params["kerb_width"]))
         return sum(1 for wx, wy in self.wheel_positions()
-                   if self.road_distance_at(wx, wy) <= half)
+                   if self.road_distance_at(wx, wy) <= track_half)
 
     def all_wheels_off(self) -> bool:
-        """True once every one of the four wheels has left the asphalt."""
-        return self.wheels_on_asphalt() == 0
+        """True once every one of the four wheels has left the asphalt and
+        the kerb strip - the car is only out of track then."""
+        return self.wheels_on_track() == 0
 
 
     def kerb_zones(self) -> List[Dict[str, Any]]:

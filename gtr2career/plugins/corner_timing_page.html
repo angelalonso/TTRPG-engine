@@ -220,12 +220,13 @@ function wheelPositions(c) {
   ];
 }
 
-function wheelsOnAsphalt() {
-  // how many of the four wheels are still on the asphalt
-  const half = G.road_width / 2;
+function wheelsOnTrack() {
+  // how many of the four wheels are still on the track (asphalt or the
+  // kerb / "piano" strip along the edge)
+  const trackHalf = G.road_width / 2 + G.kerb_width;
   let on = 0;
   for (const [wx, wy] of wheelPositions(car)) {
-    if (roadDistance(wx, wy) <= half) on += 1;
+    if (roadDistance(wx, wy) <= trackHalf) on += 1;
   }
   return on;
 }
@@ -777,7 +778,7 @@ function runManeuver() {
       exitYawErr = wrapAngle(car.yaw - exitYaw) * 180 / Math.PI;
     }
     finalOff = off;
-    if (wheelsOnAsphalt() === 0) survived = false;
+    if (wheelsOnTrack() === 0) survived = false;
     if (phase === "done") break;
   }
   autopilot = autoWas;
@@ -905,10 +906,11 @@ function gameStep(dt) {
   lastInputs = [th, br, st];
   stepCar(car, dt, th, br, st);
   const dist = roadDistance(car.x, car.y);
-  const onSurface = wheelsOnAsphalt() > 0;  // grip while any wheel is on
+  const onSurface = wheelsOnTrack() > 0;  // grip while any wheel is on
   // the car is only "out of track" once all four wheels are off the asphalt
-  // - with a couple of wheels still on it is still racing (and can ride the
-  // kerbs / the outside line rather than being thrown off)
+  // and the kerb strip - with any wheel still on the rim of the track it is
+  // still racing (and can ride the kerbs / the outside line rather than
+  // being thrown off)
   const fullyOff = !onSurface;
   surfaceMu = onSurface ? 1.0 : G.grass_mu;
   surfaceRoll = onSurface ? P.rolling_friction : G.grass_rolling;
@@ -1076,7 +1078,7 @@ function drawWorld() {
   ctx.stroke(road);
   // kerbs ("pianos") along the road border: alternating red/white stripes
   const halfW = G.road_width / 2;
-  const kerbW = 1.2, stripe = 2.0;
+  const kerbW = G.kerb_width, stripe = 2.0;
   for (const zone of kerbZones()) {
     const sign = zone.side === "inside" ? -1 : 1;
     let idx = Math.floor(zone.s0 / stripe);

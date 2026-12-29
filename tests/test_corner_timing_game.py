@@ -323,8 +323,9 @@ class CornerTimingGameTest(unittest.TestCase):
 
     def test_off_only_when_all_four_wheels_are_off(self):
         # the car is only "out of track" once all four wheels have left the
-        # asphalt: with even two wheels still on it is still racing (that is
-        # what lets the perfect line ride the outside exit kerb)
+        # asphalt and the kerb / "piano" strip: with even the inner wheels
+        # on the rim of the track it is still racing (that is what lets the
+        # perfect line ride the outside exit kerb)
         name = "test_off_only_when_all_four_wheels_are_off"
         for direction in (1, -1):
             game = ctg.CornerTimingGame(dict(PINNED))
@@ -336,36 +337,42 @@ class CornerTimingGameTest(unittest.TestCase):
             # the outward road normal for this direction
             px, py = (-game.direction * dy, game.direction * dx)
             # place the car centre at and beyond the road edge: the inner
-            # wheels stay on the asphalt well past the point the centre has
-            # left the edge, so the car keeps racing with its outer wheels
-            # riding the kerb
-            for centre in (11.6, 12.2, 12.6):
+            # wheels stay on the asphalt or the kerb strip well past the
+            # point the centre has left the edge, so the car keeps racing
+            # with its outer wheels riding the piano
+            for centre in (11.6, 12.2, 12.6, 13.0, 13.2):
                 car.x = ex + dx * 30.0 + px * centre
                 car.y = ey + dy * 30.0 + py * centre
-                self.assertGreater(game.wheels_on_asphalt(), 0)
+                self.assertGreater(game.wheels_on_track(), 0)
                 self.assertFalse(game.all_wheels_off())
-            # once the centre is a full axle-track out, even the inner
-            # wheels are gone and the car is out of track
+            # two wheels on the piano (12..13.2 m out) and two in the grass:
+            # still racing
             car.x = ex + dx * 30.0 + px * 13.0
             car.y = ey + dy * 30.0 + py * 13.0
-            self.assertEqual(game.wheels_on_asphalt(), 0)
+            self.assertEqual(game.wheels_on_track(), 2)
+            self.assertFalse(game.all_wheels_off())
+            # once the centre is a full axle-track out past the piano, even
+            # the inner wheels are gone and the car is out of track
+            car.x = ex + dx * 30.0 + px * 14.2
+            car.y = ey + dy * 30.0 + py * 14.2
+            self.assertEqual(game.wheels_on_track(), 0)
             self.assertTrue(game.all_wheels_off())
-        # the whole-car test is what the two-wheel-straddle check above
-        # describes; the racing line rides the kerb on the exit and finishes
-        # a win (its outside wheels leave the asphalt, its inside wheels do
-        # not)
+        # the racing line rides the kerb on the exit and finishes a win (its
+        # outside wheels leave the asphalt, its inside wheels do not)
         m = collect_metrics()
         self.assertEqual(m["game"].verdict, "win")
         self.assertGreater(m["game"].offset_max, 11.0)
 
     def test_calibrated_line_is_fastest_feasible_candidate(self):
         perfect = run().finish_time
-        # braking just a touch earlier is slower but still feasible (too
-        # early and the longer exit drifts it off the outside kerb)
+        # braking just a touch earlier is slower but still feasible (it can
+        # ride further out on the kerb than the perfect line)
         earlier = run(brake_offset=1.0)
         self.assertEqual(earlier.verdict, "win")
         self.assertGreater(earlier.finish_time, perfect + 0.01)
-        self.assertIsNone(run(brake_offset=3.0).finish_time)
+        # braking far too early dives the nose into the inside and runs off
+        # the inside edge
+        self.assertIsNone(run(brake_offset=15.0).finish_time)
         # moving the braking point later no longer kisses the apex (it dives
         # inside shallowly) and too late runs off the road
         missed = collect_metrics(brake_offset=-15.0)
@@ -480,9 +487,13 @@ class CornerTimingGameTest(unittest.TestCase):
         # the long straight that wide drift finally runs it off the outside
         self.assertEqual(run(power_offset=30.0).verdict, "off")
         self.assertEqual(run(power_offset=80.0).verdict, "off")
-        # even a slightly early power press (5 m) pushes it out past the
-        # kerb on the exit straight
-        self.assertEqual(run(power_offset=5.0).verdict, "off")
+        # feeding power a touch early is faster but pushes the line out wider
+        # past the perfect exit, up onto the kerb
+        early = collect_metrics(power_offset=5.0)
+        self.assertEqual(early["game"].verdict, "win")
+        self.assertLessEqual(early["game"].finish_time,
+                             self.line["finish_time"])
+        self.assertGreater(early["exit_off"], self.metrics["exit_off"] + 0.5)
         # feeding power late keeps trail braking longer: slower and the line
         # stays tucked in (inside of the wide perfect line)
         late = collect_metrics(power_offset=-30.0)
@@ -579,7 +590,7 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertEqual(scenario["game"]["finish_line_dist"], 135.0)
         # kerbs: 2 m stripes, 1.2 m wide, tiny screen overhang, checkered
         # finish band drawn at line.s_finish
-        self.assertIn("const kerbW = 1.2, stripe = 2.0;", page)
+        self.assertIn("const kerbW = G.kerb_width, stripe = 2.0;", page)
         self.assertIn("kerbExtra = 5.0", page)
         self.assertIn("checkered finish line", page)
         self.assertIn("pathPoint(line.s_finish)", page)
