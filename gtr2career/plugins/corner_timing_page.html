@@ -37,6 +37,7 @@
   <div class="hud">
     <span id="arrow"></span>
     <span><span class="k">Speed</span><span class="value" id="speed">0 km/h</span></span>
+    <span><span class="value" id="modeInfo">FREE</span></span>
     <span><span class="value" id="dist">—</span></span>
     <span><span class="k">Finish time</span><span class="value" id="score">—</span></span>
     <span><span class="k">Best</span><span class="value" id="best">—</span></span>
@@ -51,6 +52,8 @@
   <footer class="hint">
     <b>SPACE / ENTER</b> brake → turn → power (one press each) &nbsp; <b>A</b> autopilot &nbsp;
     <b>R</b> new attempt &nbsp; <b>D</b> debug (tyres, vectors, turn)<br>
+    <b>1-5</b> difficulty (cones further out, fewer tries, tighter time) &nbsp;
+    <b>E</b> endurance (20 corners, one try) &nbsp; <b>F</b> free practice<br>
     Brake and turn in at the cones, power out at the apex.
     Fully off the asphalt ends the run; the verdict shows at the finish line
     past the exit straight. Kerbs mark the road edge through the corner.
@@ -68,6 +71,7 @@ const G = S.game;  // game/track parameters (corner_timing_game.DEFAULT_PARAMS)
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const arrowEl = document.getElementById("arrow");
+const modeInfoEl = document.getElementById("modeInfo");
 const speedEl = document.getElementById("speed");
 const distEl = document.getElementById("dist");
 const scoreEl = document.getElementById("score");
@@ -405,14 +409,14 @@ let lastInputs = [0, 0, 0];
 let debugTires = false;    // D: show a red X where each tyre is
 let autopilot = false;     // A: the car presses the perfect phases on its own
 
-function newAttempt() {
-  // alternate through the tuned corner pool: each attempt shows the next
-  // corner (wrapping around), matching the Python game core
+function newAttempt(advance) {
+  // move through the tuned corner pool: a passed corner (or a free-practice
+  // attempt) shows the next one, a retry stays on the same corner
   const pool = G.corner_pool;
   let entry = null;
   if (pool && pool.length && !G.straight_in) {
+    if (advance) poolIdx += 1;
     entry = pool[poolIdx % pool.length];
-    poolIdx += 1;
   }
   layoutTrack(entry ? entry.corner_dir
                     : (G.corner_dir ?? (Math.random() < 0.5 ? -1 : 1)),
@@ -426,10 +430,98 @@ function newAttempt() {
   verdictEl.classList.remove("show");
 }
 
+// ---- game modes: five difficulty levels plus an endurance run -------------
+// mode: null = free practice, 0..4 = level index, "endurance"
+let mode = null;
+let triesLeft = 0;
+let cornersPassed = 0;
+let enduranceDone = 0, enduranceTime = 0.0;
+let runOver = false, runOverMsg = "";
+let lastPass = null, lastDiff = null, lastLimit = null;
+
+function modeCfg() {
+  if (mode === "endurance") return G.endurance;
+  if (typeof mode === "number") return G.levels[mode];
+  return null;
+}
+
+function startRun() {
+  // (re)start the current mode's sequence from its first corner
+  cornersPassed = 0; enduranceDone = 0; enduranceTime = 0.0;
+  runOver = false; runOverMsg = "";
+  poolIdx = 0;
+  const cfg = modeCfg();
+  triesLeft = cfg && cfg.tries ? cfg.tries : 0;
+  newAttempt(false);
+}
+
+function setMode(m) {
+  mode = m;
+  startRun();
+}
+
+function judgeAttempt(v) {
+  // pass/fail of the attempt that just finished: a win within the level's
+  // time window passes; going out or being too slow fails
+  const cfg = modeCfg();
+  lastLimit = cfg && cfg.time_diff !== undefined ? cfg.time_diff : null;
+  if (v === "win") {
+    lastDiff = finishTime - line.finish_time;
+    lastPass = !cfg || lastLimit === null || lastDiff <= lastLimit;
+  } else {
+    lastDiff = null;
+    lastPass = false;
+  }
+}
+
+function advanceAfterAttempt() {
+  // what happens on the post-finish press: pass -> next corner; fail ->
+  // retry while tries last, otherwise the run is over
+  const cfg = modeCfg();
+  if (!cfg) { poolIdx += 1; newAttempt(false); return; }   // free practice
+  if (mode === "endurance") {
+    if (lastPass) {
+      cornersPassed += 1;
+      enduranceDone += 1;
+      enduranceTime += finishTime;
+      if (enduranceDone >= G.endurance.corners) {
+        runOver = true;
+        runOverMsg = "ENDURANCE COMPLETE · " + G.endurance.corners + " corners · total "
+          + enduranceTime.toFixed(2) + " s";
+        return;
+      }
+      newAttempt(true);
+      return;
+    }
+    runOver = true;
+    runOverMsg = "ENDURANCE RUN OVER · " + enduranceDone + "/" + G.endurance.corners
+      + " corners · total " + enduranceTime.toFixed(2) + " s";
+    return;
+  }
+  if (lastPass) {
+    cornersPassed += 1;
+    poolIdx += 1;
+    triesLeft = cfg.tries;
+    newAttempt(true);
+    return;
+  }
+  triesLeft -= 1;
+  if (triesLeft > 0) { newAttempt(false); return; }   // retry the same corner
+  runOver = true;
+  runOverMsg = "RUN OVER · " + cornersPassed + " corners cleared";
+}
+
 function press() {
-  if (phase === "ready") { newAttempt(); return; }
+  if (phase === "ready") {
+    if (runOver) { startRun(); return; }
+    newAttempt(false);
+    return;
+  }
   if (phase === "done") {
-    if (runT - doneAt >= 0.5) newAttempt();
+    if (runT - doneAt >= 0.5) {
+      if (runOver) { startRun(); return; }   // the run ended: SPACE restarts
+      advanceAfterAttempt();
+    }
     return;
   }
   if (phase === "flat") phase = "brake";
@@ -456,11 +548,14 @@ function steerAt(s, c) {
   // press (not a fixed point on the track) means pressing early turns the
   // car early and pressing late turns it late.
   const peakOff = Math.max(1e-6, line.s_steer_peak - line.s_ti);
-  let endOff = Math.max(peakOff + 1e-6, line.unwind_end - line.s_ti);
+  // an optional hold at full peak lock (per-line): tight corners need the
+  // wheel held while the car rotates at the grip limit
+  const hold = Math.max(0, line.steer_hold ?? 0);
+  let endOff = Math.max(peakOff + hold + 1e-6, line.unwind_end - line.s_ti);
   // a late turn-in shifts the curve later, but the wheel must still be
   // straight before the finish line: compress the unwind tail if needed
   const finishOff = line.s_finish - turnInS - 1.0;
-  if (finishOff > peakOff) endOff = Math.min(endOff, finishOff);
+  if (finishOff > peakOff + hold) endOff = Math.min(endOff, finishOff);
   const rel = s - turnInS;
   if (rel >= endOff) return 0;
   const r = Math.max(0, rel);
@@ -475,8 +570,11 @@ function steerAt(s, c) {
     const startLock = 0.10 * maxSteer * speedFactor;
     const base = Math.min(peakInput, startLock);
     command = base + Math.max(0, peakInput - base) * u;
+  } else if (r <= peakOff + hold) {
+    command = peakInput;
   } else {
-    const u = clamp((r - peakOff) / (endOff - peakOff), 0, 1);
+    const span = Math.max(1e-6, endOff - peakOff - hold);
+    const u = clamp((r - peakOff - hold) / span, 0, 1);
     command = peakInput * Math.pow(Math.max(0, 1 - Math.pow(u, line.unwind_shape)),
                                    line.unwind_power);
   }
@@ -919,8 +1017,9 @@ function kerbZones() {
 function gameStep(dt) {
   runT += dt; // the clock also runs while done: the press lockout
   if (phase === "ready" || phase === "done") {
-    // autopilot keeps looping perfect attempts
-    if (autopilot && phase === "done" && runT - doneAt >= 0.5) newAttempt();
+    // autopilot keeps looping attempts (through the mode logic: a passed
+    // corner advances, a failed one retries or ends the run)
+    if (autopilot && phase === "done" && runT - doneAt >= 0.5) press();
     return;
   }
   const progress = pathProgressFor(car);
@@ -966,12 +1065,38 @@ function finish(v, why) {
   verdict = v;
   reason = why;
   doneAt = runT;
-  verdictTitle.textContent = v === "win" ? "CLEAN" : "OFF";
-  verdictTitle.className = v;
-  const exitKmh = (Math.hypot(car.vx, car.vy) * 3.6).toFixed(0);
-  verdictSub.textContent = (v === "win")
-    ? "finish " + finishTime.toFixed(2) + " s · exit speed " + exitKmh + " km/h"
-    : reason;
+  judgeAttempt(v);
+  const cfg = modeCfg();
+  const diffTxt = (lastDiff === null) ? ""
+    : " · " + (lastDiff >= 0 ? "+" : "") + lastDiff.toFixed(2) + " s vs best";
+  const limitTxt = (cfg && cfg.time_diff != null)
+    ? " (limit +" + cfg.time_diff.toFixed(1) + ")" : "";
+  if (cfg) {
+    // modes: the verdict says whether the attempt passed, and what is left
+    if (lastPass) {
+      verdictTitle.textContent = "CLEAN";
+      verdictTitle.className = "win";
+      verdictSub.textContent = "PASSED" + diffTxt + limitTxt
+        + (v === "win" ? " · exit speed " + (Math.hypot(car.vx, car.vy) * 3.6).toFixed(0) + " km/h" : "");
+    } else if (v === "win") {
+      verdictTitle.textContent = "TOO SLOW";
+      verdictTitle.className = "off";
+      verdictSub.textContent = diffTxt.replace(" · ", "") + limitTxt
+        + " · " + (mode === "endurance" ? "run over" : (triesLeft - 1) + " tries left");
+    } else {
+      verdictTitle.textContent = "OFF";
+      verdictTitle.className = "off";
+      verdictSub.textContent = reason + " · "
+        + (mode === "endurance" ? "run over" : (triesLeft - 1) + " tries left");
+    }
+  } else {
+    verdictTitle.textContent = v === "win" ? "CLEAN" : "OFF";
+    verdictTitle.className = v;
+    const exitKmh = (Math.hypot(car.vx, car.vy) * 3.6).toFixed(0);
+    verdictSub.textContent = (v === "win")
+      ? "finish " + finishTime.toFixed(2) + " s · exit speed " + exitKmh + " km/h"
+      : reason;
+  }
   if (v === "win") {
     if (best === null || finishTime < best) best = finishTime;
     bestEl.textContent = best.toFixed(2) + " s";
@@ -1154,9 +1279,11 @@ function drawWorld() {
   }
   // track-day cones marking where to brake and where to turn in (on the
   // outside of the road) and the apex (on the inside, off the track), one
-  // car's width beyond the kerb so they sit clear of the racing surface.
+  // car's width beyond the kerb in free practice. The cones' distance from
+  // the road edge is the difficulty: further out is harder to judge.
   // Seen from directly above each cone is concentric orange/white rings.
-  const coneDist = halfW + kerbW + 2 * G.car_half_width;
+  const cfg = modeCfg();
+  const coneDist = halfW + (cfg ? cfg.cone_dist : 2 * G.car_half_width);
   const coneAt = (s, side) => {
     const [px, py] = pathPoint(Math.max(-40, s));
     const [nx, ny] = outNormal(s);
@@ -1310,7 +1437,19 @@ function roundRect(x, y, w, h, r) {
 function drawHUD() {
   const kmh = Math.hypot(car.vx, car.vy) * 3.6;
   speedEl.textContent = kmh.toFixed(0) + " km/h";
-  if (phase === "ready") arrowEl.textContent = "PRESS SPACE";
+  // mode info: level, corner progress and the tries that are left
+  const mcfg = modeCfg();
+  if (!mcfg) modeInfoEl.textContent = "FREE";
+  else if (mode === "endurance") {
+    modeInfoEl.textContent = "ENDURANCE " + enduranceDone + "/"
+      + G.endurance.corners + " · " + enduranceTime.toFixed(1) + " s";
+  } else {
+    modeInfoEl.textContent = mcfg.name + " · corner " + (cornersPassed + 1)
+      + " · " + triesLeft + (triesLeft === 1 ? " try" : " tries");
+  }
+  if (phase === "ready") {
+    arrowEl.textContent = runOver ? ("RUN OVER · SPACE") : "PRESS SPACE";
+  }
   else if (phase === "flat" || phase === "brake") {
     arrowEl.textContent = (dir === -1 ? "◀ LEFT" : "RIGHT ▶")
       + " · R" + R.toFixed(0) + " · " + cornerDeg.toFixed(0) + "°";
@@ -1343,7 +1482,8 @@ function drawActionPrompt() {
     brake: ["Press SPACE to TURN", "#2d5a7a"],
     turn:  ["Press SPACE to ACCELERATE", "#2d7a3f"],
   };
-  const entry = prompts[phase];
+  let entry = prompts[phase];
+  if (phase === "ready" && runOver) entry = [runOverMsg, "#7a2d24"];
   if (!entry) return;
   let text = entry[0];
   if (autopilot) text += " · AUTO";
@@ -1412,12 +1552,21 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     press();
   } else if (e.code === "KeyR") {
-    newAttempt();
+    newAttempt(false);
   } else if (e.code === "KeyD") {
     debugTires = !debugTires;
   } else if (e.code === "KeyA") {
     autopilot = !autopilot;
     if (autopilot && phase === "ready") press();
+  } else if (e.code.startsWith("Digit")) {
+    // difficulty levels 1-5 (0 = free practice)
+    const n = Number(e.code.slice(5));
+    if (n >= 1 && n <= 5) setMode(n - 1);
+    else if (n === 0) setMode(null);
+  } else if (e.code === "KeyE") {
+    setMode("endurance");
+  } else if (e.code === "KeyF") {
+    setMode(null);
   }
 });
 

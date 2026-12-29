@@ -437,10 +437,10 @@ class CornerTimingGameTest(unittest.TestCase):
             self.assertEqual(game.direction, 1)
 
     def test_corner_pool_alternates_two_corners(self):
-        # with no pinned dims the game alternates the two tuned corners: the
-        # ready screen and the first attempt show the original righthander,
-        # each finished attempt moves on to the longer lefthander, wrapping
-        game = ctg.CornerTimingGame()
+        # the pool cycles: each finished attempt moves to the next corner,
+        # wrapping around (verified here on a two-corner pool)
+        pool = ctg.DEFAULT_PARAMS["corner_pool"]
+        game = ctg.CornerTimingGame({"corner_pool": [pool[0], pool[1]]})
         seq = []
         for k in range(5):
             game.reset(advance_pool=(k > 0))
@@ -450,11 +450,19 @@ class CornerTimingGameTest(unittest.TestCase):
             (1, 220.0, 60.0, 100.0), (-1, 220.0, 75.0, 130.0),
             (1, 220.0, 60.0, 100.0), (-1, 220.0, 75.0, 130.0),
             (1, 220.0, 60.0, 100.0)])
-        # both pool corners have their precomputed lines registered
-        for entry in ctg.DEFAULT_PARAMS["corner_pool"]:
+
+    def test_corner_pool_has_fifty_two_tuned_corners(self):
+        # the two hand-tuned corners plus the fifty batch-calibrated
+        # examples: every one of them has a registered perfect line
+        pool = ctg.DEFAULT_PARAMS["corner_pool"]
+        self.assertEqual(len(pool), 52)
+        for entry in pool:
             key = (int(entry["corner_dir"]), round(entry["straight_in"], 4),
                    round(entry["corner_radius"], 4), round(entry["corner_deg"], 4))
             self.assertIn(key, ctg._PRECOMPUTED_LINES)
+        # spread over directions, radii and angles
+        self.assertEqual(sum(1 for e in pool if e["corner_dir"] == 1), 26)
+        self.assertEqual(sum(1 for e in pool if e["corner_dir"] == -1), 26)
 
     def test_second_corner_rides_the_kerb_to_a_win(self):
         # the longer lefthand corner: same line structure with a later apex
@@ -622,10 +630,11 @@ class CornerTimingGameTest(unittest.TestCase):
         # corners, and the scenario ships both precomputed lines
         self.assertIsNone(scenario["game"]["corner_deg"])
         pool = scenario["game"]["corner_pool"]
-        self.assertEqual([c["corner_deg"] for c in pool], [100.0, 130.0])
-        self.assertEqual([c["corner_dir"] for c in pool], [1.0, -1.0])
+        self.assertEqual(len(pool), 52)
+        self.assertEqual(pool[0]["corner_deg"], 100.0)
+        self.assertEqual(pool[1]["corner_deg"], 130.0)
         lines = scenario["precomputed_lines"]
-        self.assertEqual(len(lines), 2)
+        self.assertEqual(len(lines), 52)
         self.assertEqual(lines[0]["line"]["steer_max"], ctg.PINNED_LINE["steer_max"])
         self.assertEqual(lines[1]["line"]["steer_max"], ctg.SECOND_LINE["steer_max"])
         self.assertEqual(scenario["game"]["straight_out"], 220.0)
@@ -659,13 +668,28 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertIn("Press SPACE to TURN", page)
         self.assertIn("Press SPACE to ACCELERATE", page)
         self.assertNotIn('class="k">Phase<', page)
+        # difficulty levels + endurance mode ship with the scenario
+        levels = scenario["game"]["levels"]
+        self.assertEqual([l["name"] for l in levels],
+                         ["ROOKIE", "AMATEUR", "PRO", "ACE", "LEGEND"])
+        self.assertIsNone(levels[0]["time_diff"])   # rookie: any finish passes
+        self.assertEqual(levels[-1]["tries"], 1)    # legend: one try per corner
+        self.assertLess(levels[0]["cone_dist"], levels[-1]["cone_dist"])
+        self.assertEqual(scenario["game"]["endurance"]["corners"], 20)
+        # mode machinery in the page: level keys, endurance, run-over state
+        self.assertIn("function setMode", page)
+        self.assertIn('setMode("endurance")', page)
+        self.assertIn("function judgeAttempt", page)
+        self.assertIn("function advanceAfterAttempt", page)
+        self.assertIn("RUN OVER", page)
         # the status word replaced the brake/turn-in countdowns
         self.assertNotIn('"Corner in"', page)
         self.assertIn('distEl.textContent = "flat out"', page)
         self.assertIn('distEl.textContent = "braking"', page)
         # the cones sit one car's width beyond the kerb, clear of the surface
         self.assertIn(
-            "const coneDist = halfW + kerbW + 2 * G.car_half_width;", page)
+            "const coneDist = halfW + (cfg ? cfg.cone_dist : 2 * G.car_half_width);",
+            page)
         # no corner arrows painted on the road any more
         self.assertNotIn("painted chevrons", page)
         # the debug overlay (D) must not reference undefined variables: the
