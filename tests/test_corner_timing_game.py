@@ -29,9 +29,9 @@ def run(direction=1, brake_offset=0.0, turn_offset=0.0, power_offset=0.0):
 
 
 def collect_metrics(direction=1, brake_offset=0.0, turn_offset=0.0,
-                    power_offset=0.0):
+                    power_offset=0.0, dims=None):
     """Drive a fresh game with the perfect presses and collect diagnostics."""
-    game = ctg.CornerTimingGame(dict(PINNED))
+    game = ctg.CornerTimingGame({**PINNED, **(dims or {})})
     game.reset(direction=direction)
     line = game.line
     arc_start = float(game.track["straight_in"])
@@ -436,6 +436,46 @@ class CornerTimingGameTest(unittest.TestCase):
             self.assertEqual(game.track["corner_deg"], 100.0)
             self.assertEqual(game.direction, 1)
 
+    def test_corner_pool_alternates_two_corners(self):
+        # with no pinned dims the game alternates the two tuned corners: the
+        # ready screen and the first attempt show the original righthander,
+        # each finished attempt moves on to the longer lefthander, wrapping
+        game = ctg.CornerTimingGame()
+        seq = []
+        for k in range(5):
+            game.reset(advance_pool=(k > 0))
+            seq.append((game.direction, game.track["straight_in"],
+                        game.track["corner_radius"], game.track["corner_deg"]))
+        self.assertEqual(seq, [
+            (1, 220.0, 60.0, 100.0), (-1, 220.0, 75.0, 130.0),
+            (1, 220.0, 60.0, 100.0), (-1, 220.0, 75.0, 130.0),
+            (1, 220.0, 60.0, 100.0)])
+        # both pool corners have their precomputed lines registered
+        for entry in ctg.DEFAULT_PARAMS["corner_pool"]:
+            key = (int(entry["corner_dir"]), round(entry["straight_in"], 4),
+                   round(entry["corner_radius"], 4), round(entry["corner_deg"], 4))
+            self.assertIn(key, ctg._PRECOMPUTED_LINES)
+
+    def test_second_corner_rides_the_kerb_to_a_win(self):
+        # the longer lefthand corner: same line structure with a later apex
+        # and its own exit-release tuning, finishing straight on the outside
+        # kerb at the grip limit without sliding
+        dims = {"corner_radius": 75.0, "corner_deg": 130.0}
+        m = collect_metrics(direction=-1, dims=dims)
+        self.assertEqual(m["game"].verdict, "win")
+        self.assertAlmostEqual(m["game"].finish_time,
+                               ctg.SECOND_LINE["finish_time"], delta=0.05)
+        self.assertGreater(m["apex"], -10.65)
+        self.assertLess(m["apex"], -9.75)
+        self.assertGreaterEqual(m["exit_off"], 8.5)
+        self.assertLessEqual(m["exit_off"], 12.0)
+        self.assertLess(abs(m["exit_yaw"]), 4.0)
+        self.assertLess(abs(m["yaw"]), 1.5)
+        self.assertEqual(m["steer_samples"][-1], 0.0)
+        self.assertGreaterEqual(m["max_grip"], 0.99)
+        self.assertLessEqual(m["max_slip"], 10.0)
+        self.assertLessEqual(m["max_beta"], 6.0)
+
     def test_braking_timing_has_real_physics_consequences(self):
         # too late: misses the apex and runs out of road
         late = run(brake_offset=-30.0)
@@ -537,16 +577,16 @@ class CornerTimingGameTest(unittest.TestCase):
                                places=3)
         self.assertAlmostEqual(outside_entry["s1"], inside["s0"], places=3)
         # the outside exit kerb keeps its tiny visual overhang past the exit
-        # point: "a cm or two on screen" (at ~11 px/m, 37.8 px/cm, 5 m is
-        # about 1.4 screen cm)
+        # point and runs on 1-2 car lengths beyond the finish line: "a cm or
+        # two on screen" (at ~11 px/m, 37.8 px/cm, 5 m is about 1.4 screen cm)
         extra_exit = (self.line["s_exit"] - 20.0) - outside_exit["s0"]
         screen_cm = extra_exit * 10.6 / 37.8
         self.assertGreater(extra_exit, 3.0)
         self.assertLess(extra_exit, 8.0)
         self.assertGreater(screen_cm, 1.0)
         self.assertLess(screen_cm, 2.5)
-        self.assertAlmostEqual(outside_exit["s1"], self.line["s_finish"],
-                               places=3)
+        self.assertAlmostEqual(outside_exit["s1"],
+                               self.line["s_finish"] + 8.0, places=3)
 
     def test_press_restarts_after_the_lockout(self):
         game = run()
@@ -578,8 +618,16 @@ class CornerTimingGameTest(unittest.TestCase):
         blob = page.split('<script type="application/json" id="scenario">')[1]
         scenario = json.loads(blob.split("</script>")[0])
         self.assertEqual(scenario["game"]["road_width"], 24.0)
-        self.assertEqual(scenario["game"]["corner_deg"], 100.0)
-        self.assertEqual(scenario["game"]["corner_dir"], 1.0)
+        # the corner dims are pool-driven: the game alternates the two tuned
+        # corners, and the scenario ships both precomputed lines
+        self.assertIsNone(scenario["game"]["corner_deg"])
+        pool = scenario["game"]["corner_pool"]
+        self.assertEqual([c["corner_deg"] for c in pool], [100.0, 130.0])
+        self.assertEqual([c["corner_dir"] for c in pool], [1.0, -1.0])
+        lines = scenario["precomputed_lines"]
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0]["line"]["steer_max"], ctg.PINNED_LINE["steer_max"])
+        self.assertEqual(lines[1]["line"]["steer_max"], ctg.SECOND_LINE["steer_max"])
         self.assertEqual(scenario["game"]["straight_out"], 220.0)
         self.assertEqual(scenario["game"]["finish_line_dist"], 135.0)
         # kerbs: 2 m stripes, 1.2 m wide, tiny screen overhang, checkered
@@ -604,6 +652,17 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertNotIn("markers painted across the road", page)
         self.assertIn("Brake and turn in at the cones, power out at the apex.",
                       page)
+        # the action prompt lives on the canvas below the car and says what
+        # to press next; the old top-left Phase readout is gone
+        self.assertIn("function drawActionPrompt", page)
+        self.assertIn("Press SPACE to BRAKE", page)
+        self.assertIn("Press SPACE to TURN", page)
+        self.assertIn("Press SPACE to ACCELERATE", page)
+        self.assertNotIn('class="k">Phase<', page)
+        # the status word replaced the brake/turn-in countdowns
+        self.assertNotIn('"Corner in"', page)
+        self.assertIn('distEl.textContent = "flat out"', page)
+        self.assertIn('distEl.textContent = "braking"', page)
         # the cones sit one car's width beyond the kerb, clear of the surface
         self.assertIn(
             "const coneDist = halfW + kerbW + 2 * G.car_half_width;", page)

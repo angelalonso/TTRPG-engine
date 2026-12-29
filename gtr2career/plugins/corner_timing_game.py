@@ -3,12 +3,13 @@
 
 A rhythm driving game built on the car-dynamics physics (reuses the
 ``car_dynamics_sim`` bicycle model). The car blasts down a straight at a
-fixed approach speed toward a 100 degree right-hand corner, then another
-straight of the same length - the same road every attempt while the driving
-model is being tuned (the randomiser is still there, just pinned off). The
-car starts at speed hugging the OUTSIDE of the road (a right corner means
-the car starts on the left side). You cannot steer freely; one button
-(space / enter) does everything, once per phase:
+fixed approach speed toward a corner, then another straight of the same
+length. Two tuned corners alternate attempt by attempt (the original pinned
+righthander and a longer lefthander; both lines come from a physics-based
+line formula plus a calibration pass, so further corners slot into the same
+pool). The car starts at speed hugging the OUTSIDE of the road (a right
+corner means the car starts on the left side). You cannot steer freely; one
+button (space / enter) does everything, once per phase:
 
 1. first press  - brake, in a straight line, along the outside;
 2. second press - turn in immediately (no delay) while trail braking: the
@@ -70,16 +71,26 @@ DEFAULT_PARAMS: Dict[str, Any] = {
                              # nose to tail around the body centre
     "kerb_width": 1.2,       # kerb ("piano") strip beyond the asphalt edge:
                              # parts of the car on it still count as on track
-    "straight_in": 220.0,    # approach straight length (metres)
+    "straight_in": None,     # approach straight length (metres); None =
+                             # alternate through the corner pool below
     "straight_in_min": 160.0,
     "straight_in_max": 260.0,
-    "corner_radius": 60.0,   # corner arc radius (metres)
+    "corner_radius": None,   # corner arc radius (metres)
     "corner_radius_min": 45.0,
     "corner_radius_max": 90.0,
-    "corner_deg": 100.0,     # corner angle (degrees)
+    "corner_deg": None,      # corner angle (degrees)
     "corner_deg_min": 90.0,
     "corner_deg_max": 180.0,
-    "corner_dir": 1.0,       # +1 turns right, -1 turns left
+    "corner_dir": 1.0,       # +1 turns right, -1 turns left (used when the
+                             # dims are pinned without the corner pool)
+    # the two tuned corners the game alternates between: the original pinned
+    # righthander and a longer, lefthander (both with precomputed lines)
+    "corner_pool": [
+        {"straight_in": 220.0, "corner_radius": 60.0, "corner_deg": 100.0,
+         "corner_dir": 1.0},
+        {"straight_in": 220.0, "corner_radius": 75.0, "corner_deg": 130.0,
+         "corner_dir": -1.0},
+    ],
     "straight_out": 220.0,   # exit straight length (same as the approach)
     "approach_kmh": 170.0,   # cruise speed on the approach straight
     "start_margin": 1.0,     # car centre starts this far inside the road edge
@@ -120,6 +131,33 @@ PINNED_LINE: Dict[str, Any] = {
     'brake_dist': 37.28125,
     's_brake': 148.71874999999997,
     'finish_time': 12.65,
+    # per-line exit-release tuning: the wheel straightens once the car is
+    # aligned to within 0.5 deg and eases out over 12 m (the long release
+    # lets this corner ride the outside kerb)
+    'exit_align_deg': 0.5,
+    'exit_stop_len': 12.0,
+}
+
+# the second example corner: a longer, lefthand corner. Its line was
+# calibrated with the same structure (formula geometry + per-knob solves);
+# the later apex and shorter exit release fit its longer arc.
+SECOND_LINE: Dict[str, Any] = {
+    'h': 11.0,
+    's_ti': 192.0,
+    's_apex': 332.3,
+    's_steer_peak': 250.9,
+    's_exit': 510.2,
+    'steer_max': 0.0524,
+    'steer_ramp': 30.0,
+    'unwind_shape': 0.4,
+    'unwind_power': 0.3,
+    'unwind_end': 524.2,
+    's_finish': 525.2,
+    'brake_dist': 32.0,
+    's_brake': 160.0,
+    'finish_time': 14.72,
+    'exit_align_deg': 0.9,
+    'exit_stop_len': 8.0,
 }
 
 EXAMPLE_CORNERS: List[Dict[str, Any]] = [
@@ -193,6 +231,8 @@ for _example in EXAMPLE_CORNERS:
     )] = _example["line"]
 for _pinned_dir in (-1, 1):
     _PRECOMPUTED_LINES[(_pinned_dir, 220.0, 60.0, 100.0)] = PINNED_LINE
+for _second_dir in (-1, 1):
+    _PRECOMPUTED_LINES[(_second_dir, 220.0, 75.0, 130.0)] = SECOND_LINE
 
 
 def _precomputed_compatible(p: Dict[str, Any]) -> bool:
@@ -230,23 +270,38 @@ class CornerTimingGame:
     def __init__(self, params: Optional[Dict[str, Any]] = None) -> None:
         self.params = {**DEFAULT_PARAMS, **(params or {})}
         self.rng = random.Random()
+        self._pool_idx = 0
         self.reset()
 
     # ------------------------------------------------------------- setup
-    def reset(self, direction: Optional[int] = None) -> None:
+    def reset(self, direction: Optional[int] = None,
+              advance_pool: bool = False) -> None:
         p = self.params
-        if direction in (-1, 1):
-            d = int(direction)
-        elif p.get("corner_dir") in (-1, 1):
-            d = int(p["corner_dir"])
+        pool = p.get("corner_pool")
+        if (pool and not p.get("straight_in") and not p.get("corner_radius")
+                and not p.get("corner_deg")):
+            # alternate through the tuned corner pool: each new attempt shows
+            # the next corner in the list, wrapping around
+            if advance_pool:
+                self._pool_idx += 1
+            entry = pool[self._pool_idx % len(pool)]
+            d = int(entry["corner_dir"])
+            straight_in = float(entry["straight_in"])
+            radius = float(entry["corner_radius"])
+            deg = float(entry["corner_deg"])
         else:
-            d = self.rng.choice((-1, 1))
-        straight_in = float(p["straight_in"]) if p.get("straight_in") else self.rng.uniform(
-            float(p["straight_in_min"]), float(p["straight_in_max"]))
-        radius = float(p["corner_radius"]) if p.get("corner_radius") else self.rng.uniform(
-            float(p["corner_radius_min"]), float(p["corner_radius_max"]))
-        deg = float(p["corner_deg"]) if p.get("corner_deg") else self.rng.uniform(
-            float(p["corner_deg_min"]), float(p["corner_deg_max"]))
+            if direction in (-1, 1):
+                d = int(direction)
+            elif p.get("corner_dir") in (-1, 1):
+                d = int(p["corner_dir"])
+            else:
+                d = self.rng.choice((-1, 1))
+            straight_in = float(p["straight_in"]) if p.get("straight_in") else self.rng.uniform(
+                float(p["straight_in_min"]), float(p["straight_in_max"]))
+            radius = float(p["corner_radius"]) if p.get("corner_radius") else self.rng.uniform(
+                float(p["corner_radius_min"]), float(p["corner_radius_max"]))
+            deg = float(p["corner_deg"]) if p.get("corner_deg") else self.rng.uniform(
+                float(p["corner_deg_min"]), float(p["corner_deg_max"]))
         self.track = {"direction": d, "straight_in": straight_in,
                       "corner_radius": radius, "corner_deg": deg}
         A = math.radians(deg)
@@ -268,20 +323,30 @@ class CornerTimingGame:
         h = half - float(p["start_margin"])
         arc_len = radius * A
         arc_end = straight_in + arc_len
-        # racing-line geometry: turn in before the corner, kiss the inside
-        # apex at mid-arc, and unwind out onto the exit straight well before
-        # the finish line (the steering curve reaches zero ~2 m before it)
-        lead = 0.324676 * arc_len
+        # physics-based line geometry that generalises to any corner
+        # (direction, radius, angle): the apex speed comes from the grip
+        # circle over the apex path radius, the braking/trailing distances
+        # from shedding the approach speed down to it, and the slowest point
+        # (the power press) drifts past the arc middle on long corners
+        apex_tol = float(p["apex_tolerance"])
+        r_apex = radius - (h - apex_tol)
+        v_apex = math.sqrt(CAR_PARAMS["mu"] * CAR_PARAMS["g"] * r_apex)
+        v0 = float(p["approach_kmh"]) / 3.6
+        a_eff = 6.1   # effective deceleration including the trail-brake fade
+        d_brake = max(30.0, (v0 * v0 - v_apex * v_apex) / (2.0 * a_eff))
+        apex_frac = 0.5 + 0.32 * min(1.0, max(0.0, (deg - 100.0)) / 60.0)
+        lead = max(10.0, 0.26 * d_brake)
         s_ti = max(straight_in - lead, straight_in * 0.35)
-        s_apex = straight_in + arc_len / 2.0
-        s_exit = arc_end + 0.744845 * arc_len
+        s_apex = straight_in + apex_frac * arc_len
+        s_exit = arc_end + 1.7 * (A / 2.0) * r_apex
         self.line = {
             "h": h,
             "s_ti": s_ti,
             "s_apex": s_apex,
-            # steering reaches its peak before the apex, then unwinds all
-            # the way out onto the exit straight
-            "s_steer_peak": s_ti + 0.28 * (s_apex - s_ti),
+            # steering reaches its peak on the way to the apex, then unwinds
+            # all the way out onto the exit straight
+            "s_steer_peak": s_ti + (0.28 + 0.875 * (apex_frac - 0.5))
+                            * (s_apex - s_ti),
             "s_exit": s_exit,
             "steer_max": 0.06,   # wheel-angle peak (rad), calibrated below
             "steer_ramp": 30.0,  # steering ramp length in metres
@@ -919,7 +984,8 @@ class CornerTimingGame:
             return
         if self.phase == "done":
             if self.t - self.done_at >= 0.5:
-                self.reset()
+                # the next attempt shows the next corner of the pool
+                self.reset(advance_pool=True)
             return
         if self.phase == "brake":
             # anchor the steering curve to the moment the player actually
@@ -1032,15 +1098,20 @@ class CornerTimingGame:
             # exit oversteer: keep the wheel as scripted (the release is
             # paused, so any straightening already done is held)
             return steer * self._exit_stop_factor
+        # the release tuning is per-line (each rehearsed line carries its
+        # own); the game params are the fallback
+        align_deg = float(self.line.get("exit_align_deg",
+                                        p["exit_align_deg"]))
         if self._exit_stop_s is None:
-            if yaw_err <= math.radians(float(p["exit_align_deg"])):
+            if yaw_err <= math.radians(align_deg):
                 # aligned with the straight and gripping: start straightening
                 self._exit_stop_s = progress
             else:
                 # still turning through the exit: not aligned yet
                 return steer
-        keep = max(0.0, 1.0 - (progress - self._exit_stop_s)
-                   / float(p["exit_stop_len"]))
+        stop_len = float(self.line.get("exit_stop_len",
+                                       p["exit_stop_len"]))
+        keep = max(0.0, 1.0 - (progress - self._exit_stop_s) / stop_len)
         self._exit_stop_factor = min(self._exit_stop_factor, keep)
         return steer * self._exit_stop_factor
 
@@ -1215,15 +1286,17 @@ class CornerTimingGame:
         arc_end = arc_start + arc_len
         # the outside entry kerb runs along the whole first straight, right
         # up to the point where the inside kerb begins at the corner entry;
-        # the inside kerb spans the whole arc.
+        # the inside kerb spans the whole arc; the outside exit kerb runs on
+        # 1-2 car lengths past the finish line.
         # "a cm or two on the screen": at the corner camera zoom (~11 px/m,
         # 37.8 px/cm) 5 m is about 1.4 screen cm.
         kerb_extra = 5.0
+        kerb_past_finish = 8.0
         return [
             {"side": "outside", "s0": s_brake, "s1": arc_start},
             {"side": "inside", "s0": arc_start, "s1": arc_end},
             {"side": "outside", "s0": line["s_exit"] - 20.0 - kerb_extra,
-             "s1": line["s_finish"]},
+             "s1": line["s_finish"] + kerb_past_finish},
         ]
 
     # -------------------------------------------------------------- misc
@@ -1313,11 +1386,20 @@ def minigame_html(params: Optional[Dict[str, Any]] = None) -> str:
         "car": {**CAR_PARAMS},
         "game": game_params,
     }
-    if (_precomputed_compatible(game_params)
-            and game_params.get("straight_in") == 220.0
-            and game_params.get("corner_radius") == 60.0
-            and game_params.get("corner_deg") == 100.0):
-        scenario["precomputed_line"] = dict(PINNED_LINE)
+    if _precomputed_compatible(game_params):
+        # every tuned corner in the pool ships its precomputed line, keyed by
+        # the geometry so the page can pick the right one per attempt
+        lines = []
+        for entry in game_params.get("corner_pool") or []:
+            key = (int(entry["corner_dir"]),
+                   round(float(entry["straight_in"]), 4),
+                   round(float(entry["corner_radius"]), 4),
+                   round(float(entry["corner_deg"]), 4))
+            line = _PRECOMPUTED_LINES.get(key)
+            if line is not None:
+                lines.append({**entry, "line": dict(line)})
+        if lines:
+            scenario["precomputed_lines"] = lines
     try:
         template = HTML_TEMPLATE_PATH.read_text(encoding="utf-8")
     except OSError as error:

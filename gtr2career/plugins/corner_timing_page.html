@@ -93,12 +93,13 @@ let roadPath = null;
 let line = null;         // the racing line: s_ti / s_apex / s_exit / s_brake
 let perfect = null;
 const calibCache = new Map();
+let poolIdx = 0;         // which corner of the pool the next attempt shows
 function randRange(a, b) { return a + Math.random() * (b - a); }
-function layoutTrack(d) {
+function layoutTrack(d, L1v, Rv, Av) {
   dir = d;
-  L1 = G.straight_in ?? randRange(G.straight_in_min, G.straight_in_max);
-  R = G.corner_radius ?? randRange(G.corner_radius_min, G.corner_radius_max);
-  cornerDeg = G.corner_deg ?? randRange(G.corner_deg_min, G.corner_deg_max);
+  L1 = L1v ?? G.straight_in ?? randRange(G.straight_in_min, G.straight_in_max);
+  R = Rv ?? G.corner_radius ?? randRange(G.corner_radius_min, G.corner_radius_max);
+  cornerDeg = Av ?? G.corner_deg ?? randRange(G.corner_deg_min, G.corner_deg_max);
   A = cornerDeg * Math.PI / 180;
   center = [L1, dir * R];
   const thetaEnd = dir * (A - Math.PI / 2);
@@ -135,13 +136,18 @@ function layoutTrack(d) {
   const cached = calibCache.get(key);
   if (cached) {
     Object.assign(line, cached);
-  } else if (S.precomputed_line && L1 === 220 && R === 60 && cornerDeg === 100) {
-    // the calibrated pinned corner line (mirrors Python's PINNED_LINE)
-    Object.assign(line, S.precomputed_line);
-    line.brakeDist = line.brake_dist;
-    calibCache.set(key, { ...line });
   } else {
-    calibrate();
+    // a tuned corner from the pool ships its precomputed line; custom roads
+    // calibrate live
+    const tuned = (S.precomputed_lines || []).find((c) =>
+      c.corner_dir === dir && c.straight_in === L1
+      && c.corner_radius === R && c.corner_deg === cornerDeg);
+    if (tuned) {
+      Object.assign(line, tuned.line);
+      line.brakeDist = line.brake_dist;
+    } else {
+      calibrate();
+    }
     if (calibCache.size > 16) calibCache.clear();
     calibCache.set(key, { ...line });
   }
@@ -400,7 +406,17 @@ let debugTires = false;    // D: show a red X where each tyre is
 let autopilot = false;     // A: the car presses the perfect phases on its own
 
 function newAttempt() {
-  layoutTrack(G.corner_dir ?? (Math.random() < 0.5 ? -1 : 1));
+  // alternate through the tuned corner pool: each attempt shows the next
+  // corner (wrapping around), matching the Python game core
+  const pool = G.corner_pool;
+  let entry = null;
+  if (pool && pool.length && !G.straight_in) {
+    entry = pool[poolIdx % pool.length];
+    poolIdx += 1;
+  }
+  layoutTrack(entry ? entry.corner_dir
+                    : (G.corner_dir ?? (Math.random() < 0.5 ? -1 : 1)),
+              entry?.straight_in, entry?.corner_radius, entry?.corner_deg);
   resetManeuver(line.brakeDist);
   // start the new attempt already zoomed to its approach speed
   viewH = targetViewH(Math.hypot(car.vx, car.vy));
@@ -488,11 +504,15 @@ function exitStopSteer(steer, c, progress) {
     // exit oversteer: keep the wheel as scripted (release paused)
     return steer * exitStopFactor;
   }
+  // the release tuning is per-line (each rehearsed line carries its own);
+  // the game params are the fallback
+  const alignDeg = line.exit_align_deg ?? G.exit_align_deg;
   if (exitStopS === null) {
-    if (yawErr <= G.exit_align_deg * Math.PI / 180) exitStopS = progress;
+    if (yawErr <= alignDeg * Math.PI / 180) exitStopS = progress;
     else return steer; // still turning through the exit: not aligned yet
   }
-  const keep = Math.max(0, 1 - (progress - exitStopS) / G.exit_stop_len);
+  const stopLen = line.exit_stop_len ?? G.exit_stop_len;
+  const keep = Math.max(0, 1 - (progress - exitStopS) / stopLen);
   exitStopFactor = Math.min(exitStopFactor, keep);
   return steer * exitStopFactor;
 }
@@ -881,15 +901,18 @@ function kerbZones() {
   // kerb ("piano") strips on the road border where the racing line runs
   // close to it: outside along the whole first straight, right up to the
   // point where the inside kerb begins at the corner entry, the inside
-  // through the whole arc, and outside again on the exit
+  // through the whole arc, and outside again on the exit, running on a
+  // couple of car lengths past the finish line
   const arcLen = R * A;
   // tiny visual overhang into the corner past the exit point: at the corner
   // camera zoom (~11 px/m, 37.8 px/cm) 5 m is about 1.4 screen cm
   const kerbExtra = 5.0;
+  const kerbPastFinish = 8.0;
   return [
     { side: "outside", s0: Math.max(0, line.s_brake - 10), s1: L1 },
     { side: "inside", s0: L1, s1: L1 + arcLen },
-    { side: "outside", s0: line.s_exit - 20 - kerbExtra, s1: line.s_finish },
+    { side: "outside", s0: line.s_exit - 20 - kerbExtra,
+      s1: line.s_finish + kerbPastFinish },
   ];
 }
 
@@ -1413,7 +1436,15 @@ function loop(now) {
   draw(frameDt);
   requestAnimationFrame(loop);
 }
-layoutTrack(G.corner_dir ?? (Math.random() < 0.5 ? -1 : 1));
+(function initialLayout() {
+  // the ready screen shows the first corner of the pool (the attempt cycle
+  // starts there too)
+  const pool = G.corner_pool;
+  const first = (pool && pool.length && !G.straight_in) ? pool[0] : null;
+  layoutTrack(first ? first.corner_dir
+                    : (G.corner_dir ?? (Math.random() < 0.5 ? -1 : 1)),
+              first?.straight_in, first?.corner_radius, first?.corner_deg);
+})();
 makeCar();
 const start0 = linePoint(0);
 car.x = start0[0]; car.y = start0[1];
