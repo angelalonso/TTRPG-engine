@@ -79,6 +79,7 @@ CATEGORY_ALIASES: Dict[str, str] = {
 }
 
 CSV_FILENAME = "quiz_questions.csv"
+QUIZ_SETS_FILENAME = "quiz_sets.csv"
 HTML_TEMPLATE_PATH = Path(__file__).resolve().parent / "quiz_page.html"
 
 
@@ -144,6 +145,54 @@ def load_questions(path: Optional[str | Path] = None) -> List[Question]:
     return [Question.from_row(row) for row in rows]
 
 
+@dataclass(frozen=True)
+class QuizSet:
+    """A prepared, curated question set (licence exam or sponsor pitch)."""
+
+    set_id: str
+    scope: str
+    label: str
+    level: int
+    question_ids: Tuple[str, ...]
+    description: str
+
+
+def default_quiz_sets_path() -> Path:
+    """The sets file lives next to the question bank."""
+    return Path(__file__).resolve().parents[1] / QUIZ_SETS_FILENAME
+
+
+def load_quiz_sets(path: Optional[str | Path] = None) -> Dict[str, QuizSet]:
+    file_path = Path(path) if path else default_quiz_sets_path()
+    if not file_path.is_file():
+        raise ValueError(f"quiz sets not found: {file_path}")
+    try:
+        with file_path.open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+    except (OSError, csv.Error) as error:
+        raise ValueError(f"could not read quiz sets {file_path}: {error}") from error
+    sets: Dict[str, QuizSet] = {}
+    for row in rows:
+        set_id = row.get("set_id", "").strip()
+        if not set_id:
+            continue
+        ids = tuple(
+            value.strip() for value in row.get("question_ids", "").split(";")
+            if value.strip()
+        )
+        sets[set_id] = QuizSet(
+            set_id=set_id,
+            scope=row.get("scope", "").strip().lower() or "licence",
+            label=row.get("label", set_id).strip(),
+            level=int(row.get("level", "0") or 0),
+            question_ids=ids,
+            description=row.get("description", "").strip(),
+        )
+    if not sets:
+        raise ValueError(f"quiz sets file is empty: {file_path}")
+    return sets
+
+
 def normalize_categories(categories: Any) -> Optional[Sequence[str]]:
     """Return a canonical category filter, or None for 'all'."""
     if categories is None:
@@ -177,6 +226,11 @@ def normalize_categories(categories: Any) -> Optional[Sequence[str]]:
 
 def normalize_config(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     conf = dict(config) if config else {}
+    set_id = conf.get("set")
+    if set_id is not None:
+        set_id = str(set_id).strip()
+        if not set_id:
+            raise ValueError("set must not be empty")
     difficulty_raw = conf.get("difficulty", DEFAULT_DIFFICULTY)
     if isinstance(difficulty_raw, bool):
         difficulty_raw = int(difficulty_raw)
@@ -194,10 +248,14 @@ def normalize_config(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if difficulty < 0 or difficulty > 3:
         raise ValueError("difficulty must be 0 (all), 1, 2 or 3")
     try:
-        question_count = int(conf.get("question_count", DEFAULT_QUESTION_COUNT))
+        # In set mode the curated set length is used unless a count is given.
+        if set_id and conf.get("question_count") is None:
+            question_count: Optional[int] = None
+        else:
+            question_count = int(conf.get("question_count", DEFAULT_QUESTION_COUNT))
     except (TypeError, ValueError) as error:
         raise ValueError(f"invalid question_count {conf.get('question_count')!r}") from error
-    if question_count <= 0:
+    if question_count is not None and question_count <= 0:
         raise ValueError("question_count must be positive")
     try:
         session_seconds = float(conf.get("session_seconds", DEFAULT_SESSION_SECONDS))
@@ -215,7 +273,9 @@ def normalize_config(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if isinstance(with_answers, str):
         with_answers = with_answers.strip().lower() not in ("0", "false", "no", "off")
     questions_path = conf.get("questions_path")
+    sets_path = conf.get("sets_path")
     return {
+        "set": set_id,
         "question_count": question_count,
         "difficulty": difficulty,
         "categories": normalize_categories(conf.get("categories")),
@@ -223,6 +283,7 @@ def normalize_config(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         "seed": seed,
         "with_answers": bool(with_answers),
         "questions_path": questions_path,
+        "sets_path": sets_path,
     }
 
 
@@ -270,15 +331,46 @@ def build_session(config: Optional[Dict[str, Any]] = None,
                   questions_path: Optional[str | Path] = None) -> Dict[str, Any]:
     """Create one quiz session from the question bank.
 
-    Deterministic for a given seed: the sample, the question order and the
-    per-question option shuffle always come out the same.
+    Without ``set`` the session is a seeded sample filtered by difficulty and
+    category.  With ``set`` (a quiz set id) the curated question list from
+    ``quiz_sets.csv`` is used in order; an explicit ``question_count`` samples
+    a smaller seeded subset.  Deterministic for a given seed: the sample, the
+    question order and the per-question option shuffle always come out the
+    same.
     """
     conf = normalize_config(config)
     questions = load_questions(questions_path or conf.get("questions_path"))
-    candidates = filter_questions(questions, conf["difficulty"], conf["categories"])
     rng = random.Random(conf["seed"])
-    count = min(conf["question_count"], len(candidates))
-    sampled = rng.sample(candidates, count)
+
+    set_meta: Optional[Dict[str, Any]] = None
+    if conf["set"]:
+        quiz_sets = load_quiz_sets(conf.get("sets_path"))
+        quiz_set = quiz_sets.get(conf["set"])
+        if quiz_set is None:
+            raise ValueError(
+                f"unknown quiz set {conf['set']!r}; available sets: "
+                f"{', '.join(sorted(quiz_sets))}"
+            )
+        by_id = {question.id: question for question in questions}
+        selected = [by_id[question_id] for question_id in quiz_set.question_ids
+                    if question_id in by_id]
+        # tolerate a curated set that has aged against the bank
+        if not selected:
+            raise ValueError(f"quiz set {conf['set']!r} has no questions available")
+        if conf["question_count"] is None or conf["question_count"] >= len(selected):
+            sampled = selected
+        else:
+            sampled = rng.sample(selected, conf["question_count"])
+        set_meta = {
+            "set": quiz_set.set_id,
+            "set_label": quiz_set.label,
+            "set_scope": quiz_set.scope,
+            "set_level": quiz_set.level,
+        }
+    else:
+        candidates = filter_questions(questions, conf["difficulty"], conf["categories"])
+        count = min(conf["question_count"] or len(candidates), len(candidates))
+        sampled = rng.sample(candidates, count)
 
     session_questions: List[Dict[str, Any]] = []
     max_points = 0
@@ -291,17 +383,21 @@ def build_session(config: Optional[Dict[str, Any]] = None,
         )
         max_points += PER_LEVEL_POINTS[question.difficulty] + TIME_BONUS_MAX[question.difficulty]
 
+    session_config: Dict[str, Any] = {
+        "question_count": len(sampled),
+        "difficulty": conf["difficulty"],
+        "categories": list(conf["categories"]) if conf["categories"] else [],
+        "session_seconds": conf["session_seconds"],
+        "seed": conf["seed"],
+        "with_answers": conf["with_answers"],
+    }
+    if set_meta:
+        session_config.update(set_meta)
+
     return {
         "session_id": _session_id(conf["seed"]),
-        "config": {
-            "question_count": count,
-            "difficulty": conf["difficulty"],
-            "categories": list(conf["categories"]) if conf["categories"] else [],
-            "session_seconds": conf["session_seconds"],
-            "seed": conf["seed"],
-            "with_answers": conf["with_answers"],
-        },
-        "question_count": count,
+        "config": session_config,
+        "question_count": len(sampled),
         "session_seconds": conf["session_seconds"],
         "points": {
             "per_level": dict(PER_LEVEL_POINTS),
@@ -537,6 +633,11 @@ def parser() -> argparse.ArgumentParser:
                                       "write one JSON response on stdout")
     argument_parser.add_argument("--session", action="store_true",
                                  help="print a generated quiz session as JSON and exit")
+    argument_parser.add_argument("--sets", action="store_true",
+                                 help="list the prepared question sets as JSON and exit")
+    argument_parser.add_argument("--set", default=None,
+                                 help="use a prepared question set by id instead of a random filter "
+                                      "(see --sets)")
     argument_parser.add_argument("--html", action="store_true",
                                  help="generate the GUI page with the session embedded")
     argument_parser.add_argument("--output", default=None,
@@ -570,6 +671,8 @@ def _cli_config(args: argparse.Namespace) -> Dict[str, Any]:
         "session_seconds": args.seconds,
         "seed": args.seed,
     }
+    if args.set:
+        config["set"] = args.set
     if args.questions_file:
         config["questions_path"] = args.questions_file
     return config
@@ -584,6 +687,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "inputs": [
                 {"key": "action", "type": "string",
                  "label": "new_session | score", "required": True},
+                {"key": "set", "type": "string",
+                 "label": "Prepared set id (licence or sponsor exam)", "required": False},
                 {"key": "question_count", "type": "integer",
                  "label": "Questions per session", "required": False},
                 {"key": "difficulty", "type": "integer",
@@ -596,6 +701,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                  "label": "Reproducible session seed", "required": False},
             ],
         }, sys.stdout)
+        sys.stdout.write("\n")
+        return 0
+
+    if args.sets:
+        try:
+            quiz_sets = load_quiz_sets(None)
+        except ValueError as error:
+            json.dump({"error": str(error)}, sys.stdout)
+            sys.stdout.write("\n")
+            return 1
+        json.dump({
+            "sets": [
+                {
+                    "set_id": quiz_set.set_id,
+                    "scope": quiz_set.scope,
+                    "label": quiz_set.label,
+                    "level": quiz_set.level,
+                    "question_count": len(quiz_set.question_ids),
+                    "description": quiz_set.description,
+                }
+                for quiz_set in quiz_sets.values()
+            ]
+        }, sys.stdout, indent=2)
         sys.stdout.write("\n")
         return 0
 

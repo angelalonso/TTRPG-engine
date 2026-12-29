@@ -379,6 +379,7 @@ function activate() {
     categoryLabel(),
     PLANNED + "s per question"
   ];
+  if (CFG.set_label) introConfig.unshift(CFG.set_label);
   el("intro-config").textContent = introConfig.join("  ·  ");
 }
 

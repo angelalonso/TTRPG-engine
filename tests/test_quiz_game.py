@@ -214,6 +214,87 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual(result["summary"]["missed"], 5)
 
 
+class SetsTests(unittest.TestCase):
+    LICENCE_SETS = (
+        "license_national_b", "license_national_a", "license_international_c",
+        "license_international_b", "license_international_a",
+    )
+    SPONSOR_SETS = (
+        "sponsor_local", "sponsor_regional", "sponsor_national",
+        "sponsor_international",
+    )
+
+    def test_all_nine_sets_load(self):
+        quiz_sets = qg.load_quiz_sets()
+        self.assertEqual(
+            set(quiz_sets),
+            set(self.LICENCE_SETS) | set(self.SPONSOR_SETS),
+        )
+
+    def test_every_set_question_id_exists_in_bank(self):
+        quiz_sets = qg.load_quiz_sets()
+        bank_ids = {q.id for q in qg.load_questions(BANK)}
+        missing = {
+            set_id: [qid for qid in quiz_set.question_ids if qid not in bank_ids]
+            for set_id, quiz_set in quiz_sets.items()
+        }
+        self.assertEqual({k: v for k, v in missing.items() if v}, {})
+
+    def test_licence_sets_have_20_questions(self):
+        quiz_sets = qg.load_quiz_sets()
+        for set_id in self.LICENCE_SETS:
+            self.assertEqual(len(quiz_sets[set_id].question_ids), 20, set_id)
+
+    def test_sponsor_sets_have_3_questions(self):
+        quiz_sets = qg.load_quiz_sets()
+        for set_id in self.SPONSOR_SETS:
+            self.assertEqual(len(quiz_sets[set_id].question_ids), 3, set_id)
+
+    def test_licence_difficulty_rises_with_tier(self):
+        quiz_sets = qg.load_quiz_sets()
+        bank = qg.load_questions(BANK)
+        by_id = {q.id: q for q in bank}
+        averages = []
+        for set_id in self.LICENCE_SETS:
+            diffs = [by_id[qid].difficulty for qid in quiz_sets[set_id].question_ids]
+            averages.append(sum(diffs) / len(diffs))
+        for lower, higher in zip(averages, averages[1:]):
+            self.assertLess(lower, higher)
+
+    def test_build_session_from_set_uses_curated_ids_in_order(self):
+        session = qg.build_session({"set": "license_national_a", "seed": 7})
+        self.assertEqual(
+            [q["id"] for q in session["questions"]],
+            list(qg.load_quiz_sets()["license_national_a"].question_ids),
+        )
+        self.assertEqual(session["config"]["set_label"],
+                         "Motorsport UK National A (Race)")
+        self.assertEqual(session["config"]["set_scope"], "licence")
+
+    def test_set_session_is_deterministic(self):
+        first = qg.build_session({"set": "sponsor_national", "seed": 3})
+        second = qg.build_session({"set": "sponsor_national", "seed": 3})
+        self.assertEqual(first, second)
+
+    def test_set_with_smaller_count_samples_subset(self):
+        session = qg.build_session({"set": "license_national_a", "question_count": 5, "seed": 4})
+        self.assertEqual(len(session["questions"]), 5)
+        set_ids = set(qg.load_quiz_sets()["license_national_a"].question_ids)
+        self.assertTrue({q["id"] for q in session["questions"]} <= set_ids)
+
+    def test_unknown_set_is_rejected(self):
+        with self.assertRaises(ValueError):
+            qg.build_session({"set": "license_mega"})
+
+    def test_sets_cli_lists_json(self):
+        result = subprocess.run(
+            [sys.executable, str(PLUGIN), "--sets"],
+            text=True, capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(len(payload["sets"]), 9)
+
+
 class ProtocolTests(unittest.TestCase):
     def run_plugin(self, request):
         return subprocess.run(
