@@ -1136,14 +1136,16 @@ function drawWorld() {
     }
   }
   // track-day cones marking where to brake and where to turn in (on the
-  // outside of the road) and the apex (on the inside, off the track).
+  // outside of the road) and the apex (on the inside, off the track), one
+  // car's width beyond the kerb so they sit clear of the racing surface.
   // Seen from directly above each cone is concentric orange/white rings.
+  const coneDist = halfW + kerbW + 2 * G.car_half_width;
   const coneAt = (s, side) => {
     const [px, py] = pathPoint(Math.max(-40, s));
     const [nx, ny] = outNormal(s);
     const sign = side === "inside" ? -1 : 1;
-    const cx = px + nx * sign * (halfW + kerbW + 0.3);
-    const cy = py + ny * sign * (halfW + kerbW + 0.3);
+    const cx = px + nx * sign * coneDist;
+    const cy = py + ny * sign * coneDist;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.fillStyle = "#f2efe6";           // white base ring
@@ -1158,21 +1160,6 @@ function drawWorld() {
   coneAt(line.s_ti, "outside");
   coneAt(line.s_apex, "inside");
   ctx.restore();
-
-  // painted chevrons pointing into the corner
-  ctx.fillStyle = "rgba(246,242,230,0.8)";
-  for (const cx of [L1 - 28, L1 - 20]) {
-    const tipY = dir * 4.2, baseY = dir * 0.8;
-    const [ax, ay] = toScreen(cx, tipY);
-    const [bx1, by1] = toScreen(cx - 2.2, baseY);
-    const [bx2, by2] = toScreen(cx + 2.2, baseY);
-    ctx.beginPath();
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(bx1, by1);
-    ctx.lineTo(bx2, by2);
-    ctx.closePath();
-    ctx.fill();
-  }
 }
 
 function drawSkidMarks() {
@@ -1278,6 +1265,7 @@ function drawTireDebug() {
   }
   // turn indicator: how much the car is being rotated right now, and the
   // actual road-wheel steering as a percentage of full lock
+  const vSpeed = Math.hypot(car.vx, car.vy);
   const yawRate = car.omega * 180 / Math.PI;          // deg/s, + = right
   const steerPct = lastInputs[2] * 100
     / (1 + Math.pow(vSpeed / P.steer_speed, 2));

@@ -604,6 +604,15 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertNotIn("markers painted across the road", page)
         self.assertIn("Brake and turn in at the cones, power out at the apex.",
                       page)
+        # the cones sit one car's width beyond the kerb, clear of the surface
+        self.assertIn(
+            "const coneDist = halfW + kerbW + 2 * G.car_half_width;", page)
+        # no corner arrows painted on the road any more
+        self.assertNotIn("painted chevrons", page)
+        # the debug overlay (D) must not reference undefined variables: the
+        # turn indicator once threw on vSpeed and froze the whole game loop
+        debug_body = page.split("function drawTireDebug")[1].split("\nfunction ")[0]
+        self.assertIn("const vSpeed = Math.hypot(car.vx, car.vy);", debug_body)
 
     def test_cli_scripted_run(self):
         out = subprocess.run(
