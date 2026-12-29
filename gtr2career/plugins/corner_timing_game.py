@@ -105,6 +105,11 @@ DEFAULT_PARAMS: Dict[str, Any] = {
     "grass_rolling": 0.10,   # rolling resistance on grass (asphalt: 0.015)
     "max_duration": 35.0,    # failsafe timeout for one attempt
     "random_examples": True,  # pick one of the 50 tuned examples each try
+    # the game mode the plugin instance runs (set by the host before the
+    # start; the page shows exactly this one mode):
+    #   free | rookie | amateur | pro | ace | legend | endurance
+    # rookie = cones beside the road, 5 tries, any finish passes
+    "mode": "rookie",
     # the difficulty levels of the small game: cones further from the road
     # are harder to judge, fewer tries per corner, and the finish must be
     # within the given seconds of the machine's best time (None = any
@@ -1483,6 +1488,9 @@ def response_for(request: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("payload must be an object")
     plan = payload.get("plan") or {}
+    params = dict(payload.get("params") or {})
+    if payload.get("mode"):
+        params["mode"] = payload["mode"]
     game = run_scripted(
         direction=int(plan.get("direction", 1)),
         brake_offset=float(plan.get("brake_offset", 0.0)),
@@ -1491,7 +1499,7 @@ def response_for(request: Dict[str, Any]) -> Dict[str, Any]:
         straight_in=float(plan.get("straight_in", 220.0)),
         corner_radius=float(plan.get("corner_radius", 60.0)),
         corner_deg=float(plan.get("corner_deg", 100.0)),
-        params=payload.get("params") or None,
+        params=params or None,
     )
     return {
         "protocol_version": PROTOCOL_VERSION,
@@ -1499,7 +1507,7 @@ def response_for(request: Dict[str, Any]) -> Dict[str, Any]:
         "result_schema_version": RESULT_SCHEMA_VERSION,
         "results": [
             {"id": "attempt", "value": game.state(), "label": "Scripted attempt"},
-            {"id": "params", "value": {**DEFAULT_PARAMS, **(payload.get("params") or {})},
+            {"id": "params", "value": {**DEFAULT_PARAMS, **params},
              "label": "Game/track"},
         ],
     }
@@ -1519,6 +1527,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="print the game/vehicle parameters as JSON and exit")
     parser.add_argument("--html", action="store_true",
                         help="generate the GUI page with the scenario embedded")
+    parser.add_argument("--mode", default=None,
+                        help="game mode for the GUI page: free | rookie | "
+                             "amateur | pro | ace | legend | endurance")
     parser.add_argument("--output", default=None,
                         help="write the GUI page to this file instead of stdout")
     parser.add_argument("--open", action="store_true",
@@ -1532,6 +1543,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             "plugin_id": PLUGIN_ID,
             "inputs": [
                 {"key": "params", "type": "object", "label": "Game/track overrides", "required": False},
+                {"key": "mode", "type": "string",
+                 "label": "free | rookie | amateur | pro | ace | legend | endurance",
+                 "required": False},
                 {"key": "plan", "type": "object",
                  "label": "direction, brake_offset, turn_offset, power_offset", "required": False},
             ],
@@ -1559,7 +1573,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
 
     if args.html:
-        return write_gui_page(None, Path(args.output) if args.output else None, args.open)
+        params = {"mode": args.mode} if args.mode else None
+        return write_gui_page(params, Path(args.output) if args.output else None, args.open)
 
     if args.scripted is not None:
         plan: Dict[str, Any] = {}

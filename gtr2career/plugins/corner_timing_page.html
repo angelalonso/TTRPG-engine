@@ -52,11 +52,10 @@
   <footer class="hint">
     <b>SPACE / ENTER</b> brake → turn → power (one press each) &nbsp; <b>A</b> autopilot &nbsp;
     <b>R</b> new attempt &nbsp; <b>D</b> debug (tyres, vectors, turn)<br>
-    <b>1-5</b> difficulty (cones further out, fewer tries, tighter time) &nbsp;
-    <b>E</b> endurance (20 corners, one try) &nbsp; <b>F</b> free practice<br>
-    Brake and turn in at the cones, power out at the apex.
-    Fully off the asphalt ends the run; the verdict shows at the finish line
-    past the exit straight. Kerbs mark the road edge through the corner.
+    Mode: <b id="modeHint">FREE</b> — brake and turn in at the cones, power
+    out at the apex. Fully off the asphalt ends the run; the verdict shows
+    at the finish line past the exit straight. Kerbs mark the road edge
+    through the corner.
   </footer>
 <script type="application/json" id="scenario">__SCENARIO_JSON__</script>
 <script>
@@ -431,7 +430,8 @@ function newAttempt(advance) {
 }
 
 // ---- game modes: five difficulty levels plus an endurance run -------------
-// mode: null = free practice, 0..4 = level index, "endurance"
+// mode: null = free practice, 0..4 = level index, "endurance". The plugin
+// instance is configured with exactly one mode (G.mode) before the start.
 let mode = null;
 let triesLeft = 0;
 let cornersPassed = 0;
@@ -445,19 +445,28 @@ function modeCfg() {
   return null;
 }
 
-function startRun() {
-  // (re)start the current mode's sequence from its first corner
+function applyMode(m) {
+  // select the configured mode and reset its run state (no attempt started)
+  mode = m;
   cornersPassed = 0; enduranceDone = 0; enduranceTime = 0.0;
   runOver = false; runOverMsg = "";
   poolIdx = 0;
   const cfg = modeCfg();
   triesLeft = cfg && cfg.tries ? cfg.tries : 0;
+}
+
+function startRun() {
+  // (re)start the current mode's sequence from its first corner
+  applyMode(mode);
   newAttempt(false);
 }
 
-function setMode(m) {
-  mode = m;
-  startRun();
+function initialMode() {
+  // the mode the host configured for this plugin instance
+  const table = { free: null, rookie: 0, amateur: 1, pro: 2,
+                  ace: 3, legend: 4, endurance: "endurance" };
+  const m = G.mode;
+  return (m && Object.prototype.hasOwnProperty.call(table, m)) ? table[m] : null;
 }
 
 function judgeAttempt(v) {
@@ -1558,15 +1567,6 @@ window.addEventListener("keydown", (e) => {
   } else if (e.code === "KeyA") {
     autopilot = !autopilot;
     if (autopilot && phase === "ready") press();
-  } else if (e.code.startsWith("Digit")) {
-    // difficulty levels 1-5 (0 = free practice)
-    const n = Number(e.code.slice(5));
-    if (n >= 1 && n <= 5) setMode(n - 1);
-    else if (n === 0) setMode(null);
-  } else if (e.code === "KeyE") {
-    setMode("endurance");
-  } else if (e.code === "KeyF") {
-    setMode(null);
   }
 });
 
@@ -1586,8 +1586,12 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 (function initialLayout() {
-  // the ready screen shows the first corner of the pool (the attempt cycle
-  // starts there too)
+  // the plugin instance runs exactly the configured mode: apply it before
+  // the first attempt, then show the ready screen at the first corner
+  applyMode(initialMode());
+  const cfg = modeCfg();
+  const hint = document.getElementById("modeHint");
+  if (hint) hint.textContent = cfg ? cfg.name : "FREE";
   const pool = G.corner_pool;
   const first = (pool && pool.length && !G.straight_in) ? pool[0] : null;
   layoutTrack(first ? first.corner_dir

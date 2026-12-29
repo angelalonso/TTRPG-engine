@@ -659,8 +659,8 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertIn('coneAt(line.s_ti, "outside")', page)
         self.assertIn('coneAt(line.s_apex, "inside")', page)
         self.assertNotIn("markers painted across the road", page)
-        self.assertIn("Brake and turn in at the cones, power out at the apex.",
-                      page)
+        self.assertIn("brake and turn in at the cones", page)
+        self.assertIn('id="modeHint"', page)
         # the action prompt lives on the canvas below the car and says what
         # to press next; the old top-left Phase readout is gone
         self.assertIn("function drawActionPrompt", page)
@@ -668,7 +668,8 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertIn("Press SPACE to TURN", page)
         self.assertIn("Press SPACE to ACCELERATE", page)
         self.assertNotIn('class="k">Phase<', page)
-        # difficulty levels + endurance mode ship with the scenario
+        # difficulty levels + endurance mode ship with the scenario, and the
+        # plugin instance runs exactly the one configured mode (rookie)
         levels = scenario["game"]["levels"]
         self.assertEqual([l["name"] for l in levels],
                          ["ROOKIE", "AMATEUR", "PRO", "ACE", "LEGEND"])
@@ -676,11 +677,18 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertEqual(levels[-1]["tries"], 1)    # legend: one try per corner
         self.assertLess(levels[0]["cone_dist"], levels[-1]["cone_dist"])
         self.assertEqual(scenario["game"]["endurance"]["corners"], 20)
-        # mode machinery in the page: level keys, endurance, run-over state
-        self.assertIn("function setMode", page)
-        self.assertIn('setMode("endurance")', page)
-        self.assertIn("function judgeAttempt", page)
-        self.assertIn("function advanceAfterAttempt", page)
+        self.assertEqual(scenario["game"]["mode"], "rookie")
+        # endurance mode comes from the mode parameter
+        page_e = ctg.minigame_html({"mode": "endurance"})
+        scenario_e = json.loads(page_e.split(
+            '<script type="application/json" id="scenario">')[1].split("</script>")[0])
+        self.assertEqual(scenario_e["game"]["mode"], "endurance")
+        # mode machinery in the page: the configured mode is applied at load
+        # and the mode is not switchable at runtime
+        self.assertIn("function initialMode", page)
+        self.assertIn("applyMode(initialMode())", page)
+        self.assertNotIn('setMode("endurance")', page)
+        self.assertNotIn("e.code.startsWith", page)
         self.assertIn("RUN OVER", page)
         # the status word replaced the brake/turn-in countdowns
         self.assertNotIn('"Corner in"', page)
