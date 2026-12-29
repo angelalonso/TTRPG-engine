@@ -13,20 +13,38 @@ BANK = Path(__file__).parents[1] / "gtr2career" / "quiz_questions.csv"
 
 
 class BankTests(unittest.TestCase):
-    def test_bank_loads_200_questions(self):
+    def test_bank_loads_300_questions(self):
         questions = qg.load_questions(BANK)
-        self.assertEqual(len(questions), 200)
-        self.assertEqual(len({q.id for q in questions}), 200)
+        self.assertEqual(len(questions), 300)
+        self.assertEqual(len({q.id for q in questions}), 300)
 
     def test_bank_covers_all_categories_and_levels(self):
         questions = qg.load_questions(BANK)
         by_category = {}
         for question in questions:
             by_category.setdefault(question.category, []).append(question)
+        expected_sizes = {
+            "history": 25, "rules": 40, "driving": 39, "dynamics": 40,
+            "engine": 39, "chassis": 39, "safety": 39, "electronics": 39,
+        }
         self.assertEqual(set(by_category), set(qg.VALID_CATEGORIES))
-        for category in qg.VALID_CATEGORIES:
-            self.assertEqual(len(by_category[category]), 25, category)
+        for category, size in expected_sizes.items():
+            self.assertEqual(len(by_category[category]), size, category)
         self.assertEqual({q.difficulty for q in questions}, {1, 2, 3})
+
+    def test_every_non_history_category_has_all_difficulty_levels(self):
+        questions = qg.load_questions(BANK)
+        for category in qg.VALID_CATEGORIES:
+            if category == "history":
+                continue
+            levels = {q.difficulty for q in questions if q.category == category}
+            self.assertEqual(levels, {1, 2, 3}, category)
+
+    def test_answer_letters_are_evenly_distributed(self):
+        questions = qg.load_questions(BANK)
+        # the shuffle-rotation keeps the bank balanced across the letters
+        letters = [q.answer for q in questions]
+        self.assertEqual({letters.count(i) for i in range(4)}, {75})
 
     def test_every_question_has_four_distinct_options(self):
         questions = qg.load_questions(BANK)
