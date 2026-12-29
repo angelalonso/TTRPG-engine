@@ -63,7 +63,8 @@ RESULT_SCHEMA_VERSION = 1
 # the randomiser for that dimension.
 DEFAULT_PARAMS: Dict[str, Any] = {
     "road_width": 24.0,      # metres of asphalt
-    "car_half_width": 0.9,   # the run ends once the whole car is off the road
+    "car_half_width": 0.9,   # visual car half-width (wheels use the real
+                             # track_width / axle geometry for the off test)
     "straight_in": 220.0,    # approach straight length (metres)
     "straight_in_min": 160.0,
     "straight_in_max": 260.0,
@@ -80,8 +81,10 @@ DEFAULT_PARAMS: Dict[str, Any] = {
     "apex_tolerance": 0.8,   # how close the perfect apex must kiss the inside
     "steer_ramp": 30.0,      # steering ramp length in metres (in and out)
     "trail_seconds": 1.2,    # brake fade time after the turn-in press
-    "finish_line_dist": 92.0,  # finish line: this far past the arc end
-                               # (~5-6 car lengths past the old 60 m point)
+    "finish_line_dist": 135.0,  # finish line: this far past the arc end, so
+                                # the perfect line has long enough straight to
+                                # run out to the outside exit kerb (+12) and
+                                # straighten before the verdict shows
     "grass_mu": 0.5,         # grip multiplier on grass: 50% less grip
     "grass_rolling": 0.10,   # rolling resistance on grass (asphalt: 0.015)
     "max_duration": 35.0,    # failsafe timeout for one attempt
@@ -92,7 +95,7 @@ DEFAULT_PARAMS: Dict[str, Any] = {
     # of the straight. Only exit oversteer keeps the wheel working (to catch
     # the slide), and the release is eased over a short straight stretch so
     # the car finishes aligning smoothly instead of snapping straight.
-    "exit_align_deg": 1.5,   # yaw error to the exit straight that counts as aligned
+    "exit_align_deg": 0.5,   # yaw error to the exit straight that counts as aligned
     "exit_stop_len": 12.0,   # straight-line distance (m) to unwind the wheel
 }
 
@@ -103,15 +106,15 @@ PINNED_LINE: Dict[str, Any] = {
     's_apex': 272.3598775598299,
     's_steer_peak': 210.18076571675238,
     's_exit': 402.71975511965977,
-    'steer_max': 0.0627378343,
+    'steer_max': 0.0636,
     'steer_ramp': 30.0,
     'unwind_shape': 0.4,
-    'unwind_power': 0.4716659848,
-    'unwind_end': 414.71975511965977,
-    's_finish': 416.7197551196598,
+    'unwind_power': 0.6,
+    'unwind_end': 458.71975511965977,
+    's_finish': 459.7197551196598,
     'brake_dist': 37.28125,
     's_brake': 148.71874999999997,
-    'finish_time': 11.533333333333486,
+    'finish_time': 12.65,
 }
 
 EXAMPLE_CORNERS: List[Dict[str, Any]] = [
@@ -855,8 +858,6 @@ class CornerTimingGame:
         max_slip = 0.0
         max_beta = 0.0
         exit_yaw: Optional[float] = None
-        half = float(self.params["road_width"]) / 2.0
-        off_limit = half + float(self.params["car_half_width"])
         arc_len = (float(self.track["corner_radius"])
                    * math.radians(float(self.track["corner_deg"])))
         arc_start = float(self.track["straight_in"])
@@ -890,7 +891,7 @@ class CornerTimingGame:
                 exit_off = off
                 exit_yaw = math.degrees(wrap_angle(self.car.yaw - self.exit_yaw))
             final_off = off
-            if self.road_distance(self.car) > off_limit:
+            if self.all_wheels_off():
                 survived = False
             if self.phase == "done":
                 break
@@ -938,9 +939,11 @@ class CornerTimingGame:
 
         dist = self.road_distance()
         self.min_distance = min(self.min_distance, dist)
-        half = float(p["road_width"]) / 2.0
-        on_surface = dist <= half
-        fully_off = dist > half + float(p["car_half_width"])
+        on_surface = self.wheels_on_asphalt() > 0  # grip while any wheel is on
+        # the car is only "out of track" once all four wheels are off the
+        # asphalt - with a couple of wheels still on it is still racing (and
+        # can ride the kerbs / the outside line rather than being thrown off)
+        fully_off = not on_surface
         # grass: 50% less grip and much higher rolling resistance
         self.car.params["mu"] = self.base_mu * (
             1.0 if on_surface else float(p["grass_mu"]))
@@ -1132,11 +1135,9 @@ class CornerTimingGame:
         return x * self.exit_dir[0] + y * self.exit_dir[1] > 0.0
 
     # ---------------------------------------------------------- geometry
-    def road_distance(self, car=None) -> float:
-        """Distance from a car centre to the road centreline."""
+    def road_distance_at(self, x: float, y: float) -> float:
+        """Distance from a point to the road centreline (the wheels use this)."""
         p = self.params
-        car = car if car is not None else self.car
-        x, y = car.x, car.y
         d = self.direction
         A = math.radians(float(self.track["corner_deg"]))
         L1, R = float(self.track["straight_in"]), float(self.track["corner_radius"])
@@ -1156,6 +1157,38 @@ class CornerTimingGame:
         else:
             d_arc = min(math.hypot(x - L1, y), math.hypot(x - ex, y - ey))
         return min(d_in, d_arc, d_out)
+
+    def road_distance(self, car=None) -> float:
+        """Distance from a car centre to the road centreline."""
+        car = car if car is not None else self.car
+        return self.road_distance_at(car.x, car.y)
+
+    def wheel_positions(self, car=None) -> List[Tuple[float, float]]:
+        """World positions of the four wheel contact points: the axle track
+        (``track_width``) either side of the CG, the front axle ``lf`` ahead
+        and the rear axle ``lr`` behind, rotated by the car heading."""
+        car = car if car is not None else self.car
+        cp = self.car.params if car is None else car.params
+        hw = float(cp["track_width"]) / 2.0
+        lf, lr = float(cp["lf"]), float(cp["lr"])
+        c, s = math.cos(car.yaw), math.sin(car.yaw)
+        return [
+            (car.x + c * lf - s * hw, car.y + s * lf + c * hw),  # front-left
+            (car.x + c * lf + s * hw, car.y + s * lf - c * hw),  # front-right
+            (car.x - c * lr - s * hw, car.y - s * lr + c * hw),  # rear-left
+            (car.x - c * lr + s * hw, car.y - s * lr - c * hw),  # rear-right
+        ]
+
+    def wheels_on_asphalt(self) -> int:
+        """How many of the four wheels are still on the asphalt."""
+        half = float(self.params["road_width"]) / 2.0
+        return sum(1 for wx, wy in self.wheel_positions()
+                   if self.road_distance_at(wx, wy) <= half)
+
+    def all_wheels_off(self) -> bool:
+        """True once every one of the four wheels has left the asphalt."""
+        return self.wheels_on_asphalt() == 0
+
 
     def kerb_zones(self) -> List[Dict[str, Any]]:
         """Kerb ("piano") strips along the road border where the line runs

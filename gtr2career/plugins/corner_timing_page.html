@@ -206,6 +206,30 @@ function roadDistance(x, y) {
   return Math.min(dIn, dArc, dOut);
 }
 
+function wheelPositions(c) {
+  // world positions of the four wheel contact points: the axle track either
+  // side of the CG, the front axle lf ahead and the rear axle lr behind,
+  // rotated by the car heading (mirrors the Python game core)
+  const hw = P.track_width / 2;
+  const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
+  return [
+    [c.x + cs * P.lf - sn * hw, c.y + sn * P.lf + cs * hw], // front-left
+    [c.x + cs * P.lf + sn * hw, c.y + sn * P.lf - cs * hw], // front-right
+    [c.x - cs * P.lr - sn * hw, c.y - sn * P.lr + cs * hw], // rear-left
+    [c.x - cs * P.lr + sn * hw, c.y - sn * P.lr - cs * hw], // rear-right
+  ];
+}
+
+function wheelsOnAsphalt() {
+  // how many of the four wheels are still on the asphalt
+  const half = G.road_width / 2;
+  let on = 0;
+  for (const [wx, wy] of wheelPositions(car)) {
+    if (roadDistance(wx, wy) <= half) on += 1;
+  }
+  return on;
+}
+
 function pastArcEnd(x, y) {
   // only counts once the car has actually rounded the corner: for corner
   // angles past 90 deg the exit direction points back towards the approach,
@@ -734,7 +758,6 @@ function runManeuver() {
   let exitOff = null, finalOff = null, exitYawErr = null;
   let maxGrip = 0, maxSlip = 0, maxBeta = 0;
   let guard = 40 * 60;
-  const offLimit = G.road_width / 2 + G.car_half_width;
   const arcStart = L1, arcEnd = L1 + R * A;
   while (verdict === null && guard-- > 0) {
     const prog = pathProgressFor(car);
@@ -754,7 +777,7 @@ function runManeuver() {
       exitYawErr = wrapAngle(car.yaw - exitYaw) * 180 / Math.PI;
     }
     finalOff = off;
-    if (roadDistance(car.x, car.y) > offLimit) survived = false;
+    if (wheelsOnAsphalt() === 0) survived = false;
     if (phase === "done") break;
   }
   autopilot = autoWas;
@@ -882,10 +905,13 @@ function gameStep(dt) {
   lastInputs = [th, br, st];
   stepCar(car, dt, th, br, st);
   const dist = roadDistance(car.x, car.y);
-  const half = G.road_width / 2;
-  const fullyOff = dist > half + G.car_half_width;
-  surfaceMu = dist <= half ? 1.0 : G.grass_mu;
-  surfaceRoll = dist <= half ? P.rolling_friction : G.grass_rolling;
+  const onSurface = wheelsOnAsphalt() > 0;  // grip while any wheel is on
+  // the car is only "out of track" once all four wheels are off the asphalt
+  // - with a couple of wheels still on it is still racing (and can ride the
+  // kerbs / the outside line rather than being thrown off)
+  const fullyOff = !onSurface;
+  surfaceMu = onSurface ? 1.0 : G.grass_mu;
+  surfaceRoll = onSurface ? P.rolling_friction : G.grass_rolling;
   const off = signedOffsetFor(car);
   offsetMin = Math.min(offsetMin, off);
   offsetMax = Math.max(offsetMax, off);
