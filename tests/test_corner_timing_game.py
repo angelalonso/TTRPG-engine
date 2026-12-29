@@ -91,8 +91,9 @@ def turn_in_response(direction=1):
     """Press at the exact turn-in line and measure the immediate response.
 
     Returns the actual road-wheel steering as a fraction of full lock on
-    the first turn-in step, plus the time to 1 degree of yaw and 0.2 m of
-    lateral movement after the turn-in press.
+    the first turn-in step, the peak fraction reached while turning in,
+    plus the time to 1 degree of yaw and 0.2 m of lateral movement after
+    the turn-in press.
     """
     game = ctg.CornerTimingGame(dict(PINNED))
     game.reset(direction=direction)
@@ -108,22 +109,65 @@ def turn_in_response(direction=1):
         game.step(DT)
     y0, yaw0, t0 = game.car.y, game.car.yaw, game.t
     lock = None
+    peak_lock = 0.0
     events = {}
     while game.phase == "turn" and game.t - t0 < 1.5:
         game.step(DT)
+        speed = math.hypot(game.car.vx, game.car.vy)
+        raw = game.last_inputs[2]
+        current = abs(
+            raw / (1.0 + (speed / ctg.CAR_PARAMS["steer_speed"]) ** 2))
         if lock is None:
-            speed = math.hypot(game.car.vx, game.car.vy)
-            raw = game.last_inputs[2]
             lock = raw / (1.0 + (speed / ctg.CAR_PARAMS["steer_speed"]) ** 2)
+        peak_lock = max(peak_lock, current)
         dt = game.t - t0
         yaw = abs(ctg.wrap_angle(game.car.yaw - yaw0))
         if "yaw1" not in events and yaw >= math.radians(1.0):
             events["yaw1"] = dt
         if "lat02" not in events and abs(game.car.y - y0) >= 0.2:
             events["lat02"] = dt
-        if "yaw1" in events and "lat02" in events:
+    return lock, peak_lock, events
+
+
+def turn_in_press_response(direction=1, turn_offset=0.0):
+    """Press turn-in shifted from the ideal line and record where the car
+    actually starts steering and yawing, relative to that press."""
+    game = ctg.CornerTimingGame(dict(PINNED))
+    game.reset(direction=direction)
+    line = game.line
+    while game.phase == "flat":
+        if game._path_progress_for(game.car) >= line["s_brake"]:
+            game.press()
+        game.step(DT)
+    while game.phase == "brake":
+        progress = game._path_progress_for(game.car)
+        if progress >= line["s_ti"] - turn_offset:
+            press_progress, press_time = progress, game.t
+            game.press()
             break
-    return lock, events
+        game.step(DT)
+    y0, yaw0 = game.car.y, game.car.yaw
+    start_progress = start_time = first_lock = yaw_progress = None
+    while game.phase == "turn" and game.t - press_time < 1.0:
+        game.step(DT)
+        progress = game._path_progress_for(game.car)
+        if start_progress is None and abs(game.last_inputs[2]) > 1e-6:
+            start_progress, start_time = progress, game.t
+            speed = math.hypot(game.car.vx, game.car.vy)
+            first_lock = abs(
+                game.last_inputs[2]
+                / (1.0 + (speed / ctg.CAR_PARAMS["steer_speed"]) ** 2))
+        yaw = abs(ctg.wrap_angle(game.car.yaw - yaw0))
+        if yaw_progress is None and yaw >= math.radians(0.5):
+            yaw_progress = progress
+    return {
+        "press_progress": press_progress,
+        "press_time": press_time,
+        "start_progress": start_progress,
+        "start_time": start_time,
+        "first_lock": first_lock,
+        "yaw_progress": yaw_progress,
+    }
 
 
 class CornerTimingGameTest(unittest.TestCase):
@@ -203,12 +247,80 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertLess(abs(m["yaw"]), 1.5)
         # steering has unwound to zero before the finish
         self.assertEqual(self.metrics["steer_samples"][-1], 0.0)
+        self.assertLess(self.line["unwind_end"], self.line["s_finish"])
+        # even a late turn-in that still wins winds out before the finish
+        late = collect_metrics(turn_offset=-20.0)
+        self.assertEqual(late["game"].verdict, "win")
+        self.assertEqual(late["steer_samples"][-1], 0.0)
 
     def test_line_is_at_the_grip_limit_without_sliding(self):
         m = self.metrics
         self.assertGreaterEqual(m["max_grip"], 0.99)
         self.assertLessEqual(m["max_slip"], 10.0)
         self.assertLessEqual(m["max_beta"], 6.0)
+
+    def test_exit_steering_stops_when_aligned_and_stable(self):
+        # once the car is effectively on the exit straight, aligned with it
+        # and gripping, the wheel stops turning and the car runs straight
+        # out instead of being steered off the inside edge of the straight.
+        # On the perfect line the stop triggers before the finish:
+        for m in (self.metrics,
+                  collect_metrics(turn_offset=-20.0)):
+            game = m["game"]
+            self.assertIsNotNone(game._exit_stop_s)
+            self.assertLess(game._exit_stop_s, self.line["s_finish"])
+            # the wheel was released to zero and never re-engaged
+            self.assertEqual(m["steer_samples"][-1], 0.0)
+            # the car finishes straight and on the outside (not hooked into
+            # the inside edge of the exit straight)
+            self.assertLess(abs(m["yaw"]), 4.0)
+            self.assertGreaterEqual(m["final_off"], 8.5)
+        # the release eases the wheel out and only starts once the car is
+        # aligned to the straight: probing while still turning through the
+        # arc leaves the scripted steering untouched
+        game = ctg.CornerTimingGame(dict(PINNED))
+        game.reset(direction=1)
+        line = game.line
+        while game.verdict is None and game.t < 30.0:
+            progress = game._path_progress_for(game.car)
+            if game.phase == "flat" and progress >= line["s_brake"]:
+                game.press()
+            elif game.phase == "brake" and progress >= line["s_ti"]:
+                game.press()
+            elif game.phase == "turn" and progress >= line["s_apex"]:
+                game.press()
+            game.step(DT)
+            if (game.phase == "power"
+                    and game._path_progress_for(game.car) >= ARC_END - 6.0):
+                break
+        carry = game._exit_stop_steer(0.4, game.car, ARC_END - 6.0)
+        self.assertAlmostEqual(carry, 0.4, delta=0.01)
+
+    def test_exit_oversteer_keeps_the_wheel(self):
+        # the only reason to keep steering on the way out is exit oversteer:
+        # an aligned car with the rear sliding holds the wheel (release
+        # paused) instead of being forced straight
+        for direction in (1, -1):
+            game = ctg.CornerTimingGame(dict(PINNED))
+            game.reset(direction=direction)
+            car = game.car
+            car.yaw = game.exit_yaw           # aligned with the straight
+            car.vx = 120.0 / 3.6
+            car.rear_slip = 12.0              # rear sliding out
+            car.front_slip = 3.0
+            car.omega = 0.0
+            kept = game._exit_stop_steer(0.4, car, ARC_END + 10.0)
+            self.assertAlmostEqual(abs(kept), 0.4, delta=0.01)
+            self.assertIsNone(game._exit_stop_s)
+            # once the rear grips again, the same aligned car starts to
+            # straighten the wheel
+            car.rear_slip = 2.0
+            car.omega = 0.1
+            started = game._exit_stop_steer(0.4, car, ARC_END + 10.0)
+            self.assertIsNotNone(game._exit_stop_s)
+            eased = game._exit_stop_steer(0.4, car, ARC_END + 10.0 + 6.0)
+            self.assertGreaterEqual(abs(eased), 0.0)
+            self.assertLess(abs(eased), 0.4 - 1e-6)
 
     def test_calibrated_line_is_fastest_feasible_candidate(self):
         perfect = run().finish_time
@@ -217,18 +329,23 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertGreater(earlier.finish_time, perfect + 0.15)
         # moving the braking point later no longer kisses the apex / pushes
         # out to the outside exit line, and too late runs off the road
-        missed = collect_metrics(brake_offset=-10.0)
+        missed = collect_metrics(brake_offset=-15.0)
+        self.assertEqual(missed["game"].verdict, "win")
         self.assertGreater(missed["apex"], -7.0)
         self.assertLess(missed["exit_off"], 7.0)
         late = run(brake_offset=-30.0)
         self.assertEqual(late.verdict, "off")
 
-    def test_steering_starts_at_5_percent_of_lock_on_the_turn_line(self):
+    def test_steering_jumps_to_10_percent_then_increases(self):
         for direction in (1, -1):
-            lock, events = turn_in_response(direction)
-            # 5% of full steering lock (not 5% of the speed-reduced raw
-            # command, which is almost no wheel angle at approach speed)
-            self.assertAlmostEqual(abs(lock), 0.05, delta=0.005)
+            lock, peak_lock, events = turn_in_response(direction)
+            # the wheel jumps straight to 10% of full steering lock (not the
+            # speed-reduced raw command, which is almost no wheel angle at
+            # approach speed) ...
+            self.assertAlmostEqual(abs(lock), 0.10, delta=0.005)
+            # ... then keeps increasing towards its peak
+            self.assertGreater(peak_lock, abs(lock) + 0.005)
+            self.assertLess(peak_lock, 0.15)
             # right corner turns right, left corner turns left
             self.assertGreater(lock * direction, 0.0)
             # the car visibly starts turning immediately, not after a
@@ -236,6 +353,34 @@ class CornerTimingGameTest(unittest.TestCase):
             # and within 0.5 s it has moved 0.2 m sideways
             self.assertLess(events["yaw1"], 0.30)
             self.assertLess(events["lat02"], 0.50)
+
+    def test_turn_in_responds_to_when_the_button_is_pressed(self):
+        # pressing early, on time or late must start the steering at that
+        # press, not wait for the fixed ideal turn-in point
+        for direction in (1, -1):
+            early = turn_in_press_response(direction, turn_offset=10.0)
+            perfect = turn_in_press_response(direction, turn_offset=0.0)
+            late = turn_in_press_response(direction, turn_offset=-10.0)
+            for response, offset in ((early, 10.0), (perfect, 0.0),
+                                     (late, -10.0)):
+                self.assertAlmostEqual(response["press_progress"],
+                                       self.line["s_ti"] - offset, delta=1.0)
+                # the wheel jumps immediately on the press (within one
+                # physics step), wherever that happens on the road
+                self.assertLess(response["start_progress"]
+                                - response["press_progress"], 1.5)
+                self.assertAlmostEqual(response["first_lock"], 0.10,
+                                       delta=0.01)
+            # pressing earlier turns the car earlier in track position and
+            # time; pressing later turns it later
+            self.assertLess(early["start_progress"],
+                            perfect["start_progress"])
+            self.assertLess(perfect["start_progress"],
+                            late["start_progress"])
+            self.assertLess(early["start_time"], perfect["start_time"])
+            self.assertLess(perfect["start_time"], late["start_time"])
+            self.assertLess(early["yaw_progress"], perfect["yaw_progress"])
+            self.assertLess(perfect["yaw_progress"], late["yaw_progress"])
 
     def test_car_starts_on_the_outside(self):
         game = ctg.CornerTimingGame(dict(PINNED))
@@ -257,9 +402,9 @@ class CornerTimingGameTest(unittest.TestCase):
         # too late: misses the apex and runs out of road
         late = run(brake_offset=-30.0)
         self.assertEqual(late.verdict, "off")
-        # a little late is faster but slides, misses the apex and exits near
-        # the middle of the road instead of the outside
-        shallow = collect_metrics(brake_offset=-10.0)
+        # a little late is faster but slides hard, misses the apex and ends
+        # up far off the outside exit line
+        shallow = collect_metrics(brake_offset=-15.0)
         self.assertEqual(shallow["game"].verdict, "win")
         self.assertLess(shallow["game"].finish_time, self.line["finish_time"])
         self.assertGreater(shallow["apex"], -7.0)
@@ -273,18 +418,29 @@ class CornerTimingGameTest(unittest.TestCase):
     def test_turn_timing_has_real_physics_consequences(self):
         # turning in early runs wide off the outside
         self.assertEqual(run(turn_offset=10.0).verdict, "off")
-        # turning in late is still survivable but much slower and exits
-        # inside instead of on the outside
+        # turning in late is still survivable but much slower: it misses the
+        # apex completely and crosses the exit much wider (near the outside
+        # road edge) than the perfect line, at a much lower speed
         late = collect_metrics(turn_offset=-20.0)
         self.assertEqual(late["game"].verdict, "win")
         self.assertGreater(late["game"].finish_time,
-                           self.line["finish_time"] + 0.5)
-        self.assertLess(late["exit_off"], 0.0)
-        # turning in much too late misses the corner completely
-        self.assertEqual(run(turn_offset=-40.0).verdict, "off")
+                           self.line["finish_time"] + 1.0)
+        self.assertGreater(late["apex"], -2.0)
+        self.assertGreaterEqual(late["exit_off"],
+                                self.metrics["exit_off"] + 1.0)
+        # once it is on the exit straight the wheel stops turning (the exit
+        # steering-stop), so the late turn-in still finishes aligned - just
+        # slower and pushed out to the outside edge instead of on the line
+        self.assertLessEqual(abs(late["exit_yaw"]), 4.0)
+        self.assertLessEqual(abs(late["yaw"]), 4.0)
+        self.assertEqual(late["steer_samples"][-1], 0.0)
+        # turning in much too late misses the corner entirely and runs off
+        # the outside edge of the exit
+        self.assertEqual(run(turn_offset=-50.0).verdict, "off")
 
     def test_power_timing_has_real_physics_consequences(self):
         # too much power while still steering pushes the car off the road
+        self.assertEqual(run(power_offset=30.0).verdict, "off")
         self.assertEqual(run(power_offset=80.0).verdict, "off")
         # feeding power late keeps trail braking longer: slower and narrow
         late = collect_metrics(power_offset=-30.0)
@@ -293,7 +449,7 @@ class CornerTimingGameTest(unittest.TestCase):
                            self.line["finish_time"] + 0.05)
         self.assertLess(late["exit_off"], self.metrics["exit_off"] - 1.0)
         # feeding power early makes it faster but pushes it wider
-        early = collect_metrics(power_offset=30.0)
+        early = collect_metrics(power_offset=10.0)
         self.assertEqual(early["game"].verdict, "win")
         self.assertLessEqual(early["game"].finish_time,
                              self.line["finish_time"])

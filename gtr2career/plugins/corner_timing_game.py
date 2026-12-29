@@ -86,24 +86,32 @@ DEFAULT_PARAMS: Dict[str, Any] = {
     "grass_rolling": 0.10,   # rolling resistance on grass (asphalt: 0.015)
     "max_duration": 35.0,    # failsafe timeout for one attempt
     "random_examples": True,  # pick one of the 50 tuned examples each try
+    # exit steering-stop: once the car is effectively on the exit straight,
+    # aligned with it and gripping (stable), the wheel stops turning and the
+    # car runs straight out; kept steering would arc it off the inside edge
+    # of the straight. Only exit oversteer keeps the wheel working (to catch
+    # the slide), and the release is eased over a short straight stretch so
+    # the car finishes aligning smoothly instead of snapping straight.
+    "exit_align_deg": 1.5,   # yaw error to the exit straight that counts as aligned
+    "exit_stop_len": 12.0,   # straight-line distance (m) to unwind the wheel
 }
 
 
 PINNED_LINE: Dict[str, Any] = {
     'h': 11.0,
-    's_ti': 162.4041346841871,
+    's_ti': 185.99999999999997,
     's_apex': 272.3598775598299,
-    's_steer_peak': 217.3820061220085,
-    's_exit': 382.3156204354727,
-    'steer_max': 0.06390494385476903,
+    's_steer_peak': 210.18076571675238,
+    's_exit': 402.71975511965977,
+    'steer_max': 0.0627378343,
     'steer_ramp': 30.0,
-    'unwind_shape': 1.1,
-    'unwind_power': 0.5272557734930035,
-    'unwind_end': 394.3156204354727,
+    'unwind_shape': 0.4,
+    'unwind_power': 0.4716659848,
+    'unwind_end': 414.71975511965977,
     's_finish': 416.7197551196598,
-    'brake_dist': 17.336256614166594,
-    's_brake': 145.06787807002053,
-    'finish_time': 10.750000000000114,
+    'brake_dist': 37.28125,
+    's_brake': 148.71874999999997,
+    'finish_time': 11.533333333333486,
 }
 
 EXAMPLE_CORNERS: List[Dict[str, Any]] = [
@@ -165,6 +173,7 @@ _PRECOMPUTED_PARAM_KEYS = (
     "road_width", "car_half_width", "approach_kmh", "start_margin",
     "apex_tolerance", "steer_ramp", "trail_seconds", "finish_line_dist",
     "grass_mu", "grass_rolling", "max_duration", "straight_out",
+    "exit_align_deg", "exit_stop_len",
 )
 _PRECOMPUTED_LINES: Dict[Tuple[int, float, float, float], Dict[str, Any]] = {}
 for _example in EXAMPLE_CORNERS:
@@ -251,34 +260,29 @@ class CornerTimingGame:
         h = half - float(p["start_margin"])
         arc_len = radius * A
         arc_end = straight_in + arc_len
-        # The line geometry is derived from the corner dimensions so that
-        # every corner in the generator ranges has a wide feasible braking
-        # window.  Turn-in sits an adaptive distance before the arc, the
-        # power press is just past mid-arc, the steering peaks after the
-        # turn-in, and the unwind tail stretches with corner angle/radius.
-        lead = 75.0 - 0.20 * deg + 0.14 * radius
-        if radius < 54.0:
-            lead -= (54.0 - radius) * 0.65
-        lead = max(40.0, min(70.0, lead))
+        # racing-line geometry: turn in before the corner, kiss the inside
+        # apex at mid-arc, and unwind out onto the exit straight well before
+        # the finish line (the steering curve reaches zero ~2 m before it)
+        lead = 0.324676 * arc_len
         s_ti = max(straight_in - lead, straight_in * 0.35)
-        peak_frac = max(0.35, min(0.85, 0.15 + 0.007 * radius))
-        unwind_extra = max(60.0, min(
-            82.0, 74.0 - 0.04 * (deg - 120.0) + 0.06 * (radius - 60.0)))
-        s_exit = arc_end + 70.0
+        s_apex = straight_in + arc_len / 2.0
+        s_exit = arc_end + 0.744845 * arc_len
         self.line = {
             "h": h,
             "s_ti": s_ti,
-            "s_apex": straight_in + 0.52 * arc_len,
-            "s_steer_peak": straight_in + peak_frac * arc_len,
+            "s_apex": s_apex,
+            # steering reaches its peak before the apex, then unwinds all
+            # the way out onto the exit straight
+            "s_steer_peak": s_ti + 0.28 * (s_apex - s_ti),
             "s_exit": s_exit,
             "steer_max": 0.06,   # wheel-angle peak (rad), calibrated below
             "steer_ramp": 30.0,  # steering ramp length in metres
             # the steering unwinds past its peak as (1 - u^shape)^power;
             # both the exponent and the peak are calibrated so the car is
             # straight on the exit straight
-            "unwind_shape": 1.1,
+            "unwind_shape": 0.4,
             "unwind_power": 0.45,
-            "unwind_end": arc_end + unwind_extra,
+            "unwind_end": s_exit + 12.0,
         }
         # the finish line: down the exit straight, a few car lengths past
         # the old point, so the verdict only appears after a straight run
@@ -289,17 +293,25 @@ class CornerTimingGame:
         sx, sy = self._line_point(0.0)
         self.car.reset(x=sx, y=sy, yaw=0.0)
         self.car.vx = float(p["approach_kmh"]) / 3.6
-        # the perfect timing and steering, calculated in advance
-        key = (d, straight_in, radius, deg,
-               tuple(sorted((k, v) for k, v in p.items()
-                            if isinstance(v, (int, float, str, bool)) or v is None)),
-               tuple(sorted(CAR_PARAMS.items())))
-        cached = self._line_cache.get(key)
-        if cached is not None:
-            self.line = dict(cached)
+        # the perfect timing and steering, calculated in advance.  The
+        # pinned road and the generated examples use stored calibrated lines
+        # when the rest of the scenario matches; custom roads calibrate live.
+        geom_key = (d, round(straight_in, 4), round(radius, 4), round(deg, 4))
+        precomputed = (_PRECOMPUTED_LINES.get(geom_key)
+                       if _precomputed_compatible(p) else None)
+        if precomputed is not None:
+            self.line = dict(precomputed)
         else:
-            self._calibrate()
-            self._line_cache[key] = dict(self.line)
+            key = (d, straight_in, radius, deg,
+                   tuple(sorted((k, v) for k, v in p.items()
+                                if isinstance(v, (int, float, str, bool)) or v is None)),
+                   tuple(sorted(CAR_PARAMS.items())))
+            cached = self._line_cache.get(key)
+            if cached is not None:
+                self.line = dict(cached)
+            else:
+                self._calibrate()
+                self._line_cache[key] = dict(self.line)
         self._reset_maneuver(self.line["brake_dist"])
 
     @property
@@ -308,30 +320,39 @@ class CornerTimingGame:
 
     # -------------------------------------------------------- calibration
     def _steer_at(self, s: float, car) -> float:
-        """The wheel-angle bump, speed-compensated: it starts immediately at
-        5% of full steering lock on the turning line, increases smoothly to
-        its peak halfway to the apex, then unwinds to zero by the exit
-        straight. Starting at 5% of lock (not 5% of the speed-reduced input,
-        which is almost no wheel angle at 160 km/h) makes the car visibly
-        turn in right at the line."""
-        ti = self.line["s_ti"]
-        peak = self.line["s_steer_peak"]
-        end = self.line["unwind_end"]
-        delta_max = self.line["steer_max"]
-        if s <= ti or s >= end:
+        """The wheel-angle bump, speed-compensated and anchored to the actual
+        turn-in press: the instant the turn button is pressed the wheel jumps
+        straight to 10% of full steering lock, then increases smoothly to its
+        peak, and unwinds to zero by the exit straight.  Measuring the bump
+        from the turn-in press (not from a fixed point on the track) means
+        pressing early turns the car early and pressing late turns it late."""
+        ti = float(self.turn_in_s)
+        peak = float(self.line["s_steer_peak"])
+        end = float(self.line["unwind_end"])
+        peak_off = max(1e-6, peak - float(self.line["s_ti"]))
+        end_off = max(peak_off + 1e-6, end - float(self.line["s_ti"]))
+        # a late turn-in shifts the curve later, but the wheel must still be
+        # straight before the finish line: compress the unwind tail if needed
+        finish_off = float(self.line["s_finish"]) - ti - 1.0
+        if finish_off > peak_off:
+            end_off = min(end_off, finish_off)
+        rel = s - ti
+        if rel >= end_off:
             return 0.0
+        rel = max(0.0, rel)
+        delta_max = float(self.line["steer_max"])
         v = math.hypot(car.vx, car.vy)
         vs = float(CAR_PARAMS["steer_speed"])
         max_steer = float(CAR_PARAMS["max_steer"])
         speed_factor = (1.0 + (v / vs) ** 2) / max_steer
         peak_input = delta_max * speed_factor
-        if s <= peak:
-            u = (s - ti) / max(1e-6, peak - ti)
-            start_lock = 0.05 * max_steer * speed_factor
+        if rel <= peak_off:
+            u = max(0.0, min(1.0, rel / peak_off))
+            start_lock = 0.10 * max_steer * speed_factor
             base = min(peak_input, start_lock)
-            command = base + max(0.0, peak_input - base) * min(1.0, u)
+            command = base + max(0.0, peak_input - base) * u
         else:
-            u = max(0.0, min(1.0, (s - peak) / max(1e-6, end - peak)))
+            u = max(0.0, min(1.0, (rel - peak_off) / (end_off - peak_off)))
             shape = float(self.line.get("unwind_shape", 1.1))
             power = float(self.line.get("unwind_power", 0.45))
             command = peak_input * max(0.0, 1.0 - u ** shape) ** power
@@ -798,6 +819,7 @@ class CornerTimingGame:
         self.reason = ""
         self.t = 0.0
         self.phase_t = 0.0
+        self.turn_in_s = float(self.line["s_ti"])
         self.done_at = 0.0
         self.exit_time = None
         self.finish_time = None
@@ -805,6 +827,10 @@ class CornerTimingGame:
         self.offset_min = 0.0
         self.offset_max = 0.0
         self.last_inputs = (0.0, 0.0, 0.0)
+        # exit steering-stop bookkeeping: where the wheel started unwinding
+        # on the exit straight, and how far that release has progressed
+        self._exit_stop_s = None
+        self._exit_stop_factor = 1.0
         self.line["brake_dist"] = brake_dist
         self.line["s_brake"] = max(10.0, self.line["s_ti"] - brake_dist)
 
@@ -889,6 +915,10 @@ class CornerTimingGame:
             if self.t - self.done_at >= 0.5:
                 self.reset()
             return
+        if self.phase == "brake":
+            # anchor the steering curve to the moment the player actually
+            # asks the car to turn in, wherever the car is on the road
+            self.turn_in_s = self._path_progress_for(self.car)
         self.phase = self.PHASE_FLOW[self.phase]
         self.phase_t = 0.0
 
@@ -947,6 +977,10 @@ class CornerTimingGame:
             # a slow ramp in at the turn-in, held through the apex, a slow
             # ramp out to the exit - the same rehearsed curve every run
             steer = self._steer_at(progress, car)
+            # ... unless the corner is done: once the car is effectively on
+            # the exit straight, aligned with it and gripping, the wheel
+            # stops turning (see _exit_stop_steer)
+            steer = self._exit_stop_steer(steer, car, progress)
             if phase == "power":
                 # feed the power in as the wheel unwinds: full throttle at
                 # full steering would overload the front tyres and push wide
@@ -958,6 +992,48 @@ class CornerTimingGame:
                 u = max(0.0, min(1.0, phase_t / float(self.params["trail_seconds"])))
                 brake = max(0.0, min(1.0, 1.0 - math.sqrt(u)))
         return throttle, brake, steer
+
+    def _exit_stop_steer(self, steer: float, car, progress: float) -> float:
+        """Exit steering-stop: once the car is effectively on the exit
+        straight, aligned with it and gripping (stable), the wheel stops
+        turning so the car runs straight out.  Keeping the wheel turned past
+        that point would arc the car off the inside edge of the straight -
+        no real driver would do that.  The release is eased over a short
+        straight stretch (``exit_stop_len`` metres) so the car finishes
+        aligning smoothly instead of snapping the wheel straight.
+
+        The only reason to keep steering on the way out is exit oversteer
+        (the rear has lost grip and is sliding out): while the car is
+        oversteering the wheel stays as the rehearsed curve commands (and the
+        release pauses), so it can catch the slide; the straightening only
+        resumes once the car is stable again."""
+        p = self.params
+        arc_end = (float(self.track["straight_in"])
+                   + float(self.track["corner_radius"])
+                   * math.radians(float(self.track["corner_deg"])))
+        if progress < arc_end - 2.0:
+            # not out of the corner yet: the wheel is still working
+            return steer
+        yaw_err = abs(wrap_angle(car.yaw - self.exit_yaw))
+        beta = abs(math.degrees(math.atan2(car.vy, max(abs(car.vx), 0.5))))
+        rs = abs(car.rear_slip)
+        fs = abs(car.front_slip)
+        oversteer = (rs > 6.0 and rs > fs + 1.0) or abs(car.omega) > 1.30 or beta > 7.0
+        if oversteer:
+            # exit oversteer: keep the wheel as scripted (the release is
+            # paused, so any straightening already done is held)
+            return steer * self._exit_stop_factor
+        if self._exit_stop_s is None:
+            if yaw_err <= math.radians(float(p["exit_align_deg"])):
+                # aligned with the straight and gripping: start straightening
+                self._exit_stop_s = progress
+            else:
+                # still turning through the exit: not aligned yet
+                return steer
+        keep = max(0.0, 1.0 - (progress - self._exit_stop_s)
+                   / float(p["exit_stop_len"]))
+        self._exit_stop_factor = min(self._exit_stop_factor, keep)
+        return steer * self._exit_stop_factor
 
     def _cruise_for(self, car) -> float:
         """Hold the approach speed exactly (feed-forward + proportional)."""
@@ -1189,10 +1265,16 @@ HTML_TEMPLATE_PATH = Path(__file__).resolve().parent / "corner_timing_page.html"
 
 
 def minigame_html(params: Optional[Dict[str, Any]] = None) -> str:
-    scenario = {
+    game_params = {**DEFAULT_PARAMS, **(params or {})}
+    scenario: Dict[str, Any] = {
         "car": {**CAR_PARAMS},
-        "game": {**DEFAULT_PARAMS, **(params or {})},
+        "game": game_params,
     }
+    if (_precomputed_compatible(game_params)
+            and game_params.get("straight_in") == 220.0
+            and game_params.get("corner_radius") == 60.0
+            and game_params.get("corner_deg") == 100.0):
+        scenario["precomputed_line"] = dict(PINNED_LINE)
     try:
         template = HTML_TEMPLATE_PATH.read_text(encoding="utf-8")
     except OSError as error:

@@ -116,31 +116,36 @@ function layoutTrack(d) {
   // outside: a left corner (dir -1) begins on the right side of the road.
   const h = G.road_width / 2 - G.start_margin;
   const arcLen = R * A;
-  const lead = 0.55 * arcLen;
+  const arcEnd = L1 + arcLen;
+  const lead = 0.324676 * arcLen;
   const sTi = Math.max(L1 - lead, L1 * 0.35);
   const sApex = L1 + arcLen / 2;
-  const sExit = L1 + arcLen + lead;
+  const sExit = arcEnd + 0.744845 * arcLen;
   line = {
     h,
     s_ti: sTi,
     s_apex: sApex,
-    // steering reaches full lock halfway from turn-in to the apex, then
-    // unwinds all the way out to the exit straight
-    s_steer_peak: sTi + 0.5 * (sApex - sTi),
+    // steering reaches its peak before the apex, then unwinds all the way
+    // out onto the exit straight, reaching zero about 2 m before the finish
+    s_steer_peak: sTi + 0.28 * (sApex - sTi),
     s_exit: sExit,
     // the unwinding tail: (1 - u^shape)^power; exponent calibrated below
-    unwind_shape: 1.1,
+    unwind_shape: 0.4,
     unwind_power: 0.45,
     unwind_end: sExit + 12,
   };
   // the finish line: far enough down the exit straight that the car has been
   // on a straight line for a couple of seconds
-  const arcEnd = L1 + arcLen;
   line.s_finish = Math.max(arcEnd + G.finish_line_dist, line.s_exit + 12);
   const key = JSON.stringify([dir, L1, R, cornerDeg, G, P]);
   const cached = calibCache.get(key);
   if (cached) {
     Object.assign(line, cached);
+  } else if (S.precomputed_line && L1 === 220 && R === 60 && cornerDeg === 100) {
+    // the calibrated pinned corner line (mirrors Python's PINNED_LINE)
+    Object.assign(line, S.precomputed_line);
+    line.brakeDist = line.brake_dist;
+    calibCache.set(key, { ...line });
   } else {
     calibrate();
     if (calibCache.size > 16) calibCache.clear();
@@ -352,6 +357,10 @@ let phase = "ready";       // ready -> flat -> brake -> turn -> power -> done
 let verdict = null;        // "win" | "off" | null
 let reason = "";
 let runT = 0, phaseT = 0, doneAt = 0, exitTime = null, finishTime = null;
+let turnInS = 0;          // path progress at the actual turn-in press
+let exitStopS = null;     // where the wheel started unwinding on the exit
+                          // straight (exit steering-stop), or null
+let exitStopFactor = 1;   // how far that release has progressed
 let best = null, attempts = 0;
 let offsetMin = 0, offsetMax = 0;
 let lastInputs = [0, 0, 0];
@@ -376,8 +385,11 @@ function press() {
     return;
   }
   if (phase === "flat") phase = "brake";
-  else if (phase === "brake") phase = "turn";
-  else if (phase === "turn") phase = "power";
+  else if (phase === "brake") {
+    // anchor the steering curve to where the player actually turns in
+    turnInS = pathProgressFor(car);
+    phase = "turn";
+  } else if (phase === "turn") phase = "power";
   phaseT = 0;
 }
 
@@ -389,30 +401,68 @@ function cruiseFor(c) {
 }
 
 function steerAt(s, c) {
-  // the wheel-angle bump, speed-compensated: it starts immediately at 5%
-  // of full steering lock on the turning line, increases smoothly to its
-  // peak halfway to the apex, then unwinds to zero by the exit straight.
-  // (5% of the speed-reduced input would be almost no wheel angle at 160
-  // km/h, so the car looked like it waited before turning in.)
-  const ti = line.s_ti, peak = line.s_steer_peak, end = line.unwind_end;
+  // the wheel-angle bump, speed-compensated and anchored to the actual
+  // turn-in press: the instant the turn button is pressed the wheel jumps
+  // straight to 10% of full steering lock, then increases smoothly to its
+  // peak, and unwinds to zero before the finish line.  Measuring from the
+  // press (not a fixed point on the track) means pressing early turns the
+  // car early and pressing late turns it late.
+  const peakOff = Math.max(1e-6, line.s_steer_peak - line.s_ti);
+  let endOff = Math.max(peakOff + 1e-6, line.unwind_end - line.s_ti);
+  // a late turn-in shifts the curve later, but the wheel must still be
+  // straight before the finish line: compress the unwind tail if needed
+  const finishOff = line.s_finish - turnInS - 1.0;
+  if (finishOff > peakOff) endOff = Math.min(endOff, finishOff);
+  const rel = s - turnInS;
+  if (rel >= endOff) return 0;
+  const r = Math.max(0, rel);
   const deltaMax = line.steer_max;
-  if (s <= ti || s >= end) return 0;
   const v = Math.hypot(c.vx, c.vy);
   const vs = P.steer_speed, maxSteer = P.max_steer;
   const speedFactor = (1 + (v / vs) ** 2) / maxSteer;
   const peakInput = deltaMax * speedFactor;
   let command;
-  if (s <= peak) {
-    const u = clamp((s - ti) / Math.max(1e-6, peak - ti), 0, 1);
-    const startLock = 0.05 * maxSteer * speedFactor;
+  if (r <= peakOff) {
+    const u = clamp(r / peakOff, 0, 1);
+    const startLock = 0.10 * maxSteer * speedFactor;
     const base = Math.min(peakInput, startLock);
     command = base + Math.max(0, peakInput - base) * u;
   } else {
-    const u = clamp((s - peak) / Math.max(1e-6, end - peak), 0, 1);
+    const u = clamp((r - peakOff) / (endOff - peakOff), 0, 1);
     command = peakInput * Math.pow(Math.max(0, 1 - Math.pow(u, line.unwind_shape)),
                                    line.unwind_power);
   }
   return dir * clamp(command, -1, 1);
+}
+
+function exitStopSteer(steer, c, progress) {
+  // exit steering-stop: once the car is effectively on the exit straight,
+  // aligned with it and gripping (stable), the wheel stops turning so the
+  // car runs straight out - keeping the wheel turned past that point would
+  // arc the car off the inside edge of the straight (no real driver would
+  // do that). The release is eased over a short straight stretch so the
+  // car finishes aligning smoothly instead of snapping the wheel straight.
+  // The only reason to keep steering on the way out is exit oversteer (the
+  // rear has lost grip and is sliding out): while the car is oversteering
+  // the wheel stays as the rehearsed curve commands (release paused) so it
+  // can catch the slide; the straightening resumes once it is stable again.
+  const arcEnd = L1 + R * A;
+  if (progress < arcEnd - 2.0) return steer; // still working through the exit
+  const yawErr = Math.abs(wrapAngle(c.yaw - exitYaw));
+  const beta = Math.abs(Math.atan2(c.vy, Math.max(Math.abs(c.vx), 0.5))) * 180 / Math.PI;
+  const rs = Math.abs(c.rearSlip), fs = Math.abs(c.frontSlip);
+  const oversteer = (rs > 6.0 && rs > fs + 1.0) || Math.abs(c.omega) > 1.30 || beta > 7.0;
+  if (oversteer) {
+    // exit oversteer: keep the wheel as scripted (release paused)
+    return steer * exitStopFactor;
+  }
+  if (exitStopS === null) {
+    if (yawErr <= G.exit_align_deg * Math.PI / 180) exitStopS = progress;
+    else return steer; // still turning through the exit: not aligned yet
+  }
+  const keep = Math.max(0, 1 - (progress - exitStopS) / G.exit_stop_len);
+  exitStopFactor = Math.min(exitStopFactor, keep);
+  return steer * exitStopFactor;
 }
 
 function driverInputs(c, ph, progress, phT, dt) {
@@ -425,6 +475,9 @@ function driverInputs(c, ph, progress, phT, dt) {
     // a slow ramp in at the turn-in, held through the apex, a slow ramp
     // out to the exit - the same rehearsed curve every run
     steer = steerAt(progress, c);
+    // ... unless the corner is done: once the car is effectively on the
+    // exit straight, aligned with it and gripping, the wheel stops turning
+    steer = exitStopSteer(steer, c, progress);
     if (ph === "power") {
       // feed the power in as the wheel unwinds: full throttle at full
       // steering would overload the front tyres and push wide
@@ -658,6 +711,8 @@ function resetManeuver(brakeDist) {
   verdict = null;
   reason = "";
   runT = 0; phaseT = 0; doneAt = 0; exitTime = null; finishTime = null;
+  turnInS = line.s_ti;
+  exitStopS = null; exitStopFactor = 1;
   offsetMin = 0; offsetMax = 0;
   marks.length = 0;
   trail.length = 0;
