@@ -7,6 +7,7 @@ import { calendarDate, calendarMode, formatCalendarDay, formatEventDate, formatS
 import { datasetAssetPath, datasetImagePath, datasetThumbnailPath } from './utils/assets';
 import {
   buyObject,
+  submitLicenceExam,
   switchInsurance,
   terminateInsurance,
   dismissAlert,
@@ -218,10 +219,15 @@ const shortLicenceName = (name: string) => {
   return short || name.trim();
 };
 
-// Licence theory exams: the National B licence is only granted through the
-// pit lane quiz. Passing requires a minimum number of correct answers.
+// Licence theory exams: the licences are only granted through the pit lane
+// quiz. Each exam uses the prepared question set for that licence, and each
+// sitting costs the licence fee whether the exam is passed or not.
 const LICENCE_EXAM_REQUIREMENTS: Record<string, { set: string; questionCount: number; passThreshold: number; seconds: number }> = {
   license_national_b: { set: 'license_national_b', questionCount: 10, passThreshold: 8, seconds: 20 },
+  license_national_a: { set: 'license_national_a', questionCount: 10, passThreshold: 8, seconds: 20 },
+  license_international_c: { set: 'license_international_c', questionCount: 10, passThreshold: 8, seconds: 20 },
+  license_international_b: { set: 'license_international_b', questionCount: 10, passThreshold: 9, seconds: 20 },
+  license_international_a: { set: 'license_international_a', questionCount: 10, passThreshold: 9, seconds: 20 },
 };
 export interface QuizExamRequest {
   object: ObjectData;
@@ -3282,22 +3288,17 @@ export const App: React.FC = () => {
       showMessage(String(error));
     }
   };
-  const finishQuizExamAndBuy = async () => {
+  const submitQuizAttempt = async (result: { correct: number; total: number; passed: boolean }) => {
     const current = quizExam;
     if (!current) return;
-    setQuizExam(null);
     try {
-      setGameState(await buyObject(current.object.id));
+      // The exam fee is charged on this call whether the exam was passed or
+      // not; the licence is only issued when the exam was passed.
+      setGameState(await submitLicenceExam(current.object.id, result.passed));
       setSelectedDetail(null);
-      setFeedback({
-        title: 'Licence obtained',
-        message: `You passed the ${current.object.name} theory exam and have been granted the licence.`,
-      });
     } catch (error) {
-      setFeedback({
-        title: 'Licence not granted',
-        message: String(error),
-      });
+      // Let the exam modal surface the failure; nothing was charged or granted.
+      throw error;
     }
   };
   const activityBelongsToTab = (eventType: string, tab: typeof activityTab) => {
@@ -5028,7 +5029,8 @@ export const App: React.FC = () => {
           questionCount={quizExam.questionCount}
           passThreshold={quizExam.passThreshold}
           secondsPerQuestion={quizExam.seconds}
-          onPassed={() => finishQuizExamAndBuy()}
+          feeLabel={`${currency}${quizExam.object.license_fee > 0 ? quizExam.object.license_fee : quizExam.object.price}`}
+          onAttemptComplete={submitQuizAttempt}
           onClose={() => setQuizExam(null)}
         />
       )}

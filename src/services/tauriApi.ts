@@ -319,6 +319,8 @@ export interface QuizSession {
 }
 export const runQuizPlugin = (payload: Record<string, unknown>) =>
   invoke<QuizSession>('run_quiz_plugin', { payload });
+export const submitLicenceExam = (objectId: string, passed: boolean) =>
+  invoke<import('../types/game').GameState>('submit_licence_exam', { objectId, passed });
 export const loadDescription = (path: string, thumbnails = false) =>
   invoke<string>('load_description', { path, thumbnails });
 export const loadDatasetAsset = (path: string) =>

@@ -9626,6 +9626,127 @@ fn buy_object(object_id: String, state: State<'_, AppState>) -> Result<GameState
 }
 
 #[tauri::command]
+fn submit_licence_exam(
+    object_id: String,
+    passed: bool,
+    state: State<'_, AppState>,
+) -> Result<GameState, String> {
+    let mut game = state.0.lock().map_err(|e| e.to_string())?;
+    let before = game.clone();
+    submit_licence_exam_for_sim(&mut game, &object_id, passed)?;
+    let after = game.clone();
+    record_transition(
+        &state,
+        format!("submit_licence_exam:{object_id}:{passed}"),
+        &before,
+        &after,
+        true,
+        None,
+    );
+    Ok(after)
+}
+
+/// Pay the licence theory-exam fee for one sitting and, when the exam was
+/// passed, grant the licence. The fee is taken whether the exam is passed or
+/// not so that every attempt has a cost; the licence is only issued on a
+/// pass.
+pub fn submit_licence_exam_for_sim(
+    game: &mut GameState,
+    object_id: &str,
+    passed: bool,
+) -> Result<(), String> {
+    let mut staged = game.clone();
+    validate_requirement_binding(&mut staged, "acquire", object_id)?;
+    let object = staged
+        .catalog
+        .objects
+        .iter()
+        .find(|object| object.id == object_id)
+        .cloned()
+        .ok_or_else(|| "Object not found in catalog".to_string())?;
+    if !object.object_type.eq_ignore_ascii_case("license") {
+        return Err(format!("'{}' is not a licence", object.name));
+    }
+    if staged
+        .player
+        .inventory
+        .iter()
+        .any(|owned| owned_matches_definition(owned, object_id))
+    {
+        return Err(format!("Licence '{}' is already held", object.name));
+    }
+    let missing = missing_object_prerequisites(&staged, &object);
+    if !missing.is_empty() {
+        return Err(format!(
+            "Cannot sit the {} theory exam! You need: {}",
+            object.name,
+            missing
+                .iter()
+                .map(|id| object_requirement_name(&staged, id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    let fee = if object.license_fee > 0.0 {
+        object.license_fee
+    } else {
+        object.price
+    };
+    let fee = apply_numeric_modifier_target(&staged, "object_acquisition_cost", fee)?.max(0.0);
+    require_resource(&staged, "budget", fee, "sit the licence theory exam")?;
+    if fee > 0.0 && characteristic_value(&staged, "budget") < fee {
+        return Err(format!(
+            "You need {:.0} to sit the {} theory exam",
+            fee, object.name
+        ));
+    }
+    let object_name = object.name.clone();
+    adjust_characteristic(&mut staged, "budget", -fee);
+    log_event(
+        &mut staged,
+        format!("Paid {:.0} to sit the {} theory exam", fee, object_name),
+    );
+    if passed {
+        let expiry = if object.lifetime_days > 0 {
+            staged.current_day.saturating_add(object.lifetime_days)
+        } else {
+            0
+        };
+        let owned = build_owned_object(&object, &mut staged, false, expiry);
+        if object.paddock_cred_bonus != 0.0 {
+            adjust_characteristic(&mut staged, "charisma", object.paddock_cred_bonus);
+        }
+        staged.player.inventory.push(owned);
+        log_event(
+            &mut staged,
+            format!(
+                "You passed the {} theory exam and were granted the licence.",
+                object_name
+            ),
+        );
+        queue_progression_alert(
+            &mut staged,
+            &format!("achievement_license_{}", object.id),
+            "Licence advanced",
+            format!(
+                "You passed the theory exam and obtained {}. Review the championship calendar to see which new events you can now apply for.",
+                object_name
+            ),
+        );
+    } else {
+        log_event(
+            &mut staged,
+            format!(
+                "You failed the {} theory exam; the fee is not refunded.",
+                object_name
+            ),
+        );
+    }
+    *game = staged;
+    Ok(())
+}
+
+#[tauri::command]
 fn switch_insurance(object_id: String, state: State<'_, AppState>) -> Result<GameState, String> {
     let mut game = state.0.lock().map_err(|e| e.to_string())?;
     let before = game.clone();
@@ -17033,6 +17154,7 @@ pub fn run() {
             tick_game_day,
             pay_cost,
             buy_object,
+            submit_licence_exam,
             service_object,
             sell_object,
             perform_event,
@@ -17085,11 +17207,12 @@ mod tests {
         event_reward, event_stamina_cost_and_minimum, grant_championship_completion_objects,
         grant_test_invitations, hydrate_overlay_payload, is_exhausted, legal_event_ids,
         mark_event_services_needed, mark_object_service_needed, missing_object_prerequisites,
-        new_game_seeded, normalized, object_requirement_error, perform_event_for_sim_with_policy,
-        process_obligations, queue_progression_alert, refresh_manager_sponsor_offers,
-        resolve_encounter_for_sim_with_policy, rounded_cost, run_status, sell_object_for_sim,
-        validate_event_entry, validate_player_started_event, validate_requirement_binding,
-        ActiveEvent, ChampionshipCompetitor, ChampionshipResult, EventHistory, QuestMembership,
+        new_game_seeded, normalized, object_requirement_error, owned_matches_definition,
+        perform_event_for_sim_with_policy, process_obligations, queue_progression_alert,
+        refresh_manager_sponsor_offers, resolve_encounter_for_sim_with_policy, rounded_cost,
+        run_status, sell_object_for_sim, submit_licence_exam_for_sim, validate_event_entry,
+        validate_player_started_event, validate_requirement_binding, ActiveEvent,
+        ChampionshipCompetitor, ChampionshipResult, EventHistory, GameState, QuestMembership,
         RunStatus,
     };
     use crate::engine::loader::{
@@ -17159,6 +17282,72 @@ mod tests {
             .manager_sponsor_offer_ids
             .iter()
             .any(|id| matches!(id.as_str(), "act_sponsor_fia_gt" | "act_sponsor_fia_ngt")));
+    }
+
+    #[test]
+    fn licence_exam_charges_the_fee_on_fail_and_pass() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        game.player
+            .characteristics
+            .insert("budget".into(), 100_000.0);
+        for id in ["helmet", "tracksuit", "gloves", "shoes"] {
+            buy_object_for_sim(&mut game, id)
+                .expect("licence prerequisite gear should be affordable");
+        }
+        let budget_before = characteristic_value(&game, "budget");
+
+        let had_licence = |game: &GameState| {
+            game.player
+                .inventory
+                .iter()
+                .filter(|owned| owned_matches_definition(owned, "license_national_b"))
+                .count()
+        };
+
+        submit_licence_exam_for_sim(&mut game, "license_national_b", false)
+            .expect("a failed attempt still charges the fee");
+        let after_fail = characteristic_value(&game, "budget");
+        assert!(
+            after_fail < budget_before,
+            "fee must be charged on a failed attempt"
+        );
+        assert_eq!(
+            had_licence(&game),
+            0,
+            "no licence is issued on a failed attempt"
+        );
+
+        submit_licence_exam_for_sim(&mut game, "license_national_b", true)
+            .expect("a passed attempt should grant the licence");
+        let after_pass = characteristic_value(&game, "budget");
+        assert!(
+            after_pass < after_fail,
+            "a second attempt costs another fee"
+        );
+        assert_eq!(
+            had_licence(&game),
+            1,
+            "licence is issued on a passed attempt"
+        );
+
+        // once held, the exam can no longer be sat
+        assert!(submit_licence_exam_for_sim(&mut game, "license_national_b", false).is_err());
+    }
+
+    #[test]
+    fn licence_exam_requires_budget_for_the_fee() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        game.player
+            .characteristics
+            .insert("budget".into(), 100_000.0);
+        for id in ["helmet", "tracksuit", "gloves", "shoes"] {
+            buy_object_for_sim(&mut game, id)
+                .expect("licence prerequisite gear should be affordable");
+        }
+        game.player.characteristics.insert("budget".into(), 10.0);
+        let error = submit_licence_exam_for_sim(&mut game, "license_national_b", true)
+            .expect_err("no budget means the exam cannot be sat");
+        assert!(error.contains("theory exam"), "{error}");
     }
 
     #[test]
