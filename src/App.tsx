@@ -144,6 +144,7 @@ import { StartupScreen } from './components/StartupScreen';
 import { DatasetEditor } from './components/DatasetEditor';
 import { SponsorNegotiationModal } from './components/SponsorNegotiationModal';
 import { QuizExamModal } from './components/QuizExamModal';
+import { LicencePracticalModal } from './components/LicencePracticalModal';
 import { IntroPlugin } from './components/IntroPlugin';
 import { TutorialHint, type TutorialHintData } from './components/TutorialHint';
 import { RequirementsModal } from './components/RequirementsModal';
@@ -229,12 +230,20 @@ const LICENCE_EXAM_REQUIREMENTS: Record<string, { set: string; questionCount: nu
   license_international_b: { set: 'license_international_b', questionCount: 10, passThreshold: 9, seconds: 20 },
   license_international_a: { set: 'license_international_a', questionCount: 10, passThreshold: 9, seconds: 20 },
 };
+// Licences that also need a practical corner-timing drive before they are
+// issued, keyed by object id -> corner timing level.
+const PRACTICAL_EXAM_LEVEL: Record<string, string> = {
+  license_national_b: '0',
+};
 export interface QuizExamRequest {
   object: ObjectData;
   set: string;
   questionCount: number;
   passThreshold: number;
   seconds: number;
+  /** When set, the theory quiz is only the first stage of the exam: passing
+   *  moves on to a practical corner-timing drive at this level. */
+  practicalLevel?: string;
 }
 
 export const App: React.FC = () => {
@@ -327,6 +336,16 @@ export const App: React.FC = () => {
   const [saveModal, setSaveModal] = useState<'save' | 'load' | null>(null);
   const [sponsorNegotiation, setSponsorNegotiation] = useState<SponsorNegotiationState | null>(null);
   const [quizExam, setQuizExam] = useState<QuizExamRequest | null>(null);
+  const [licenceExplain, setLicenceExplain] = useState<{
+    object: ObjectData;
+    gate: (typeof LICENCE_EXAM_REQUIREMENTS)[string];
+    practicalLevel: string;
+  } | null>(null);
+  const [licencePractical, setLicencePractical] = useState<{
+    objectId: string;
+    name: string;
+    level: string;
+  } | null>(null);
   const [introVisible, setIntroVisible] = useState(false);
   const [tutorialHint, setTutorialHint] = useState<TutorialHintData | null>(null);
   const [requirementsOpen, setRequirementsOpen] = useState(false);
@@ -2402,7 +2421,10 @@ export const App: React.FC = () => {
       const policy = type === 'insurance' ? insurancePolicyDetails(object.id) : null;
       const verb = switching
         ? 'Switch to'
-        : type === 'companion' ? 'Sign' : type === 'insurance' ? 'Acquire' : 'Buy';
+        : type === 'companion' ? 'Sign'
+        : type === 'insurance' ? 'Acquire'
+        : type === 'license' ? 'Try'
+        : 'Buy';
       const lines: string[] = [];
       if (policy) {
         // Insurances are quoted by their real yearly cost, which depends on
@@ -2560,6 +2582,7 @@ export const App: React.FC = () => {
                 : availabilityReason;
                const isInsurance = catalogObjectType(object).toLowerCase() === 'insurance';
                const isCompanion = catalogObjectType(object).toLowerCase() === 'companion';
+               const isLicense = catalogObjectType(object).toLowerCase() === 'license';
                const isManager = isManagerMarketObject(object);
               const activeInsurance = player.inventory.find((owned) => catalogObjectType(owned).toLowerCase() === 'insurance');
               const activeInsuranceDefinition = activeInsurance
@@ -2593,13 +2616,7 @@ export const App: React.FC = () => {
                     };
                     if (examGate) {
                       setSelectedDetail(null);
-                      setQuizExam({
-                        object,
-                        set: examGate.set,
-                        questionCount: examGate.questionCount,
-                        passThreshold: examGate.passThreshold,
-                        seconds: examGate.seconds,
-                      });
+                      launchLicenceExam(object, examGate);
                     } else if (isManager) {
                       managerHireConfirmation(object, () => { void purchase(); });
                     } else {
@@ -2607,7 +2624,7 @@ export const App: React.FC = () => {
                     }
                   }}
                 >
-                   {isManager ? getLabel(catalog, 'manager_hire_action_name', 'Hire') : isCompanion ? 'Sign' : 'Buy'}
+                   {isManager ? getLabel(catalog, 'manager_hire_action_name', 'Hire') : isLicense ? 'Try' : isCompanion ? 'Sign' : 'Buy'}
                 </button>
               );
               const detailFooter = (
@@ -2673,13 +2690,8 @@ export const App: React.FC = () => {
                           }
                         };
                         if (examGate) {
-                          setQuizExam({
-                            object,
-                            set: examGate.set,
-                            questionCount: examGate.questionCount,
-                            passThreshold: examGate.passThreshold,
-                            seconds: examGate.seconds,
-                          });
+                          setSelectedDetail(null);
+                          launchLicenceExam(object, examGate);
                         } else if (isManager) {
                           managerHireConfirmation(object, () => { void purchase(); });
                         } else {
@@ -2687,7 +2699,7 @@ export const App: React.FC = () => {
                         }
                       }}
                     >
-                       {isManager ? getLabel(catalog, 'manager_hire_action_name', 'Hire') : isCompanion ? 'Sign' : 'Buy'}
+                       {isManager ? getLabel(catalog, 'manager_hire_action_name', 'Hire') : isLicense ? 'Try' : isCompanion ? 'Sign' : 'Buy'}
                     </button>
                     {canSwitchInsurance && activeInsuranceDefinition && price < activeInsuranceDefinition.price
                       && gameState.current_day % gameState.days_per_year !== 0 && (
@@ -3288,18 +3300,55 @@ export const App: React.FC = () => {
       showMessage(String(error));
     }
   };
+  const launchLicenceExam = (
+    object: (typeof catalog.objects)[number],
+    gate: (typeof LICENCE_EXAM_REQUIREMENTS)[string],
+  ) => {
+    const practicalLevel = PRACTICAL_EXAM_LEVEL[object.id];
+    if (practicalLevel !== undefined) {
+      // two-stage exam: explain the theory + practical coming up first
+      setLicenceExplain({ object, gate, practicalLevel });
+    } else {
+      setQuizExam({
+        object,
+        set: gate.set,
+        questionCount: gate.questionCount,
+        passThreshold: gate.passThreshold,
+        seconds: gate.seconds,
+      });
+    }
+  };
   const submitQuizAttempt = async (result: { correct: number; total: number; passed: boolean }) => {
     const current = quizExam;
     if (!current) return;
-    try {
-      // The exam fee is charged on this call whether the exam was passed or
-      // not; the licence is only issued when the exam was passed.
-      setGameState(await submitLicenceExam(current.object.id, result.passed));
-      setSelectedDetail(null);
-    } catch (error) {
-      // Let the exam modal surface the failure; nothing was charged or granted.
-      throw error;
+    const practicalLevel = current.practicalLevel;
+    if (practicalLevel === undefined) {
+      try {
+        // The exam fee is charged on this call whether the exam was passed or
+        // not; the licence is only issued when the exam was passed.
+        setGameState(await submitLicenceExam(current.object.id, result.passed));
+        setSelectedDetail(null);
+      } catch (error) {
+        // Let the exam modal surface the failure; nothing was charged or granted.
+        throw error;
+      }
+      return;
     }
+    // two-stage licence exam (quiz + practical corner-timing drive)
+    if (result.passed) {
+      // theory passed: move to the practical exam (the fee is charged on the
+      // final submission so one sitting only pays once)
+      setQuizExam(null);
+      setLicencePractical({
+        objectId: current.object.id,
+        name: current.object.name,
+        level: practicalLevel,
+      });
+      return;
+    }
+    // theory failed: the sitting is over and the fee is still charged
+    setGameState(await submitLicenceExam(current.object.id, false));
+    setSelectedDetail(null);
   };
   const activityBelongsToTab = (eventType: string, tab: typeof activityTab) => {
     const normalizedType = eventType.toLowerCase();

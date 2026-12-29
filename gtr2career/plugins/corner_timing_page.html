@@ -100,7 +100,7 @@ let roadPath = null;
 let line = null;         // the racing line: s_ti / s_apex / s_exit / s_brake
 let perfect = null;
 const calibCache = new Map();
-let poolIdx = 0;         // which corner of the pool the next attempt shows
+let currentEntry = null; // the pool corner the current attempt is on
 function randRange(a, b) { return a + Math.random() * (b - a); }
 function layoutTrack(d, L1v, Rv, Av) {
   dir = d;
@@ -407,6 +407,13 @@ let exitStopS = null;     // where the wheel started unwinding on the exit
                           // straight (exit steering-stop), or null
 let exitStopFactor = 1;   // how far that release has progressed
 let best = null, attempts = 0;
+// persist the best finish time per level so the minigames hub can show it
+const bestStorageKey = "cornerTimingBest:"
+  + String(typeof G.mode === "number" ? G.mode : (G.mode || "free"));
+try {
+  const savedBest = localStorage.getItem(bestStorageKey);
+  if (savedBest !== null) best = Number(savedBest) || null;
+} catch { best = null; }
 let offsetMin = 0, offsetMax = 0;
 let lastInputs = [0, 0, 0];
 let debugTires = false;    // D: show a red X where each tyre is
@@ -418,8 +425,11 @@ function newAttempt(advance) {
   const pool = G.corner_pool;
   let entry = null;
   if (pool && pool.length && !G.straight_in) {
-    if (advance) poolIdx += 1;
-    entry = pool[poolIdx % pool.length];
+    // a new attempt picks a random corner; a retry stays on the same one
+    if (advance || currentEntry === null) {
+      currentEntry = pool[Math.floor(Math.random() * pool.length)];
+    }
+    entry = currentEntry;
   }
   layoutTrack(entry ? entry.corner_dir
                     : (G.corner_dir ?? (Math.random() < 0.5 ? -1 : 1)),
@@ -454,7 +464,7 @@ function applyMode(m) {
   mode = m;
   cornersPassed = 0; enduranceDone = 0; enduranceTime = 0.0;
   runOver = false; runOverMsg = "";
-  poolIdx = 0;
+  currentEntry = null;
   const cfg = modeCfg();
   triesLeft = cfg && cfg.tries ? cfg.tries : 0;
 }
@@ -494,7 +504,7 @@ function advanceAfterAttempt() {
   // what happens on the post-finish press: pass -> next corner; fail ->
   // retry while tries last, otherwise the run is over
   const cfg = modeCfg();
-  if (!cfg) { poolIdx += 1; newAttempt(false); return; }   // free practice
+  if (!cfg) { newAttempt(true); return; }   // free practice
   if (mode === "endurance") {
     if (lastPass) {
       cornersPassed += 1;
@@ -523,7 +533,6 @@ function advanceAfterAttempt() {
         + (cfg.tries - triesLeft + 1) + " of " + cfg.tries;
       return;
     }
-    poolIdx += 1;
     triesLeft = cfg.tries;
     newAttempt(true);
     return;
@@ -1090,6 +1099,11 @@ function finish(v, why) {
   doneAt = runT;
   judgeAttempt(v);
   const cfg = modeCfg();
+  if (cfg && cfg.single && lastPass) {
+    // level 0: the corner is cleared the moment the finish line is reached
+    runOver = true;
+    runOverMsg = "COMPLETE · corner cleared";
+  }
   const diffTxt = (lastDiff === null) ? ""
     : " · " + (lastDiff >= 0 ? "+" : "") + lastDiff.toFixed(2) + " s vs best";
   const limitTxt = (cfg && cfg.time_diff != null)
@@ -1123,8 +1137,18 @@ function finish(v, why) {
   if (v === "win") {
     if (best === null || finishTime < best) best = finishTime;
     bestEl.textContent = best.toFixed(2) + " s";
+    try { localStorage.setItem(bestStorageKey, String(best)); } catch { /* ignore */ }
   }
   verdictEl.classList.add("show");
+  // tell the embedding host (minigames hub / the licence practical exam) how
+  // the attempt ended
+  try {
+    window.parent.postMessage({
+      source: "cornerTiming",
+      verdict: v,
+      finishTime: v === "win" ? finishTime : null,
+    }, "*");
+  } catch { /* ignore */ }
 }
 
 // ---- chase camera (damped yaw, rate cap, speed zoom-out) -------------------

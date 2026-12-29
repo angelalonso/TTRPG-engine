@@ -1,5 +1,6 @@
 import json
 import math
+import random
 import subprocess
 import sys
 import unittest
@@ -436,20 +437,22 @@ class CornerTimingGameTest(unittest.TestCase):
             self.assertEqual(game.track["corner_deg"], 100.0)
             self.assertEqual(game.direction, 1)
 
-    def test_corner_pool_alternates_two_corners(self):
-        # the pool cycles: each finished attempt moves to the next corner,
-        # wrapping around (verified here on a two-corner pool)
+    def test_corner_pool_picks_a_random_corner(self):
+        # the pool is not walked in order: every attempt draws a random corner
+        # (verified on a two-corner pool with a fixed seed)
         pool = ctg.DEFAULT_PARAMS["corner_pool"]
         game = ctg.CornerTimingGame({"corner_pool": [pool[0], pool[1]]})
+        game.rng = random.Random(20261229)
         seq = []
-        for k in range(5):
-            game.reset(advance_pool=(k > 0))
+        for _ in range(12):
+            game.reset(advance_pool=True)
             seq.append((game.direction, game.track["straight_in"],
                         game.track["corner_radius"], game.track["corner_deg"]))
-        self.assertEqual(seq, [
-            (1, 220.0, 60.0, 100.0), (-1, 220.0, 75.0, 130.0),
-            (1, 220.0, 60.0, 100.0), (-1, 220.0, 75.0, 130.0),
-            (1, 220.0, 60.0, 100.0)])
+        allowed = {(1, 220.0, 60.0, 100.0), (-1, 220.0, 75.0, 130.0)}
+        for entry in seq:
+            self.assertIn(entry, allowed)
+        # both corners show up within the sample
+        self.assertEqual(len(set(seq)), 2)
 
     def test_corner_pool_has_fifty_two_tuned_corners(self):
         # the two hand-tuned corners plus the fifty batch-calibrated
@@ -722,6 +725,18 @@ class CornerTimingGameTest(unittest.TestCase):
             capture_output=True, text=True, cwd=ROOT, check=True)
         data = json.loads(out.stdout)
         self.assertEqual(data["verdict"], "win")
+
+    def test_cli_html_mode_generates_the_minigame_page(self):
+        # the Tauri minigames hub embeds the page produced by ``--html --mode``
+        out = subprocess.run(
+            [sys.executable, "gtr2career/plugins/corner_timing_game.py",
+             "--html", "--mode", "0"],
+            capture_output=True, text=True, cwd=ROOT, check=True)
+        self.assertIn("CORNER ATTACK", out.stdout)
+        self.assertNotIn("__SCENARIO_JSON__", out.stdout)
+        self.assertIn('"mode": "0"', out.stdout)
+        # the page persists its best finish time per level for the hub
+        self.assertIn("cornerTimingBest", out.stdout)
 
     def test_cli_plugin_protocol(self):
         request = {"protocol_version": 1, "plugin_id": "corner_timing",

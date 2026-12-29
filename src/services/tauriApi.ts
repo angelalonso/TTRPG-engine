@@ -319,6 +319,11 @@ export interface QuizSession {
 }
 export const runQuizPlugin = (payload: Record<string, unknown>) =>
   invoke<QuizSession>('run_quiz_plugin', { payload });
+
+/** Generate the standalone corner timing mini-game page (full HTML for an
+ *  iframe). ``mode`` is the plugin level: 0..5, "endurance", or "free". */
+export const runCornerTimingPage = (mode?: string) =>
+  invoke<string>('run_corner_timing_page', { mode: mode ?? null });
 export const submitLicenceExam = (objectId: string, passed: boolean) =>
   invoke<import('../types/game').GameState>('submit_licence_exam', { objectId, passed });
 export const loadDescription = (path: string, thumbnails = false) =>

@@ -72,7 +72,7 @@ DEFAULT_PARAMS: Dict[str, Any] = {
     "kerb_width": 1.2,       # kerb ("piano") strip beyond the asphalt edge:
                              # parts of the car on it still count as on track
     "straight_in": None,     # approach straight length (metres); None =
-                             # alternate through the corner pool below
+                             # pick a random corner from the pool below
     "straight_in_min": 160.0,
     "straight_in_max": 260.0,
     "corner_radius": None,   # corner arc radius (metres)
@@ -83,8 +83,9 @@ DEFAULT_PARAMS: Dict[str, Any] = {
     "corner_deg_max": 180.0,
     "corner_dir": 1.0,       # +1 turns right, -1 turns left (used when the
                              # dims are pinned without the corner pool)
-    # the two tuned corners the game alternates between: the original pinned
-    # righthander and a longer, lefthander (both with precomputed lines)
+    # the tuned corners the game picks a random one from each attempt: the
+    # original pinned righthander, a longer lefthander, then the 50 examples
+    # (all with precomputed lines)
     "corner_pool": [
         {"straight_in": 220.0, "corner_radius": 60.0, "corner_deg": 100.0,
          "corner_dir": 1.0},
@@ -107,8 +108,9 @@ DEFAULT_PARAMS: Dict[str, Any] = {
     "random_examples": True,  # pick one of the 50 tuned examples each try
     # the game mode the plugin instance runs (set by the host before the
     # start; the page shows exactly this one mode). Levels are numbered 0-5:
-    # level 0 is the easiest - ten tries on ONE corner, any finish passes,
-    # and the game ends once the corner is cleared; level 5 the hardest -
+    # level 0 is the easiest - up to ten tries on ONE corner, any finish
+    # passes, and the game ends the moment the corner is cleared (reaching
+    # the finish line); level 5 the hardest -
     # one try, within 0.4 s of the machine's best time. "endurance" chains
     # twenty corners with a single try each; "free" is practice.
     "mode": 0,
@@ -306,7 +308,6 @@ class CornerTimingGame:
     def __init__(self, params: Optional[Dict[str, Any]] = None) -> None:
         self.params = {**DEFAULT_PARAMS, **(params or {})}
         self.rng = random.Random()
-        self._pool_idx = 0
         self.reset()
 
     # ------------------------------------------------------------- setup
@@ -316,11 +317,9 @@ class CornerTimingGame:
         pool = p.get("corner_pool")
         if (pool and not p.get("straight_in") and not p.get("corner_radius")
                 and not p.get("corner_deg")):
-            # alternate through the tuned corner pool: each new attempt shows
-            # the next corner in the list, wrapping around
-            if advance_pool:
-                self._pool_idx += 1
-            entry = pool[self._pool_idx % len(pool)]
+            # a random corner from the tuned pool every attempt (the pool is
+            # not walked in order)
+            entry = self.rng.choice(pool)
             d = int(entry["corner_dir"])
             straight_in = float(entry["straight_in"])
             radius = float(entry["corner_radius"])
@@ -1026,7 +1025,7 @@ class CornerTimingGame:
             return
         if self.phase == "done":
             if self.t - self.done_at >= 0.5:
-                # the next attempt shows the next corner of the pool
+                # the next attempt shows a random corner of the pool
                 self.reset(advance_pool=True)
             return
         if self.phase == "brake":

@@ -24,13 +24,14 @@ import {
 } from '../services/tauriApi';
 import type { GameState } from '../types/game';
 import { SaveSlotsModal } from './SaveSlotsModal';
+import { MinigamesScreen } from './MinigamesScreen';
 
 interface StartupScreenProps {
   onStarted: (state: GameState, showIntro: boolean) => Promise<void>;
   onEditor: (datasetPath: string) => void;
 }
 
-type Mode = 'menu' | 'new' | 'editor';
+type Mode = 'menu' | 'new' | 'minigames' | 'editor';
 
 export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEditor }) => {
   const [mode, setMode] = useState<Mode>('menu');
@@ -53,7 +54,7 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
         setSettingsOpen(false);
         return;
       }
-      if (mode === 'new' || mode === 'editor') {
+      if (mode === 'new' || mode === 'minigames' || mode === 'editor') {
         event.preventDefault();
         setMode('menu');
         setError('');
@@ -206,6 +207,10 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
     setDatasets((current) => [path, ...current.filter((entry) => entry !== path)]);
   };
 
+  if (mode === 'minigames') {
+    return <MinigamesScreen onBack={() => { setMode('menu'); setError(''); }} />;
+  }
+
   return (
     <div style={styles.startup}>
       <div style={styles.card}>
@@ -225,6 +230,9 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
             </button>
             <button className="startup-choice" style={styles.choice} onClick={() => { setSettingsOpen(true); setError(''); }} disabled={loading}>
               Settings
+            </button>
+            <button className="startup-choice" style={styles.choice} onClick={() => { setMode('minigames'); setError(''); }} disabled={loading}>
+              Minigames
             </button>
             <button className="startup-choice startup-choice-exit danger-ghost" style={styles.choice} onClick={() => void getCurrentWindow().close()} disabled={loading}>
               Quit
