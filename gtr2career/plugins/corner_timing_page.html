@@ -220,15 +220,28 @@ function wheelPositions(c) {
   ];
 }
 
-function wheelsOnTrack() {
-  // how many of the four wheels are still on the track (asphalt or the
-  // kerb / "piano" strip along the edge)
+function bodyCorners(c) {
+  // world positions of the four corners of the car body (the drawn car's
+  // footprint): car_half_width / car_half_len each side of the body centre,
+  // rotated by the car heading (mirrors the Python game core)
+  const hw = G.car_half_width, hl = G.car_half_len;
+  const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
+  return [
+    [c.x + cs * hl - sn * hw, c.y + sn * hl + cs * hw], // front-left
+    [c.x + cs * hl + sn * hw, c.y + sn * hl - cs * hw], // front-right
+    [c.x - cs * hl - sn * hw, c.y - sn * hl + cs * hw], // rear-left
+    [c.x - cs * hl + sn * hw, c.y - sn * hl - cs * hw], // rear-right
+  ];
+}
+
+function carOnTrack() {
+  // true while any part of the car body is still on the track (asphalt or
+  // the kerb / "piano" strip along the edge)
   const trackHalf = G.road_width / 2 + G.kerb_width;
-  let on = 0;
-  for (const [wx, wy] of wheelPositions(car)) {
-    if (roadDistance(wx, wy) <= trackHalf) on += 1;
+  for (const [cx, cy] of bodyCorners(car)) {
+    if (roadDistance(cx, cy) <= trackHalf) return true;
   }
-  return on;
+  return false;
 }
 
 function pastArcEnd(x, y) {
@@ -778,7 +791,7 @@ function runManeuver() {
       exitYawErr = wrapAngle(car.yaw - exitYaw) * 180 / Math.PI;
     }
     finalOff = off;
-    if (wheelsOnTrack() === 0) survived = false;
+    if (!carOnTrack()) survived = false;
     if (phase === "done") break;
   }
   autopilot = autoWas;
@@ -906,11 +919,11 @@ function gameStep(dt) {
   lastInputs = [th, br, st];
   stepCar(car, dt, th, br, st);
   const dist = roadDistance(car.x, car.y);
-  const onSurface = wheelsOnTrack() > 0;  // grip while any wheel is on
-  // the car is only "out of track" once all four wheels are off the asphalt
-  // and the kerb strip - with any wheel still on the rim of the track it is
-  // still racing (and can ride the kerbs / the outside line rather than
-  // being thrown off)
+  const onSurface = carOnTrack();  // grip while any part is on
+  // the car is only "out of track" once no part of its body is left on the
+  // asphalt or the kerb strip - with any corner still on the rim of the
+  // track it is still racing (and can ride the kerbs / the outside line
+  // rather than being thrown off)
   const fullyOff = !onSurface;
   surfaceMu = onSurface ? 1.0 : G.grass_mu;
   surfaceRoll = onSurface ? P.rolling_friction : G.grass_rolling;

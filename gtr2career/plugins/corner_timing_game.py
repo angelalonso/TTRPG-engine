@@ -63,12 +63,13 @@ RESULT_SCHEMA_VERSION = 1
 # the randomiser for that dimension.
 DEFAULT_PARAMS: Dict[str, Any] = {
     "road_width": 24.0,      # metres of asphalt
-    "car_half_width": 0.9,   # visual car half-width (wheels use the real
-                             # track_width / axle geometry for the off test)
+    "car_half_width": 1.47,  # car body half-width (matches the drawn car):
+                             # the car is only out of track once no part of
+                             # its body is over the asphalt or the kerb
+    "car_half_len": 3.22,    # car body half-length (matches the drawn car),
+                             # nose to tail around the body centre
     "kerb_width": 1.2,       # kerb ("piano") strip beyond the asphalt edge:
-                             # wheels on it still count as on track, so the
-                             # car is only off once all 4 wheels have left
-                             # the piano and are in the grass
+                             # parts of the car on it still count as on track
     "straight_in": 220.0,    # approach straight length (metres)
     "straight_in_min": 160.0,
     "straight_in_max": 260.0,
@@ -177,10 +178,10 @@ EXAMPLE_CORNERS: List[Dict[str, Any]] = [
 
 _PRECOMPUTED_CAR_PARAMS = dict(CAR_PARAMS)
 _PRECOMPUTED_PARAM_KEYS = (
-    "road_width", "car_half_width", "approach_kmh", "start_margin",
-    "apex_tolerance", "steer_ramp", "trail_seconds", "finish_line_dist",
-    "grass_mu", "grass_rolling", "max_duration", "straight_out",
-    "exit_align_deg", "exit_stop_len", "kerb_width",
+    "road_width", "car_half_width", "car_half_len", "approach_kmh",
+    "start_margin", "apex_tolerance", "steer_ramp", "trail_seconds",
+    "finish_line_dist", "grass_mu", "grass_rolling", "max_duration",
+    "straight_out", "exit_align_deg", "exit_stop_len", "kerb_width",
 )
 _PRECOMPUTED_LINES: Dict[Tuple[int, float, float, float], Dict[str, Any]] = {}
 for _example in EXAMPLE_CORNERS:
@@ -895,7 +896,7 @@ class CornerTimingGame:
                 exit_off = off
                 exit_yaw = math.degrees(wrap_angle(self.car.yaw - self.exit_yaw))
             final_off = off
-            if self.all_wheels_off():
+            if self.car_off_track():
                 survived = False
             if self.phase == "done":
                 break
@@ -943,12 +944,12 @@ class CornerTimingGame:
 
         dist = self.road_distance()
         self.min_distance = min(self.min_distance, dist)
-        on_surface = self.wheels_on_track() > 0  # grip while any wheel is on
-        # the car is only "out of track" once all four wheels are off the
-        # asphalt and the kerb strip - with any wheel still on the rim of the
-        # track it is still racing (and can ride the kerbs / the outside line
-        # rather than being thrown off)
-        fully_off = not on_surface
+        on_surface = self.car_on_track()  # grip while any part is on
+        # the car is only "out of track" once no part of its body is left on
+        # the asphalt or the kerb strip - with any corner still on the rim of
+        # the track it is still racing (and can ride the kerbs / the outside
+        # line rather than being thrown off)
+        fully_off = self.car_off_track()
         # grass: 50% less grip and much higher rolling resistance
         self.car.params["mu"] = self.base_mu * (
             1.0 if on_surface else float(p["grass_mu"]))
@@ -1168,34 +1169,35 @@ class CornerTimingGame:
         car = car if car is not None else self.car
         return self.road_distance_at(car.x, car.y)
 
-    def wheel_positions(self, car=None) -> List[Tuple[float, float]]:
-        """World positions of the four wheel contact points: the axle track
-        (``track_width``) either side of the CG, the front axle ``lf`` ahead
-        and the rear axle ``lr`` behind, rotated by the car heading."""
+    def body_corners(self, car=None) -> List[Tuple[float, float]]:
+        """World positions of the four corners of the car body (the drawn
+        car's footprint): ``car_half_width`` / ``car_half_len`` each side of
+        the body centre, rotated by the car heading.  The off test uses these
+        so no drawn part of the car is over the track when the verdict
+        fires."""
         car = car if car is not None else self.car
-        cp = self.car.params if car is None else car.params
-        hw = float(cp["track_width"]) / 2.0
-        lf, lr = float(cp["lf"]), float(cp["lr"])
+        hw = float(self.params["car_half_width"])
+        hl = float(self.params["car_half_len"])
         c, s = math.cos(car.yaw), math.sin(car.yaw)
         return [
-            (car.x + c * lf - s * hw, car.y + s * lf + c * hw),  # front-left
-            (car.x + c * lf + s * hw, car.y + s * lf - c * hw),  # front-right
-            (car.x - c * lr - s * hw, car.y - s * lr + c * hw),  # rear-left
-            (car.x - c * lr + s * hw, car.y - s * lr - c * hw),  # rear-right
+            (car.x + c * hl - s * hw, car.y + s * hl + c * hw),  # front-left
+            (car.x + c * hl + s * hw, car.y + s * hl - c * hw),  # front-right
+            (car.x - c * hl - s * hw, car.y - s * hl + c * hw),  # rear-left
+            (car.x - c * hl + s * hw, car.y - s * hl - c * hw),  # rear-right
         ]
 
-    def wheels_on_track(self) -> int:
-        """How many of the four wheels are still on the track (asphalt or the
-        kerb / "piano" strip along the edge)."""
+    def car_on_track(self) -> bool:
+        """True while any part of the car body is still on the track (asphalt
+        or the kerb / "piano" strip along the edge)."""
         track_half = (float(self.params["road_width"]) / 2.0
                       + float(self.params["kerb_width"]))
-        return sum(1 for wx, wy in self.wheel_positions()
-                   if self.road_distance_at(wx, wy) <= track_half)
+        return any(self.road_distance_at(x, y) <= track_half
+                   for x, y in self.body_corners())
 
-    def all_wheels_off(self) -> bool:
-        """True once every one of the four wheels has left the asphalt and
-        the kerb strip - the car is only out of track then."""
-        return self.wheels_on_track() == 0
+    def car_off_track(self) -> bool:
+        """True once every part of the car body has left the asphalt and the
+        kerb strip - the car is only out of track then."""
+        return not self.car_on_track()
 
 
     def kerb_zones(self) -> List[Dict[str, Any]]:

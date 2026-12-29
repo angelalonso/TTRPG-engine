@@ -321,12 +321,11 @@ class CornerTimingGameTest(unittest.TestCase):
             self.assertGreaterEqual(abs(eased), 0.0)
             self.assertLess(abs(eased), 0.4 - 1e-6)
 
-    def test_off_only_when_all_four_wheels_are_off(self):
-        # the car is only "out of track" once all four wheels have left the
-        # asphalt and the kerb / "piano" strip: with even the inner wheels
-        # on the rim of the track it is still racing (that is what lets the
-        # perfect line ride the outside exit kerb)
-        name = "test_off_only_when_all_four_wheels_are_off"
+    def test_off_only_when_nothing_of_the_car_is_over_the_track(self):
+        # the car is only "out of track" once no part of its body is left on
+        # the asphalt or the kerb / "piano" strip: the off test uses the four
+        # corners of the drawn car, so the verdict never fires while some
+        # part of the car is still over the piano
         for direction in (1, -1):
             game = ctg.CornerTimingGame(dict(PINNED))
             game.reset(direction=direction)
@@ -336,29 +335,22 @@ class CornerTimingGameTest(unittest.TestCase):
             dx, dy = game.exit_dir
             # the outward road normal for this direction
             px, py = (-game.direction * dy, game.direction * dx)
-            # place the car centre at and beyond the road edge: the inner
-            # wheels stay on the asphalt or the kerb strip well past the
-            # point the centre has left the edge, so the car keeps racing
-            # with its outer wheels riding the piano
-            for centre in (11.6, 12.2, 12.6, 13.0, 13.2):
+            # place the car centre at and beyond the road edge: its inner
+            # body corner stays on the asphalt or the piano well past the
+            # point the centre has left the edge
+            for centre in (10.0, 12.2, 13.0, 14.2):
                 car.x = ex + dx * 30.0 + px * centre
                 car.y = ey + dy * 30.0 + py * centre
-                self.assertGreater(game.wheels_on_track(), 0)
-                self.assertFalse(game.all_wheels_off())
-            # two wheels on the piano (12..13.2 m out) and two in the grass:
-            # still racing
-            car.x = ex + dx * 30.0 + px * 13.0
-            car.y = ey + dy * 30.0 + py * 13.0
-            self.assertEqual(game.wheels_on_track(), 2)
-            self.assertFalse(game.all_wheels_off())
-            # once the centre is a full axle-track out past the piano, even
-            # the inner wheels are gone and the car is out of track
-            car.x = ex + dx * 30.0 + px * 14.2
-            car.y = ey + dy * 30.0 + py * 14.2
-            self.assertEqual(game.wheels_on_track(), 0)
-            self.assertTrue(game.all_wheels_off())
+                self.assertTrue(game.car_on_track())
+                self.assertFalse(game.car_off_track())
+            # once even the inner body corner is past the piano, the whole
+            # drawn car has left the track and it is out
+            car.x = ex + dx * 30.0 + px * 15.0
+            car.y = ey + dy * 30.0 + py * 15.0
+            self.assertFalse(game.car_on_track())
+            self.assertTrue(game.car_off_track())
         # the racing line rides the kerb on the exit and finishes a win (its
-        # outside wheels leave the asphalt, its inside wheels do not)
+        # outside body edge leaves the asphalt while the inside stays on)
         m = collect_metrics()
         self.assertEqual(m["game"].verdict, "win")
         self.assertGreater(m["game"].offset_max, 11.0)
