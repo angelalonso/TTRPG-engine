@@ -17,10 +17,6 @@
   .hud span { white-space: nowrap; }
   .k { color: #8a93a5; margin-right: 6px; font-size: 12px; }
   .value { font-weight: 600; font-variant-numeric: tabular-nums; }
-  #phase { padding: 2px 10px; border-radius: 4px; background: #2a2e36; }
-  #phase.brake { background: #7a2d24; color: #ffd9d2; }
-  #phase.turn  { background: #2d5a7a; color: #d2ecff; }
-  #phase.power { background: #2d7a3f; color: #d9ffe2; }
   #arrow { font-size: 24px; font-weight: 800; color: #ffd25e; min-width: 150px; text-align: center; }
   #game { background: #1b1d22; border-radius: 6px; }
   .verdict {
@@ -39,10 +35,9 @@
 <body>
   <header class="title">CORNER ATTACK</header>
   <div class="hud">
-    <span><span class="k">Phase</span><span class="value" id="phase">READY</span></span>
     <span id="arrow"></span>
     <span><span class="k">Speed</span><span class="value" id="speed">0 km/h</span></span>
-    <span><span class="k">Corner in</span><span class="value" id="dist">—</span></span>
+    <span><span class="value" id="dist">—</span></span>
     <span><span class="k">Finish time</span><span class="value" id="score">—</span></span>
     <span><span class="k">Best</span><span class="value" id="best">—</span></span>
     <span><span class="k">Attempt</span><span class="value" id="attempt">0</span></span>
@@ -72,7 +67,6 @@ const G = S.game;  // game/track parameters (corner_timing_game.DEFAULT_PARAMS)
 
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
-const phaseEl = document.getElementById("phase");
 const arrowEl = document.getElementById("arrow");
 const speedEl = document.getElementById("speed");
 const distEl = document.getElementById("dist");
@@ -1293,11 +1287,6 @@ function roundRect(x, y, w, h, r) {
 function drawHUD() {
   const kmh = Math.hypot(car.vx, car.vy) * 3.6;
   speedEl.textContent = kmh.toFixed(0) + " km/h";
-  const labels = { ready: "READY", flat: "FLAT OUT", brake: "BRAKE!", turn: "TURN!",
-                   power: "POWER", done: verdict === "win" ? "CLEAN" : "OFF" };
-  phaseEl.textContent = (labels[phase] || phase.toUpperCase())
-    + (autopilot && phase !== "ready" ? " · AUTO" : "");
-  phaseEl.className = "value " + (phase === "ready" || phase === "done" ? "" : phase);
   if (phase === "ready") arrowEl.textContent = "PRESS SPACE";
   else if (phase === "flat" || phase === "brake") {
     arrowEl.textContent = (dir === -1 ? "◀ LEFT" : "RIGHT ▶")
@@ -1305,20 +1294,51 @@ function drawHUD() {
   }
   else arrowEl.textContent = "";
   const prog = pathProgressFor(car);
+  // status word: what the car is doing right now (the action prompt below
+  // the car tells the player what to press next)
   if (phase === "ready") distEl.textContent = "—";
-  else if (phase === "flat") {
-    distEl.textContent = "brake in " + Math.max(0, line.s_brake - prog).toFixed(0) + " m";
-  } else if (phase === "brake") {
-    distEl.textContent = "turn in " + Math.max(0, line.s_ti - prog).toFixed(0) + " m";
-  } else if (phase === "turn") {
-    distEl.textContent = "trail to apex";
-  } else if (phase === "power") {
+  else if (phase === "flat") distEl.textContent = "flat out";
+  else if (phase === "brake") distEl.textContent = "braking";
+  else if (phase === "turn") distEl.textContent = "trail to apex";
+  else if (phase === "power") {
     distEl.textContent = "finish in " + Math.max(0, line.s_finish - prog).toFixed(0) + " m";
   } else {
     distEl.textContent = "—";
   }
   scoreEl.textContent = finishTime === null ? "—" : finishTime.toFixed(2) + " s";
   attemptEl.textContent = String(attempts);
+  drawActionPrompt();
+}
+
+function drawActionPrompt() {
+  // the action prompt sits right below the car, over the ground: it tells
+  // the player exactly what the next press does. During the power phase
+  // there is nothing left to press, so no prompt is shown.
+  const prompts = {
+    ready: ["PRESS SPACE TO START", "#2a2e36"],
+    flat:  ["Press SPACE to BRAKE", "#7a2d24"],
+    brake: ["Press SPACE to TURN", "#2d5a7a"],
+    turn:  ["Press SPACE to ACCELERATE", "#2d7a3f"],
+  };
+  const entry = prompts[phase];
+  if (!entry) return;
+  let text = entry[0];
+  if (autopilot) text += " · AUTO";
+  ctx.font = "bold 17px 'Segoe UI', system-ui, sans-serif";
+  const measured = ctx.measureText ? ctx.measureText(text) : null;
+  const w = (measured && measured.width) || text.length * 9.5;
+  const pad = 12, bh = 30;
+  const bx = CAR_SCREEN_X - (w + 2 * pad) / 2;
+  const by = CAR_SCREEN_Y + 46;             // just below the car sprite
+  ctx.fillStyle = "rgba(10, 12, 16, 0.72)";
+  roundRect(bx, by, w + 2 * pad, bh, 7);
+  ctx.fill();
+  ctx.fillStyle = entry[1];
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, CAR_SCREEN_X, by + bh / 2 + 1);
+  ctx.textAlign = "start";
+  ctx.textBaseline = "alphabetic";
 }
 
 function draw(dt) {

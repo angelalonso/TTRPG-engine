@@ -1017,10 +1017,7 @@ mod tests {
 
     #[test]
     fn accident_bill_threshold_uses_the_safety_risk_reason() {
-        let mut game = new_game_seeded(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"),
-            7,
-        );
+        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 7);
         game.player
             .characteristics
             .insert("budget".into(), 1_000_000.0);
