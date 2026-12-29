@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
-import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ManagerAdvice, ObjectTransactionEligibility, QuestEntryPlan, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
+import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ManagerAdvice, ObjectData, ObjectTransactionEligibility, QuestEntryPlan, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
 import { sponsorFeederAllowed } from './utils/sponsorEligibility';
 import { getCharacteristic, getLabel } from './types/game';
 import { calendarDate, calendarMode, formatCalendarDay, formatEventDate, formatShortCalendarDay } from './utils/calendar';
@@ -142,6 +142,7 @@ import { SaveSlotsModal } from './components/SaveSlotsModal';
 import { StartupScreen } from './components/StartupScreen';
 import { DatasetEditor } from './components/DatasetEditor';
 import { SponsorNegotiationModal } from './components/SponsorNegotiationModal';
+import { QuizExamModal } from './components/QuizExamModal';
 import { IntroPlugin } from './components/IntroPlugin';
 import { TutorialHint, type TutorialHintData } from './components/TutorialHint';
 import { RequirementsModal } from './components/RequirementsModal';
@@ -216,6 +217,19 @@ const shortLicenceName = (name: string) => {
   }
   return short || name.trim();
 };
+
+// Licence theory exams: the National B licence is only granted through the
+// pit lane quiz. Passing requires a minimum number of correct answers.
+const LICENCE_EXAM_REQUIREMENTS: Record<string, { set: string; questionCount: number; passThreshold: number; seconds: number }> = {
+  license_national_b: { set: 'license_national_b', questionCount: 10, passThreshold: 8, seconds: 20 },
+};
+export interface QuizExamRequest {
+  object: ObjectData;
+  set: string;
+  questionCount: number;
+  passThreshold: number;
+  seconds: number;
+}
 
 export const App: React.FC = () => {
   const [gameState, setGameState] = useState<GameState | null>(null);
@@ -306,6 +320,7 @@ export const App: React.FC = () => {
   const [eventLogOpen, setEventLogOpen] = useState(false);
   const [saveModal, setSaveModal] = useState<'save' | 'load' | null>(null);
   const [sponsorNegotiation, setSponsorNegotiation] = useState<SponsorNegotiationState | null>(null);
+  const [quizExam, setQuizExam] = useState<QuizExamRequest | null>(null);
   const [introVisible, setIntroVisible] = useState(false);
   const [tutorialHint, setTutorialHint] = useState<TutorialHintData | null>(null);
   const [requirementsOpen, setRequirementsOpen] = useState(false);
@@ -2523,6 +2538,8 @@ export const App: React.FC = () => {
               const unavailable = backendEligibility
                 ? !backendEligibility.can_acquire
                 : missing.length > 0 || budget < price || (object.lifetime_days === 0 && player.inventory.some((owned) => objectMatchesId(owned, object.id)));
+              const alreadyOwned = player.inventory.some((owned) => objectMatchesId(owned, object.id));
+              const examGate = !alreadyOwned ? LICENCE_EXAM_REQUIREMENTS[object.id] : undefined;
               const availabilityReason = backendEligibility
                 ? (backendEligibility.can_acquire
                   ? 'Available'
@@ -2532,6 +2549,9 @@ export const App: React.FC = () => {
                     ? `Requires: ${missing.join(', ')}`
                     : budget < price ? 'Insufficient funds' : 'Available',
                 );
+              const displayAvailability = examGate
+                ? `${availabilityReason} · theory exam before issuing`
+                : availabilityReason;
                const isInsurance = catalogObjectType(object).toLowerCase() === 'insurance';
                const isCompanion = catalogObjectType(object).toLowerCase() === 'companion';
                const isManager = isManagerMarketObject(object);
@@ -2565,7 +2585,16 @@ export const App: React.FC = () => {
                         setDetailMessage(formatCarAcquisitionMessage(String(error)));
                       }
                     };
-                    if (isManager) {
+                    if (examGate) {
+                      setSelectedDetail(null);
+                      setQuizExam({
+                        object,
+                        set: examGate.set,
+                        questionCount: examGate.questionCount,
+                        passThreshold: examGate.passThreshold,
+                        seconds: examGate.seconds,
+                      });
+                    } else if (isManager) {
                       managerHireConfirmation(object, () => { void purchase(); });
                     } else {
                       marketAcquisitionConfirmation(object, price, canSwitchInsurance, () => { void purchase(); });
@@ -2577,7 +2606,7 @@ export const App: React.FC = () => {
               );
               const detailFooter = (
                 <>
-                  <span>{availabilityReason}</span>
+                  <span>{displayAvailability}</span>
                   {buyButton}
                 </>
               );
@@ -2614,7 +2643,7 @@ export const App: React.FC = () => {
                    <td style={styles.dataTableCell}>
                      {catalogObjectType(object).toLowerCase() === 'companion'
                        ? (object.level || 1) <= 1 ? 'regional' : (object.level || 1) === 2 ? 'national' : 'world'
-                       : availabilityReason}
+                       : displayAvailability}
                    </td>
                   <td style={styles.dataTableCell}>
                     <button
@@ -2637,7 +2666,15 @@ export const App: React.FC = () => {
                             setMarketError(String(error));
                           }
                         };
-                        if (isManager) {
+                        if (examGate) {
+                          setQuizExam({
+                            object,
+                            set: examGate.set,
+                            questionCount: examGate.questionCount,
+                            passThreshold: examGate.passThreshold,
+                            seconds: examGate.seconds,
+                          });
+                        } else if (isManager) {
                           managerHireConfirmation(object, () => { void purchase(); });
                         } else {
                           marketAcquisitionConfirmation(object, price, canSwitchInsurance, () => { void purchase(); });
@@ -3243,6 +3280,24 @@ export const App: React.FC = () => {
     } catch (error) {
       console.error('[sponsor] negotiation failed', error);
       showMessage(String(error));
+    }
+  };
+  const finishQuizExamAndBuy = async () => {
+    const current = quizExam;
+    if (!current) return;
+    setQuizExam(null);
+    try {
+      setGameState(await buyObject(current.object.id));
+      setSelectedDetail(null);
+      setFeedback({
+        title: 'Licence obtained',
+        message: `You passed the ${current.object.name} theory exam and have been granted the licence.`,
+      });
+    } catch (error) {
+      setFeedback({
+        title: 'Licence not granted',
+        message: String(error),
+      });
     }
   };
   const activityBelongsToTab = (eventType: string, tab: typeof activityTab) => {
@@ -4963,6 +5018,18 @@ export const App: React.FC = () => {
           sponsorLogoPath={sponsors.find((sponsor) => sponsor.id === sponsorNegotiation.sponsor_id)?.logo_image_path}
           onGameState={setGameState}
           onClose={() => setSponsorNegotiation(null)}
+        />
+      )}
+      {quizExam && (
+        <QuizExamModal
+          licenceName={quizExam.object.name}
+          objectId={quizExam.object.id}
+          set={quizExam.set}
+          questionCount={quizExam.questionCount}
+          passThreshold={quizExam.passThreshold}
+          secondsPerQuestion={quizExam.seconds}
+          onPassed={() => finishQuizExamAndBuy()}
+          onClose={() => setQuizExam(null)}
         />
       )}
       {confirmation && (

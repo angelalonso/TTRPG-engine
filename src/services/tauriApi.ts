@@ -288,6 +288,37 @@ export interface SponsorNegotiationState {
 export const sponsorNegotiationAction = (action: Record<string, unknown>) =>
   invoke<{ state: SponsorNegotiationState; game_state: GameState }>('sponsor_negotiation_action', { action });
 export const closeSponsorNegotiation = () => invoke<void>('close_sponsor_negotiation');
+export interface QuizSessionQuestion {
+  id: string;
+  category: string;
+  difficulty: number;
+  question: string;
+  options: string[];
+  answer: number;
+  answer_letter: string;
+  explanation: string;
+}
+export interface QuizSession {
+  session_id: string;
+  config: {
+    question_count: number;
+    difficulty: number;
+    categories: string[];
+    session_seconds: number;
+    seed: number | null;
+    with_answers: boolean;
+    set?: string;
+    set_label?: string;
+    set_scope?: string;
+  };
+  question_count: number;
+  session_seconds: number;
+  max_points: number;
+  points: { per_level: Record<number, number>; time_bonus_max: Record<number, number> };
+  questions: QuizSessionQuestion[];
+}
+export const runQuizPlugin = (payload: Record<string, unknown>) =>
+  invoke<QuizSession>('run_quiz_plugin', { payload });
 export const loadDescription = (path: string, thumbnails = false) =>
   invoke<string>('load_description', { path, thumbnails });
 export const loadDatasetAsset = (path: string) =>

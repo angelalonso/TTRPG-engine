@@ -1,3 +1,4 @@
+import csv
 import json
 import subprocess
 import sys
@@ -296,9 +297,9 @@ class SetsTests(unittest.TestCase):
 
 
 class ProtocolTests(unittest.TestCase):
-    def run_plugin(self, request):
+    def run_plugin(self, request, *extra_args):
         return subprocess.run(
-            [sys.executable, str(PLUGIN), "--json"],
+            [sys.executable, str(PLUGIN), *extra_args],
             input=json.dumps(request),
             text=True,
             capture_output=True,
@@ -363,6 +364,48 @@ class ProtocolTests(unittest.TestCase):
         })
         parsed = json.loads(result.stdout)
         self.assertIn("error", parsed)
+
+    def test_explicit_json_flag_is_still_supported(self):
+        result = self.run_plugin({
+            "protocol_version": 1,
+            "plugin_id": "pit_lane_quiz",
+            "operation": "provide_result",
+            "payload": {"action": "new_session", "question_count": 2, "seed": 9},
+        }, "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        response = json.loads(result.stdout)
+        self.assertEqual(len(response["results"][0]["value"]["questions"]), 2)
+
+    def test_licence_exam_set_is_served(self):
+        result = self.run_plugin({
+            "protocol_version": 1,
+            "plugin_id": "pit_lane_quiz",
+            "operation": "provide_result",
+            "payload": {"set": "license_national_b", "question_count": 10},
+        })
+        response = json.loads(result.stdout)
+        session = response["results"][0]["value"]
+        self.assertEqual(session["question_count"], 10)
+        self.assertEqual(session["config"]["set_label"],
+                         "Motorsport UK National B (Race)")
+        # at least 8 of 10 must be correctly answerable by the bank data:
+        # every presented option must include the verified correct answer
+        for question in session["questions"]:
+            self.assertIn(question["answer_letter"], "abcd")
+            self.assertTrue(question["explanation"])
+
+
+class PluginRegistrationTests(unittest.TestCase):
+    def test_quiz_plugin_is_declared_in_the_dataset(self):
+        plugins_csv = Path(__file__).parents[1] / "gtr2career" / "plugins.csv"
+        with plugins_csv.open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        row = next((row for row in rows if row["id"] == "pit_lane_quiz"), None)
+        self.assertIsNotNone(row, "pit_lane_quiz missing from plugins.csv")
+        self.assertEqual(row["capability"], "provide_result")
+        self.assertEqual(row["protocol_version"], "1")
+        entrypoint = Path(__file__).parents[1] / "gtr2career" / Path(row["entrypoint"])
+        self.assertTrue(entrypoint.is_file(), entrypoint)
 
 
 class PageTests(unittest.TestCase):

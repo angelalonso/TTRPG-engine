@@ -678,6 +678,22 @@ def _cli_config(args: argparse.Namespace) -> Dict[str, Any]:
     return config
 
 
+def run_json_protocol() -> int:
+    """One plugin-protocol JSON request on stdin, one response on stdout."""
+    try:
+        request = json.load(sys.stdin)
+    except json.JSONDecodeError as error:
+        json.dump({"error": f"bad request: {error}"}, sys.stdout)
+        sys.stdout.write("\n")
+        return 1
+    try:
+        json.dump(response_for(request), sys.stdout)
+    except (ValueError, TypeError) as error:
+        json.dump({"error": str(error)}, sys.stdout)
+    sys.stdout.write("\n")
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser().parse_args(argv)
 
@@ -728,18 +744,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     if args.json:
-        try:
-            request = json.load(sys.stdin)
-        except json.JSONDecodeError as error:
-            json.dump({"error": f"bad request: {error}"}, sys.stdout)
-            sys.stdout.write("\n")
-            return 1
-        try:
-            json.dump(response_for(request), sys.stdout)
-        except (ValueError, TypeError) as error:
-            json.dump({"error": str(error)}, sys.stdout)
-        sys.stdout.write("\n")
-        return 0
+        return run_json_protocol()
+
+    if not (args.session or args.html) and not sys.stdin.isatty():
+        # The game engine spawns plugins without flags and streams one JSON
+        # request on stdin (the same contract as race_results.py).
+        return run_json_protocol()
 
     if args.session:
         json.dump(build_session(_cli_config(args)), sys.stdout, indent=2)

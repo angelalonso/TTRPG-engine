@@ -1632,9 +1632,11 @@ fn championship_standings_for_season(
         .iter()
         .filter(|result| {
             result.race_day.saturating_sub(1) / days_per_year == season
-                && game.catalog.events.iter().any(|event| {
-                    event.id == result.event_id && event.quest_id == quest_id
-                })
+                && game
+                    .catalog
+                    .events
+                    .iter()
+                    .any(|event| event.id == result.event_id && event.quest_id == quest_id)
         })
         .cloned()
         .collect::<Vec<_>>();
@@ -1669,9 +1671,7 @@ fn complete_championship_season(
     let standings_text = standings
         .iter()
         .enumerate()
-        .map(|(index, standing)| {
-            format!("{}. {} ({})", index + 1, standing.name, standing.points)
-        })
+        .map(|(index, standing)| format!("{}. {} ({})", index + 1, standing.name, standing.points))
         .collect::<Vec<_>>()
         .join(", ");
     game.pending_alerts.push(GameAlert {
@@ -9226,9 +9226,11 @@ fn record_missed_races(game: &mut GameState, race_day: u32) {
             player_position: 0,
             pole_position: false,
         });
-        if !game.championship_results.iter().any(|result| {
-            result.event_id == event.id && result.race_day == race_day
-        }) {
+        if !game
+            .championship_results
+            .iter()
+            .any(|result| result.event_id == event.id && result.race_day == race_day)
+        {
             game.championship_results.push(ChampionshipResult {
                 event_id: event.id.clone(),
                 race_day,
@@ -10623,6 +10625,41 @@ fn open_race_results_plugin(
         .flat_map(|result| result.competitors.clone())
         .collect::<Vec<_>>();
     run_race_results_plugin(&game, &event, "", None, &initial_competitors, false, true)
+}
+
+#[tauri::command]
+fn run_quiz_plugin(
+    payload: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    // Licence theory exams route through the pit_lane_quiz plugin declared in
+    // plugins.csv. The frontend plays the interactive part and submits the
+    // session request here; the plugin answers with the typed session or a
+    // scored result.
+    const QUIZ_PLUGIN_ID: &str = "pit_lane_quiz";
+    let (dataset_path, manifest) = {
+        let game = state.0.lock().map_err(|error| error.to_string())?;
+        let manifest = game
+            .catalog
+            .plugin_manifest(QUIZ_PLUGIN_ID)?
+            .ok_or_else(|| {
+                format!("Quiz plugin '{QUIZ_PLUGIN_ID}' is not declared in plugins.csv")
+            })?;
+        (game.dataset_path.clone(), manifest)
+    };
+    let response = manifest
+        .execute_operation(
+            Path::new(&dataset_path),
+            PluginOperation::ProvideResult,
+            payload,
+            PluginExecutionLimits::default(),
+        )
+        .map_err(|error| error.to_string())?;
+    let result = response
+        .results
+        .first()
+        .ok_or_else(|| "Quiz plugin returned no result".to_string())?;
+    serde_json::from_value(result.value.clone()).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -12310,9 +12347,7 @@ fn resolve_event_result_in_place(
             .position(|standing| {
                 standing.name.eq_ignore_ascii_case("you")
                     || (!game.player.name.trim().is_empty()
-                        && standing
-                            .name
-                            .eq_ignore_ascii_case(game.player.name.trim()))
+                        && standing.name.eq_ignore_ascii_case(game.player.name.trim()))
             })
             .and_then(|position| {
                 game.catalog
@@ -12514,12 +12549,15 @@ fn resolve_event_result_in_place(
         });
     }
     if final_championship_race {
-        let final_championship_position =
-            if player_has_classified_championship_result(game, &event.quest_id, entry.entered_day) {
-                player_championship_position(game, &championship_standings)
-            } else {
-                None
-            };
+        let final_championship_position = if player_has_classified_championship_result(
+            game,
+            &event.quest_id,
+            entry.entered_day,
+        ) {
+            player_championship_position(game, &championship_standings)
+        } else {
+            None
+        };
         if let Some(quest) = game
             .catalog
             .quests
@@ -16959,6 +16997,7 @@ pub fn run() {
             open_sponsor_negotiation,
             sponsor_negotiation_action,
             close_sponsor_negotiation,
+            run_quiz_plugin,
             list_sponsors,
             get_manager_view,
             get_manager_advice,
@@ -19305,8 +19344,10 @@ mod tests {
         assert!(!game
             .achievement_history
             .iter()
-            .any(|record| record.championship_id == "hot_hatch_200_championship"
-                && record.position == 1));
+            .any(
+                |record| record.championship_id == "hot_hatch_200_championship"
+                    && record.position == 1
+            ));
         assert!(game
             .pending_alerts
             .iter()
