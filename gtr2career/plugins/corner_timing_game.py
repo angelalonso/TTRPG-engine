@@ -1213,14 +1213,14 @@ class CornerTimingGame:
                    * math.radians(float(self.track["corner_deg"])))
         arc_start = float(self.track["straight_in"])
         arc_end = arc_start + arc_len
-        # the outside kerbs reach a tiny visual amount into the corner past
-        # the turn-in and exit points; the inside kerb spans the whole arc.
+        # the outside entry kerb runs along the whole first straight, right
+        # up to the point where the inside kerb begins at the corner entry;
+        # the inside kerb spans the whole arc.
         # "a cm or two on the screen": at the corner camera zoom (~11 px/m,
         # 37.8 px/cm) 5 m is about 1.4 screen cm.
         kerb_extra = 5.0
         return [
-            {"side": "outside", "s0": s_brake,
-             "s1": line["s_ti"] + kerb_extra},
+            {"side": "outside", "s0": s_brake, "s1": arc_start},
             {"side": "inside", "s0": arc_start, "s1": arc_end},
             {"side": "outside", "s0": line["s_exit"] - 20.0 - kerb_extra,
              "s1": line["s_finish"]},

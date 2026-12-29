@@ -56,7 +56,7 @@
   <footer class="hint">
     <b>SPACE / ENTER</b> brake → turn → power (one press each) &nbsp; <b>A</b> autopilot &nbsp;
     <b>R</b> new attempt &nbsp; <b>D</b> debug (tyres, vectors, turn)<br>
-    Brake at the red board, turn in at the white one, power out at the apex.
+    Brake and turn in at the cones, power out at the apex.
     Fully off the asphalt ends the run; the verdict shows at the finish line
     past the exit straight. Kerbs mark the road edge through the corner.
   </footer>
@@ -885,14 +885,15 @@ function signedOffsetFor(c) {
 
 function kerbZones() {
   // kerb ("piano") strips on the road border where the racing line runs
-  // close to it: outside at entry and exit (reaching slightly into the
-  // corner), and the inside from the start of the corner arc to its end
+  // close to it: outside along the whole first straight, right up to the
+  // point where the inside kerb begins at the corner entry, the inside
+  // through the whole arc, and outside again on the exit
   const arcLen = R * A;
-  // tiny visual overhang into the corner: at the corner camera zoom
-  // (~11 px/m, 37.8 px/cm) 5 m is about 1.4 screen cm
+  // tiny visual overhang into the corner past the exit point: at the corner
+  // camera zoom (~11 px/m, 37.8 px/cm) 5 m is about 1.4 screen cm
   const kerbExtra = 5.0;
   return [
-    { side: "outside", s0: Math.max(0, line.s_brake - 10), s1: line.s_ti + kerbExtra },
+    { side: "outside", s0: Math.max(0, line.s_brake - 10), s1: L1 },
     { side: "inside", s0: L1, s1: L1 + arcLen },
     { side: "outside", s0: line.s_exit - 20 - kerbExtra, s1: line.s_finish },
   ];
@@ -1134,23 +1135,30 @@ function drawWorld() {
       }
     }
   }
+  // track-day cones marking where to brake and where to turn in (on the
+  // outside of the road) and the apex (on the inside, off the track).
+  // Seen from directly above each cone is concentric orange/white rings.
+  const coneAt = (s, side) => {
+    const [px, py] = pathPoint(Math.max(-40, s));
+    const [nx, ny] = outNormal(s);
+    const sign = side === "inside" ? -1 : 1;
+    const cx = px + nx * sign * (halfW + kerbW + 0.3);
+    const cy = py + ny * sign * (halfW + kerbW + 0.3);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = "#f2efe6";           // white base ring
+    ctx.beginPath(); ctx.arc(0, 0, 1.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#e04334";           // orange
+    ctx.beginPath(); ctx.arc(0, 0, 1.2 * 0.62, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#f2efe6";           // white cone tip
+    ctx.beginPath(); ctx.arc(0, 0, 1.2 * 0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  };
+  coneAt(line.s_brake, "outside");
+  coneAt(line.s_ti, "outside");
+  coneAt(line.s_apex, "inside");
   ctx.restore();
 
-  // the calculated markers painted across the road: the braking point
-  // (red) and the turn-in point (white)
-  for (const [sMark, color] of [[line.s_brake, "#ff6b5e"], [line.s_ti, "#f2efe6"]]) {
-    const [mx, my] = linePoint(sMark);
-    const [nx, ny] = outNormal(sMark);
-    const halfW = G.road_width / 2;
-    const [axp, ayp] = toScreen(mx - nx * halfW, my - ny * halfW);
-    const [bxp, byp] = toScreen(mx + nx * halfW, my + ny * halfW);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(3, 0.7 * SCALE);
-    ctx.beginPath();
-    ctx.moveTo(axp, ayp);
-    ctx.lineTo(bxp, byp);
-    ctx.stroke();
-  }
   // painted chevrons pointing into the corner
   ctx.fillStyle = "rgba(246,242,230,0.8)";
   for (const cx of [L1 - 28, L1 - 20]) {

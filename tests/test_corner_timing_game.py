@@ -521,29 +521,31 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertTrue(all(-1.0 <= s <= 1.0 for s in samples))
         self.assertLess(self.metrics["max_steer"], 0.9)
 
-    def test_kerb_zones_three_pianos_and_tiny_screen_overhang(self):
+    def test_kerb_zones_piano_runs_to_the_inside_kerb(self):
         game = ctg.CornerTimingGame(dict(PINNED))
         game.reset(direction=1)
         zones = game.kerb_zones()
         self.assertEqual([z["side"] for z in zones],
                          ["outside", "inside", "outside"])
         outside_entry, inside, outside_exit = zones
+        # the outside entry kerb runs along the whole first straight, right
+        # up to the point where the inside kerb begins at the corner entry
         self.assertAlmostEqual(inside["s0"], 220.0, places=3)
         self.assertAlmostEqual(inside["s1"], ARC_END, places=3)
-        extra_entry = outside_entry["s1"] - self.line["s_ti"]
+        self.assertAlmostEqual(outside_entry["s0"],
+                               max(0.0, self.line["s_brake"] - 10.0),
+                               places=3)
+        self.assertAlmostEqual(outside_entry["s1"], inside["s0"], places=3)
+        # the outside exit kerb keeps its tiny visual overhang past the exit
+        # point: "a cm or two on screen" (at ~11 px/m, 37.8 px/cm, 5 m is
+        # about 1.4 screen cm)
         extra_exit = (self.line["s_exit"] - 20.0) - outside_exit["s0"]
-        self.assertAlmostEqual(extra_entry, extra_exit, places=3)
-        # a cm or two on screen: at the corner scale (~11 px/m,
-        # 37.8 px/cm) 3-8 m maps to roughly 1-2 screen centimetres
-        self.assertGreater(extra_entry, 3.0)
-        self.assertLess(extra_entry, 8.0)
-        screen_cm = extra_entry * 10.6 / 37.8
+        screen_cm = extra_exit * 10.6 / 37.8
+        self.assertGreater(extra_exit, 3.0)
+        self.assertLess(extra_exit, 8.0)
         self.assertGreater(screen_cm, 1.0)
         self.assertLess(screen_cm, 2.5)
         self.assertAlmostEqual(outside_exit["s1"], self.line["s_finish"],
-                               places=3)
-        self.assertAlmostEqual(outside_entry["s0"],
-                               max(0.0, self.line["s_brake"] - 10.0),
                                places=3)
 
     def test_press_restarts_after_the_lockout(self):
@@ -593,6 +595,15 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertIn("const VIEW_START_H = 125;", page)
         self.assertIn("function targetViewH(speed)", page)
         self.assertNotIn('phase === "ready" ? 0 : speed', page)
+        # the brake and turn-in points are marked by track-day cones on the
+        # road edge (brake and turn-in outside, apex inside), no painted
+        # red/white marker lines across the road any more
+        self.assertIn('coneAt(line.s_brake, "outside")', page)
+        self.assertIn('coneAt(line.s_ti, "outside")', page)
+        self.assertIn('coneAt(line.s_apex, "inside")', page)
+        self.assertNotIn("markers painted across the road", page)
+        self.assertIn("Brake and turn in at the cones, power out at the apex.",
+                      page)
 
     def test_cli_scripted_run(self):
         out = subprocess.run(
