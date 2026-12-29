@@ -668,16 +668,24 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertIn("Press SPACE to TURN", page)
         self.assertIn("Press SPACE to ACCELERATE", page)
         self.assertNotIn('class="k">Phase<', page)
-        # difficulty levels + endurance mode ship with the scenario, and the
-        # plugin instance runs exactly the one configured mode (rookie)
+        # difficulty levels are numbered 0-5 (0 easiest: ten tries on ONE
+        # corner, any finish passes, done once cleared) + endurance, and the
+        # plugin instance runs exactly the one configured mode (level 0)
         levels = scenario["game"]["levels"]
-        self.assertEqual([l["name"] for l in levels],
-                         ["ROOKIE", "AMATEUR", "PRO", "ACE", "LEGEND"])
-        self.assertIsNone(levels[0]["time_diff"])   # rookie: any finish passes
-        self.assertEqual(levels[-1]["tries"], 1)    # legend: one try per corner
+        self.assertEqual([l["level"] for l in levels], [0, 1, 2, 3, 4, 5])
+        self.assertTrue(levels[0]["single"])
+        self.assertEqual(levels[0]["tries"], 10)
+        self.assertIsNone(levels[0]["time_diff"])   # level 0: any finish passes
+        self.assertEqual(levels[-1]["tries"], 1)    # level 5: one try per corner
         self.assertLess(levels[0]["cone_dist"], levels[-1]["cone_dist"])
         self.assertEqual(scenario["game"]["endurance"]["corners"], 20)
-        self.assertEqual(scenario["game"]["mode"], "rookie")
+        self.assertEqual(scenario["game"]["mode"], 0)
+        # assists are off unless the host passes them
+        self.assertFalse(scenario["game"]["allow_autopilot"])
+        self.assertFalse(scenario["game"]["allow_debug"])
+        page_assisted = ctg.minigame_html({"mode": 0, "allow_autopilot": True,
+                                           "allow_debug": True})
+        self.assertIn('"allow_autopilot": true', page_assisted)
         # endurance mode comes from the mode parameter
         page_e = ctg.minigame_html({"mode": "endurance"})
         scenario_e = json.loads(page_e.split(
@@ -689,6 +697,9 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertIn("applyMode(initialMode())", page)
         self.assertNotIn('setMode("endurance")', page)
         self.assertNotIn("e.code.startsWith", page)
+        # assist keys are gated by the allow params
+        self.assertIn("if (G.allow_debug) debugTires", page)
+        self.assertIn("if (!G.allow_autopilot) return;", page)
         self.assertIn("RUN OVER", page)
         # the status word replaced the brake/turn-in countdowns
         self.assertNotIn('"Corner in"', page)

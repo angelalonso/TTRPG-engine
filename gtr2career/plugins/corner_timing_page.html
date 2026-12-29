@@ -50,8 +50,10 @@
     <p class="k">SPACE / ENTER — next attempt</p>
   </div>
   <footer class="hint">
-    <b>SPACE / ENTER</b> brake → turn → power (one press each) &nbsp; <b>A</b> autopilot &nbsp;
-    <b>R</b> new attempt &nbsp; <b>D</b> debug (tyres, vectors, turn)<br>
+    <b>SPACE / ENTER</b> brake → turn → power (one press each) &nbsp;
+    <span id="hintAutopilot"><b>A</b> autopilot &nbsp;</span>
+    <b>R</b> new attempt &nbsp;
+    <span id="hintDebug"><b>D</b> debug (tyres, vectors, turn)</span><br>
     Mode: <b id="modeHint">FREE</b> — brake and turn in at the cones, power
     out at the apex. Fully off the asphalt ends the run; the verdict shows
     at the finish line past the exit straight. Kerbs mark the road edge
@@ -71,6 +73,8 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const arrowEl = document.getElementById("arrow");
 const modeInfoEl = document.getElementById("modeInfo");
+const hintAEl = document.getElementById("hintAutopilot");
+const hintDEl = document.getElementById("hintDebug");
 const speedEl = document.getElementById("speed");
 const distEl = document.getElementById("dist");
 const scoreEl = document.getElementById("score");
@@ -462,11 +466,14 @@ function startRun() {
 }
 
 function initialMode() {
-  // the mode the host configured for this plugin instance
-  const table = { free: null, rookie: 0, amateur: 1, pro: 2,
-                  ace: 3, legend: 4, endurance: "endurance" };
+  // the mode the host configured for this plugin instance: a level number
+  // (0 easiest .. 5 hardest), "endurance", or "free"
+  const table = { free: null, 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5,
+                  rookie: 1, amateur: 2, pro: 3, ace: 4, legend: 5,
+                  endurance: "endurance" };
   const m = G.mode;
-  return (m && Object.prototype.hasOwnProperty.call(table, m)) ? table[m] : null;
+  if (m === null || m === undefined || m === "") return null;
+  return Object.prototype.hasOwnProperty.call(table, m) ? table[m] : null;
 }
 
 function judgeAttempt(v) {
@@ -509,6 +516,13 @@ function advanceAfterAttempt() {
   }
   if (lastPass) {
     cornersPassed += 1;
+    if (cfg.single) {
+      // the easiest level: one corner, done once it is cleared
+      runOver = true;
+      runOverMsg = "COMPLETE · corner cleared on try "
+        + (cfg.tries - triesLeft + 1) + " of " + cfg.tries;
+      return;
+    }
     poolIdx += 1;
     triesLeft = cfg.tries;
     newAttempt(true);
@@ -1453,8 +1467,8 @@ function drawHUD() {
     modeInfoEl.textContent = "ENDURANCE " + enduranceDone + "/"
       + G.endurance.corners + " · " + enduranceTime.toFixed(1) + " s";
   } else {
-    modeInfoEl.textContent = mcfg.name + " · corner " + (cornersPassed + 1)
-      + " · " + triesLeft + (triesLeft === 1 ? " try" : " tries");
+    modeInfoEl.textContent = "LEVEL " + mode + " · " + triesLeft
+      + (triesLeft === 1 ? " try" : " tries") + " left";
   }
   if (phase === "ready") {
     arrowEl.textContent = runOver ? ("RUN OVER · SPACE") : "PRESS SPACE";
@@ -1563,8 +1577,13 @@ window.addEventListener("keydown", (e) => {
   } else if (e.code === "KeyR") {
     newAttempt(false);
   } else if (e.code === "KeyD") {
-    debugTires = !debugTires;
+    // debug is an assist: off in the configured game unless the host
+    // passes allow_debug
+    if (G.allow_debug) debugTires = !debugTires;
   } else if (e.code === "KeyA") {
+    // autopilot is an assist: off in the configured game unless the host
+    // passes allow_autopilot
+    if (!G.allow_autopilot) return;
     autopilot = !autopilot;
     if (autopilot && phase === "ready") press();
   }
@@ -1591,7 +1610,10 @@ function loop(now) {
   applyMode(initialMode());
   const cfg = modeCfg();
   const hint = document.getElementById("modeHint");
-  if (hint) hint.textContent = cfg ? cfg.name : "FREE";
+  if (hint) hint.textContent = cfg ? ("LEVEL " + mode) : "FREE";
+  // the assist keys only exist when the host allows them
+  if (!G.allow_autopilot && hintAEl) hintAEl.style.display = "none";
+  if (!G.allow_debug && hintDEl) hintDEl.style.display = "none";
   const pool = G.corner_pool;
   const first = (pool && pool.length && !G.straight_in) ? pool[0] : null;
   layoutTrack(first ? first.corner_dir

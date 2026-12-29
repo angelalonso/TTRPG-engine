@@ -106,21 +106,24 @@ DEFAULT_PARAMS: Dict[str, Any] = {
     "max_duration": 35.0,    # failsafe timeout for one attempt
     "random_examples": True,  # pick one of the 50 tuned examples each try
     # the game mode the plugin instance runs (set by the host before the
-    # start; the page shows exactly this one mode):
-    #   free | rookie | amateur | pro | ace | legend | endurance
-    # rookie = cones beside the road, 5 tries, any finish passes
-    "mode": "rookie",
-    # the difficulty levels of the small game: cones further from the road
-    # are harder to judge, fewer tries per corner, and the finish must be
-    # within the given seconds of the machine's best time (None = any
-    # finish passes). Level ROOKIE is "just get to the finish line".
+    # start; the page shows exactly this one mode). Levels are numbered 0-5:
+    # level 0 is the easiest - ten tries on ONE corner, any finish passes,
+    # and the game ends once the corner is cleared; level 5 the hardest -
+    # one try, within 0.4 s of the machine's best time. "endurance" chains
+    # twenty corners with a single try each; "free" is practice.
+    "mode": 0,
     "levels": [
-        {"name": "ROOKIE",  "cone_dist": 0.3, "tries": 5, "time_diff": None},
-        {"name": "AMATEUR", "cone_dist": 2.5, "tries": 3, "time_diff": 3.0},
-        {"name": "PRO",     "cone_dist": 4.5, "tries": 2, "time_diff": 1.5},
-        {"name": "ACE",     "cone_dist": 7.0, "tries": 2, "time_diff": 0.8},
-        {"name": "LEGEND",  "cone_dist": 9.5, "tries": 1, "time_diff": 0.4},
+        {"level": 0, "cone_dist": 0.3, "tries": 10, "time_diff": None,
+         "single": True},
+        {"level": 1, "cone_dist": 0.3, "tries": 5, "time_diff": None},
+        {"level": 2, "cone_dist": 2.5, "tries": 3, "time_diff": 3.0},
+        {"level": 3, "cone_dist": 4.5, "tries": 2, "time_diff": 1.5},
+        {"level": 4, "cone_dist": 7.0, "tries": 2, "time_diff": 0.8},
+        {"level": 5, "cone_dist": 9.5, "tries": 1, "time_diff": 0.4},
     ],
+    # assists are off in the configured game unless the host passes them
+    "allow_autopilot": False,
+    "allow_debug": False,
     # endurance: one try per corner, twenty corners, going out ends the run
     "endurance": {"name": "ENDURANCE", "corners": 20, "cone_dist": 4.5},
     # exit steering-stop: once the car is effectively on the exit straight,
@@ -1543,9 +1546,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             "plugin_id": PLUGIN_ID,
             "inputs": [
                 {"key": "params", "type": "object", "label": "Game/track overrides", "required": False},
-                {"key": "mode", "type": "string",
-                 "label": "free | rookie | amateur | pro | ace | legend | endurance",
-                 "required": False},
+                {"key": "mode", "type": "integer",
+                 "label": "0 (easiest, 10 tries on one corner) .. 5 (hardest) "
+                          "| endurance | free", "required": False},
                 {"key": "plan", "type": "object",
                  "label": "direction, brake_offset, turn_offset, power_offset", "required": False},
             ],
