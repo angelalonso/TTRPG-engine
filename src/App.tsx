@@ -5083,6 +5083,33 @@ export const App: React.FC = () => {
           onClose={() => setQuizExam(null)}
         />
       )}
+      {licenceExplain && (
+        <ConfirmModal
+          title={`Two-part exam for ${licenceExplain.object.name}`}
+          message={
+            `Part 1 - theory: ${licenceExplain.gate.questionCount} questions, `
+            + `at least ${licenceExplain.gate.passThreshold} correct, `
+            + `${licenceExplain.gate.seconds} seconds each.\n\n`
+            + `Part 2 - practical: a corner-timing drive - reach the finish `
+            + `line to pass.\n\n`
+            + `The sitting costs ${currency}${licenceExplain.object.license_fee > 0 ? licenceExplain.object.license_fee : licenceExplain.object.price} `
+            + `whether the exam is passed or not.`
+          }
+          confirmLabel="Start theory exam"
+          onConfirm={() => {
+            const gate = licenceExplain.gate;
+            setLicenceExplain(null);
+            setQuizExam({
+              object: licenceExplain.object,
+              set: gate.set,
+              questionCount: gate.questionCount,
+              passThreshold: gate.passThreshold,
+              seconds: gate.seconds,
+            });
+          }}
+          onCancel={() => setLicenceExplain(null)}
+        />
+      )}
       {confirmation && (
         <ConfirmModal
           title={confirmation.title}
