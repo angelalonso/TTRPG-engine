@@ -42,6 +42,7 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
   const [pendingResult, setPendingResult] = useState<{
     correct: number; total: number; passed: boolean;
   } | null>(null);
+  const [continueError, setContinueError] = useState('');
   const [qi, setQi] = useState(0);
   const [score, setScore] = useState(0);
   const [correctN, setCorrectN] = useState(0);
@@ -173,6 +174,13 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
   const next = () => {
     if (!session) return;
     if (qiRef.current + 1 < session.questions.length) {
+      // once not enough questions remain to reach the pass mark, the exam
+      // is over: no more questions, the whole two-part process is finished
+      const remainingAfter = session.questions.length - qiRef.current - 1;
+      if (correctN + remainingAfter < passThreshold) {
+        finish();
+        return;
+      }
       showQuestion(qiRef.current + 1);
     } else {
       finish();
@@ -201,7 +209,14 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
 
   const continueExam = () => {
     if (!pendingResult) return;
-    void onAttemptComplete(pendingResult);
+    try {
+      const outcome = onAttemptComplete(pendingResult);
+      if (outcome instanceof Promise) {
+        outcome.catch((caught) => { setContinueError(String(caught)); });
+      }
+    } catch (caught) {
+      setContinueError(String(caught));
+    }
   };
 
   const retry = () => {
@@ -331,7 +346,7 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
         {phase === 'end' && session && (
           <section style={styles.body}>
             <h2 style={{ ...styles.resultTitle, color: passed ? '#7ce38b' : '#ff7b6e' }}>
-              {passed ? 'PASSED' : 'NOT YET'}
+              {passed ? 'PASSED' : 'YOU FAILED'}
             </h2>
             <p style={styles.lead}>
               You scored <strong>{correctN} / {session.questions.length}</strong> correct.
@@ -340,7 +355,8 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
                   + (hasPractical
                     ? ' Continue for the practical corner-timing drive.'
                     : ' Continue to have the licence issued.')
-                : ` You need ${passThreshold} to pass. ${passThreshold - correctN} more correct answer${passThreshold - correctN === 1 ? '' : 's'} needed.`}
+                : ` You needed ${passThreshold} to pass, so the exam is over`
+                  + (hasPractical ? ' and the practical drive does not take place.' : '.')}
             </p>
             <div style={styles.resultGrid}>
               <div style={styles.resultStat}><span style={styles.resultStatValue}>{correctN}</span><span style={styles.resultStatLabel}>Correct</span></div>
@@ -356,13 +372,11 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
                 {passed ? '' : ' - you can retry the exam for a new fee'}.
               </p>
             )}
+            {continueError && <p role="alert" style={styles.errorBox}>{continueError}</p>}
             <div style={styles.actions}>
               {passed
                 ? <button style={styles.button} type="button" onClick={continueExam}>Continue</button>
-                : <button style={styles.button} type="button" onClick={retry}>Retry the exam ({feeLabel || 'new fee'})</button>}
-              {!passed && (
-                <button style={{ ...styles.button, ...styles.ghost }} type="button" onClick={onClose}>Close</button>
-              )}
+                : <button style={styles.button} type="button" onClick={onClose}>Close</button>}
             </div>
           </section>
         )}
