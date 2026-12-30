@@ -11,6 +11,9 @@ export interface ObjectData {
   object_type: string;
   name: string;
   price: number;
+  weight_kg?: number;
+  max_power_hp?: number;
+  level?: number;
   cost_1: string;
   cost_2: string;
   cost_3: string;
@@ -30,6 +33,7 @@ export interface ObjectData {
   license_fee: number;
   lifetime_days: number;
   availability_days: number;
+  requirement_group?: string;
   image_path?: string;
   trophy_championship?: string;
   trophy_position?: number;
@@ -43,12 +47,121 @@ export interface CostData {
   id: string;
   name: string;
   amount: number;
+  cosmetic?: boolean;
+}
+
+export interface EventEligibility {
+  event_id: string;
+  selection_id: string;
+  definition_id: string;
+  available: boolean;
+  rented: boolean;
+  ready_apart_from_schedule?: boolean;
+  reason: string;
+  reason_code: string;
+  failed_facts: string[];
+  entry_fee: number;
+  stamina_cost: number;
+  rental_cost: number;
+}
+
+export interface ResourceForecast {
+  start_day: number;
+  through_day: number;
+  requested_days: number;
+  resources: Array<{
+    id: string; name: string; current: number; projected: number;
+    minimum: number; first_negative_day: number | null;
+  }>;
+  days: Array<{
+    day: number; values: Record<string, number>; changes: Record<string, number>; notes: string[];
+  }>;
+  terminal_day: number | null;
+  omitted_uncertain_rules: number;
+}
+
+export interface CommitmentPreview {
+  event_id: string;
+  current_day: number;
+  requires_confirmation: boolean;
+  upfront_currency: number;
+  upfront_recovery: number;
+  conditional_payout: number;
+  obligations: Array<{
+    id: string; resource: string; amount: number; interval: number; interval_unit: string;
+    due_days: string; first_due_day: number | null; max_payments: number;
+    fault_limit: number; fault_consequence: string; consequence_message: string;
+  }>;
+  accepted_forecast: ResourceForecast | null;
+}
+
+export interface ManagerAdvice {
+  show: boolean;
+  title: string;
+  message: string;
+  target_id: string;
+  target_name: string;
+  target_level: number;
+  best_coverage: number;
+  reason: string;
+}
+
+export interface ProgressionEconomics {
+  season_cost: number;
+  budget: number;
+  sponsor_support: number;
+  accident_cost: number;
+  waste_cost: number;
+  economic_ready: boolean;
+  economic_reasons: string[];
+}
+
+export interface QuestJoinEligibility {
+  quest_id: string; joined: boolean; can_join: boolean; reason: string; reason_codes: string[];
+  economics?: ProgressionEconomics;
+}
+
+export interface QuestEntryPlan {
+  quest_id: string;
+  current_day: number;
+  eligibility: QuestJoinEligibility;
+  join_fee: number;
+  current_season_event_day: number | null;
+  first_event_budget: number | null;
+  first_event_runway_reserve: number;
+  first_event_budget_shortfall: number;
+  readiness_reasons: string[];
+  first_event_ready: boolean;
+  events: Array<{
+    event_id: string; name: string; next_day: number;
+    preparations: Array<{
+      selection_name: string;
+      purchases: Array<{ object_id: string; name: string; cost: number }>;
+      acquisition_cost: number; entry_fee: number; total_cost: number; shortfall: number;
+      ready_after_preparation: boolean; blockers: string[];
+    }>;
+  }>;
+}
+
+export interface ObjectTransactionEligibility {
+  object_id: string;
+  owned_count: number;
+  can_acquire: boolean;
+  acquire_reason: string;
+  can_sell: boolean;
+  sell_reason: string;
+  buyable: boolean;
+  sellable: boolean;
+  reward_only: boolean;
+  max_owned: number;
+  transfer_policy: string;
 }
 
 export interface EventData {
   id: string;
   name: string;
   day_of_year: number;
+  start_time?: string;
   entry_fee: number;
   reward_pool: number;
   charisma_reward: number;
@@ -56,13 +169,24 @@ export interface EventData {
   duration_unit: string;
   tags: string;
   description_html: string;
+  image_path?: string;
   required_license_id: string;
   required_object_ids: string;
   quest_id: string;
+  quest_event_required?: boolean;
   position_rewards?: string;
   type: string;
   resolution_method: ResolutionMethod;
   success_rate: number;
+  race_class?: string;
+  venue_name?: string;
+  qualifying_sessions?: number;
+  race_distance_laps?: number;
+  start_grid?: string;
+  opponent_count?: number;
+  reliability?: number;
+  home_track_bonus?: number;
+  preparation_bonus?: number;
   base_cost: number;
   stamina_cost: number;
   risk_factor: number;
@@ -78,6 +202,7 @@ export interface EventData {
 }
 
 export type ResolutionMethod = 'manual' | 'random' | 'encounter';
+export type EventApproach = 'conserve' | 'balanced' | 'push';
 
 export interface ActivityData {
   id: string;
@@ -93,6 +218,31 @@ export interface ActivityData {
   payout_freq: number;
   payout_freq_unit: string;
   scheduled: boolean;
+  charisma_reward?: number;
+}
+
+export interface SponsorData {
+  id: string;
+  name: string;
+  tier: string;
+  interested_race_tiers: string[];
+  preferred_categories: string[];
+  base_cash: number;
+  monthly_payment: number;
+  repair_value: number;
+  brand: string;
+  minimum_xp: number;
+  required_license_id?: string;
+  requires_manager?: boolean;
+  feeder_win_required?: boolean;
+  maximum_feeder_level?: number;
+  feeder_championship_id?: string;
+  feeder_car_object_id?: string;
+  feeder_position_car_object_ids?: string;
+  target_championship_id?: string;
+  target_car_object_id?: string;
+  renewal_top_position?: number;
+  logo_image_path?: string;
 }
 
 export interface ObligationData {
@@ -137,6 +287,53 @@ export interface EventResultData {
   message: string;
 }
 
+export interface EffectData {
+  id: string;
+  operation: string;
+  target: string;
+  value: string;
+  quantity: string;
+}
+
+export interface EffectBindingData {
+  id: string;
+  effect_id: string;
+  trigger_type: string;
+  trigger_ref: string;
+  reported_result: string;
+  probability: number;
+}
+
+export interface ChampionshipRoundData {
+  championship_id: string;
+  event_id: string;
+  points_awarded: string;
+}
+
+export interface ProgressionEdgeData {
+  id: string;
+  source_id: string;
+  target_id: string;
+  edge_type: string;
+  minimum_position: number;
+  priority: number;
+  reason: string;
+  required_tags: string;
+  blocked_tags: string;
+  car_used: string;
+}
+
+export interface AchievementRecord {
+  id: string;
+  championship_id: string;
+  championship_name: string;
+  level: number;
+  position: number;
+  achieved_day: number;
+  win: boolean;
+  count?: number;
+}
+
 export interface QuestData {
   id: string;
   type: string;
@@ -146,9 +343,14 @@ export interface QuestData {
   join_fee: number;
   required_license_id: string;
   description_html: string;
+  image_path?: string;
+  organizer_image_path?: string;
   championship_rewards?: string;
   driver_names?: string;
   level?: number;
+  progression_step?: number;
+  position_points?: string;
+  pole_points?: number;
 }
 
 export interface CostRule {
@@ -179,8 +381,15 @@ export interface GameLabels {
   values: Record<string, string>;
 }
 
+export interface ResourceRoles {
+  currency?: string;
+  recovery?: string;
+  age?: string;
+}
+
 export interface GameCatalog {
   player_characteristics: PlayerCharacteristicData[];
+  resource_roles?: ResourceRoles;
   objects: ObjectData[];
   costs: CostData[];
   cost_rules: CostRule[];
@@ -190,7 +399,11 @@ export interface GameCatalog {
   obligations: ObligationData[];
   event_outcomes: EventOutcomeData[];
   event_results: EventResultData[];
+  effects: EffectData[];
+  effect_bindings: EffectBindingData[];
   quests: QuestData[];
+  championship_rounds?: ChampionshipRoundData[];
+  progression_edges?: ProgressionEdgeData[];
   labels: GameLabels;
   encounter_attributes: EncounterAttributeData[];
   encounter_actions: EncounterActionData[];
@@ -233,6 +446,7 @@ export interface PlayerCharacteristicData {
 
 export interface OwnedObject extends ObjectData {
   id: string;
+  definition_id: string;
   service_1_needed: boolean;
   service_2_needed: boolean;
   service_3_needed: boolean;
@@ -245,6 +459,7 @@ export interface ActiveEvent {
   start_day: number;
   obligation_payments?: number;
   obligation_faults?: number;
+  obligation_states?: Record<string, { payments: number; faults: number }>;
 }
 
 export interface ChampionshipCompetitor {
@@ -257,6 +472,7 @@ export interface ChampionshipResult {
   race_day: number;
   player_position: number;
   competitors: ChampionshipCompetitor[];
+  pole_position?: boolean;
 }
 
 export interface ChampionshipStanding {
@@ -272,18 +488,28 @@ export interface GameAlert {
 
 export interface Player {
   name: string;
+  portrait_data_url?: string | null;
   age_days: number;
   characteristics: Record<string, number>;
   inventory: OwnedObject[];
   active_events: ActiveEvent[];
   last_event_day: number | null;
+  exhaustion_until_day?: number;
   dead?: boolean;
+}
+
+export interface FrozenDefinitions {
+  objects?: Array<Partial<ObjectData> & { id: string }>;
+  events?: Array<Partial<EventData> & { id: string }>;
+  quests?: Array<Partial<QuestData> & { id: string }>;
 }
 
 export interface GameState {
   player: Player;
   catalog: GameCatalog;
+  frozen_definitions?: FrozenDefinitions;
   dataset_path: string;
+  dataset_addons?: string[];
   time_speed: TimeSpeed;
   current_day: number;
   days_per_year: number;
@@ -291,14 +517,65 @@ export interface GameState {
   cost_ledger: CostOccurrence[];
   pending_events: PendingEvent[];
   event_history: EventHistory[];
+  achievement_history?: AchievementRecord[];
   quest_memberships: QuestMembership[];
+  quest_runs: QuestRun[];
+  reward_receipts: RewardReceipt[];
   championship_results: ChampionshipResult[];
   event_log: EventLogEntry[];
+  sponsor_contracts?: SponsorContract[];
+  manager_sponsor_offer_ids?: string[];
+  manager_sponsor_offer_cooldown_until_day?: number;
+  manager_sponsor_offer_expires_day?: number;
+  manager_promises?: ManagerPromise[];
   active_encounter?: EncounterState | null;
   last_encounter_result?: EncounterResult | null;
   pending_sponsor_event_id?: string | null;
   alarm_event_ids: string[];
   popup_categories: string[];
+}
+
+export interface SponsorContract {
+  id: string;
+  sponsor_id: string;
+  sponsor_name: string;
+  sponsor_tier: string;
+  scope: string;
+  race_tier?: string;
+  target_id?: string;
+  target_name?: string;
+  signed_day: number;
+  expires_day: number;
+  initial_money: number;
+  monthly_payment: number;
+  entry_fees: boolean;
+  maintenance: boolean;
+  repair_coverage: number;
+  car: boolean;
+  car_object_id?: string;
+  gear: boolean;
+  result_bonus: number;
+  dnf_penalty: number;
+  last_payment_day?: number;
+  evaluation_races?: number;
+  evaluation_races_completed?: number;
+  renewal_top_position?: number;
+  progression_edge_id?: string;
+  manager_promise_id?: string;
+}
+
+export interface ManagerPromise {
+  id: string;
+  edge_id: string;
+  source_id: string;
+  target_id: string;
+  sponsor_event_id: string;
+  offered_day: number;
+  expires_day: number;
+  status: string;
+  minimum_position: number;
+  requires_win: boolean;
+  fallback_route_id: string;
 }
 
 export interface EventLogEntry {
@@ -310,6 +587,50 @@ export interface EventLogEntry {
 export interface QuestMembership {
   quest_id: string;
   joined_day: number;
+}
+
+export type QuestRunStatus =
+  | 'Planned'
+  | 'Enrolled'
+  | 'InProgress'
+  | 'Completed'
+  | 'Failed'
+  | 'Finalized';
+
+export type EventProgressStatus =
+  | 'Required'
+  | 'Optional'
+  | 'Scheduled'
+  | 'Missed'
+  | 'PendingResult'
+  | 'Recorded';
+
+export interface EventProgress {
+  event_id: string;
+  required: boolean;
+  status: EventProgressStatus;
+  points: number;
+  successful?: boolean | null;
+}
+
+export interface QuestRun {
+  run_id: string;
+  quest_id: string;
+  sequence: number;
+  period_key?: string | null;
+  status: QuestRunStatus;
+  points: number;
+  events: Record<string, EventProgress>;
+}
+
+export interface RewardReceipt {
+  receipt_id: string;
+  source_run_id: string;
+  reward_id: string;
+  standing?: number | null;
+  level_or_tier?: string | null;
+  source_metadata: Record<string, string>;
+  issued_day: number;
 }
 
 export interface PendingEvent {
@@ -330,6 +651,8 @@ export interface EventHistory {
   reward_awarded: number;
   charisma_reward_awarded: number;
   damage_type: string;
+  player_position?: number;
+  pole_position?: boolean;
 }
 
 export interface CostOccurrence {
@@ -359,6 +682,7 @@ export interface EventResult {
   reward_awarded: number;
   charisma_reward_awarded: number;
   sponsor_payment: number;
+  sponsor_bonus?: number;
   message: string;
   damage_type: string;
   championship_standings?: ChampionshipStanding[];

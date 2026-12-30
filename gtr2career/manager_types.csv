@@ -1,0 +1,4 @@
+id,name,manager_object_id,min_level,max_level,sponsor_tier,reach_above,penalty_per_level,factory_access
+regional,Regional Manager,manager_regional,1,1,regional,1,0.20,false
+national_uk,National UK Manager,manager_national_uk,2,3,national,1,0.20,true
+international,International Manager,manager_international,4,5,world,0,0.00,true

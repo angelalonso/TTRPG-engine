@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pit Lane Quiz — knowledge against the clock</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #14161a; color: #d8dce4;
+    font: 15px/1.45 "Segoe UI", system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 14px 16px 26px;
+  }
+  header.title { width: min(900px, 100%); padding: 16px 18px 12px; }
+  .eyebrow { color: #aeb4b9; font-size: .75rem; letter-spacing: .16em; text-transform: uppercase; }
+  header h1 { margin: .25rem 0 0; color: #f3f4f5; font-size: 22px; letter-spacing: 2px; }
+  main {
+    width: min(900px, 100%); background: #111316;
+    border: 1px solid #737b82; box-shadow: 0 24px 60px rgb(0 0 0 / .55%);
+    min-height: 540px; display: flex; flex-direction: column;
+  }
+  section { margin: 1rem; padding: 1.25rem; border: 1px solid #3b4045; background: #1c2024; }
+  .hud { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center;
+         padding: 10px 18px; border-bottom: 1px solid #3b4045; }
+  .hud .k { color: #8a93a5; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; margin-right: 6px; }
+  .hud .value { font-weight: 700; font-variant-numeric: tabular-nums; color: #f3f4f5; }
+  .grow { flex: 1 1 0; }
+
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 3px; font-size: .72rem;
+           letter-spacing: .08em; text-transform: uppercase; font-weight: 700; }
+  .cat { background: #2a2e36; color: #cfd6e2; }
+  .diff-1 { background: #2d5a7a; color: #d2ecff; }
+  .diff-2 { background: #7a5d2d; color: #ffe1b0; }
+  .diff-3 { background: #7a2d24; color: #ffd9d2; }
+
+  #screen { flex: 1; display: flex; flex-direction: column; }
+  .screen { display: none; flex-direction: column; flex: 1; padding: 22px 26px 26px; }
+  .screen.active { display: flex; }
+
+  h2 { margin: 0 0 6px; color: #f3f4f5; font-size: 20px; line-height: 1.35; }
+  .meta { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+  .question-text {
+    font-size: 17.5px; line-height: 1.5; margin: 4px 0 20px; color: #eef1f5;
+  }
+  .options { display: grid; gap: 10px; }
+  button.option {
+    display: block; width: 100%; text-align: left; cursor: pointer;
+    background: #22262c; color: #e8ebef; border: 1px solid #4a515b;
+    padding: 13px 16px; font: inherit; font-size: 15.5px; border-radius: 4px;
+    transition: background .12s, border-color .12s, transform .06s;
+  }
+  button.option:hover { background: #2a2f37; border-color: #8a93a5; }
+  button.option:disabled { cursor: default; }
+  button.option .key { display: inline-block; width: 22px; color: #8a93a5;
+                       font-weight: 800; font-size: 13px; margin-right: 10px; }
+  button.option.right { background: #1d4a2b; border-color: #2f7a43; color: #d9ffe2; }
+  button.option.wrong { background: #57211c; border-color: #8a3429; color: #ffd9d2; }
+  button.option.faded { opacity: .55; }
+
+  .timer { margin: 16px 0 4px; }
+  .timer-track { height: 7px; background: #2a2e36; border-radius: 4px; overflow: hidden; }
+  #timer-fill { height: 100%; width: 100%; background: #2f7a43;
+                transition: width .2s linear, background .3s; }
+  #timer-fill.warn { background: #ffd25e; }
+  #timer-fill.crit { background: #ff6b5e; }
+  .timer-nums { display: flex; justify-content: space-between; margin-top: 6px;
+                font-size: .78rem; color: #8a93a5; }
+  #time-left { color: #f3f4f5; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #time-left.crit { color: #ff6b5e; }
+
+  .feedback { display: none; margin-top: 16px; border-left: 3px solid #e5232b;
+              background: #16181d; padding: 12px 14px; font-size: 14px; }
+  .feedback.show { display: block; }
+  .feedback .head { font-weight: 800; letter-spacing: .06em; margin-bottom: 4px; }
+  .feedback .head.good { color: #7ce38b; }
+  .feedback .head.bad { color: #ff7b6e; }
+  .feedback .explain { color: #cfd6e2; }
+  .feedback .gained { color: #ffd25e; font-weight: 700; }
+
+  .actions { display: flex; justify-content: flex-end; margin-top: 20px; gap: 10px; }
+  button.action {
+    border: 1px solid #737b82; padding: .65rem 1.1rem; color: #f3f4f5;
+    background: #30353a; cursor: pointer; font: inherit; font-weight: 600; border-radius: 3px;
+  }
+  button.action:hover { background: #e5232b; border-color: #e5232b; }
+  button.action.primary { background: #e5232b; border-color: #e5232b; }
+  button.action.primary:hover { background: #c81e26; }
+
+  .center { text-align: center; align-items: center; justify-content: center; }
+  .intro h2 { font-size: 26px; letter-spacing: 3px; }
+  .intro .lead { color: #aeb4b9; max-width: 560px; margin: 10px auto 22px; }
+  .intro ul { list-style: none; padding: 0; color: #cfd6e2; font-size: 14.5px; }
+  .intro li { margin: 5px 0; }
+  .intro li b { color: #f3f4f5; }
+
+  .end h2.win   { color: #7ce38b; }
+  .end h2.draw  { color: #ffd25e; }
+  .end h2.lose  { color: #ff7b6e; }
+  .scores { display: flex; gap: 20px; justify-content: center; margin: 18px 0 6px; flex-wrap: wrap; }
+  .sc { min-width: 108px; padding: 12px 8px; background: #16181d; border: 1px solid #3b4045; }
+  .sc .n { font-size: 30px; font-weight: 800; color: #f3f4f5; font-variant-numeric: tabular-nums; }
+  .sc .l { color: #8a93a5; font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; margin-top: 2px; }
+  .sc.points .n { color: #ffd25e; font-size: 34px; }
+  .perq { color: #aeb4b9; font-size: 13.5px; margin-top: 6px; }
+
+  footer.hint { color: #8a93a5; font-size: 12px; text-align: center; margin-top: 14px;
+                width: min(900px, 100%); }
+  footer.hint b { color: #cfd6e2; }
+</style>
+</head>
+<body>
+<header class="title">
+  <div class="eyebrow">TTRPG ENGINE / PLUGIN SERVICES</div>
+  <h1>PIT LANE QUIZ</h1>
+</header>
+
+<main>
+  <div class="hud">
+    <span><span class="k">Question</span><span class="value" id="q-pos">—</span></span>
+    <span><span class="k">Score</span><span class="value" id="score">0</span></span>
+    <span><span class="k">Streak</span><span class="value" id="streak">0</span></span>
+    <span class="grow"></span>
+  </div>
+
+  <div id="screen">
+    <!-- intro -->
+    <div class="screen center intro" id="scr-intro">
+      <h2>PIT LANE QUIZ</h2>
+      <p class="lead" id="intro-config"></p>
+      <ul>
+        <li><b>4 answers</b> &nbsp;only one is right</li>
+        <li><b>Timer</b> &nbsp;answer before the bar runs out</li>
+        <li><b>Speed pays</b> &nbsp;quick right answers score a time bonus</li>
+      </ul>
+      <button class="action primary" id="btn-start">START</button>
+      <p class="perq">ENTER / SPACE to start · 1-4 or A-D to answer</p>
+    </div>
+
+    <!-- question + feedback -->
+    <div class="screen" id="scr-question">
+      <div class="meta" id="q-meta"></div>
+      <div class="question-text" id="q-text"></div>
+      <div class="options" id="q-options"></div>
+      <div class="timer">
+        <div class="timer-track"><div id="timer-fill"></div></div>
+        <div class="timer-nums">
+          <span id="time-left">--</span><span>s</span>
+        </div>
+      </div>
+      <div class="feedback" id="q-feedback"></div>
+      <div class="actions"><button class="action primary" id="btn-next" style="display:none">NEXT</button></div>
+    </div>
+
+    <!-- results -->
+    <div class="screen center end" id="scr-end">
+      <h2 id="end-title">FINISHED</h2>
+      <div class="scores">
+        <div class="sc points"><div class="n" id="end-points">0</div><div class="l">Points / max</div></div>
+        <div class="sc"><div class="n" id="end-correct">0</div><div class="l">Correct</div></div>
+        <div class="sc"><div class="n" id="end-wrong">0</div><div class="l">Wrong</div></div>
+        <div class="sc"><div class="n" id="end-missed">0</div><div class="l">Timed out</div></div>
+        <div class="sc"><div class="n" id="end-accuracy">0%</div><div class="l">Accuracy</div></div>
+        <div class="sc"><div class="n" id="end-streak">0</div><div class="l">Best streak</div></div>
+      </div>
+      <p class="perq" id="end-fine"></p>
+      <button class="action primary" id="btn-again">PLAY AGAIN</button>
+      <p class="perq">R to restart</p>
+    </div>
+  </div>
+</main>
+
+<footer class="hint">
+  <b>1-4 / A-D</b> pick an answer &nbsp;·&nbsp; <b>ENTER / SPACE</b> continue &nbsp;·&nbsp;
+  <b>R</b> new game
+</footer>
+
+<script type="application/json" id="scenario">__SCENARIO_JSON__</script>
+<script>
+"use strict";
+
+const S = JSON.parse(document.getElementById("scenario").textContent);
+const session = S.session;
+const QUESTIONS = session.questions;
+const CFG = session.config;
+const POINTS = session.points;
+const PLANNED = session.session_seconds;
+const PER_LEVEL = POINTS.per_level;
+const BONUS_MAX = POINTS.time_bonus_max;
+const DIFF_NAMES = {1: "Rookie", 2: "Club", 3: "Pro"};
+
+const el = id => document.getElementById(id);
+const qMeta = el("q-meta"), qText = el("q-text"), qOptions = el("q-options");
+const feedbackEl = el("q-feedback"), btnNext = el("btn-next");
+const fill = el("timer-fill"), timeLeft = el("time-left");
+const scrIntro = el("scr-intro"), scrQuestion = el("scr-question"), scrEnd = el("scr-end");
+
+let qi = 0;                 // current question index
+let score = 0, streak = 0, bestStreak = 0;
+let correctN = 0, wrongN = 0, missedN = 0;
+let phase = "intro";        // intro | question | feedback | end
+let timerId = null, qShownAt = 0;   // timer handle, epoch ms when question appeared
+let lastGain = 0;
+
+function setScreen(name) {
+  scrIntro.classList.toggle("active", name === "intro");
+  scrQuestion.classList.toggle("active", name === "question" || name === "feedback");
+  scrEnd.classList.toggle("active", name === "end");
+}
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function pyRound(v) { return v >= 0 ? Math.floor(v + 0.5) : Math.ceil(v - 0.5); }
+
+function categoryLabel() {
+  const cats = CFG.categories || [];
+  return cats.length ? cats.join(" / ") : "Any";
+}
+function difficultyLabel() {
+  return CFG.difficulty === 0 ? "Any level" : DIFF_NAMES[CFG.difficulty] + " · Lv." + CFG.difficulty;
+}
+
+// -------------------------------------------------------------------------
+function begin() {
+  qi = 0; score = 0; streak = 0; bestStreak = 0;
+  correctN = 0; wrongN = 0; missedN = 0;
+  showQuestion(0);
+}
+
+function showQuestion(i) {
+  qi = i;
+  phase = "question";
+  feedbackEl.className = "feedback";
+  btnNext.style.display = "none";
+  setScreen("question");
+
+  const q = QUESTIONS[i];
+  el("q-pos").textContent = (i + 1) + " / " + QUESTIONS.length;
+  el("score").textContent = score;
+  el("streak").textContent = streak;
+
+  qMeta.replaceChildren();
+  qMeta.appendChild(Object.assign(document.createElement("span"), {className: "badge cat", textContent: q.category.toUpperCase()}));
+  qMeta.appendChild(Object.assign(document.createElement("span"), {className: "badge diff-" + q.difficulty, textContent: (DIFF_NAMES[q.difficulty] + " · +" + PER_LEVEL[q.difficulty])}));
+  qMeta.appendChild(Object.assign(document.createElement("span"), {className: "badge cat", textContent: "+" + BONUS_MAX[q.difficulty] + " max bonus"}));
+
+  qText.textContent = q.question;
+  qOptions.replaceChildren();
+  q.options.forEach((text, idx) => {
+    const b = document.createElement("button");
+    b.className = "option";
+    b.innerHTML = '<span class="key">' + "ABCD"[idx] + "</span>" + text;
+    b.addEventListener("click", () => pick(idx));
+    qOptions.appendChild(b);
+  });
+
+  fill.classList.remove("warn", "crit");
+  timeLeft.classList.remove("crit");
+  qShownAt = performance.now();
+  startTimer();
+}
+
+function stopTimer() {
+  if (timerId !== null) { clearInterval(timerId); timerId = null; }
+}
+
+function startTimer() {
+  stopTimer();
+  const update = () => {
+    const remain = Math.max(0, PLANNED - (performance.now() - qShownAt) / 1000);
+    const frac = PLANNED > 0 ? remain / PLANNED : 0;
+    fill.style.width = (frac * 100).toFixed(1) + "%";
+    fill.className = frac <= 0.25 ? "crit" : frac <= 0.5 ? "warn" : "normal";
+    timeLeft.textContent = Math.ceil(remain);
+    timeLeft.classList.toggle("crit", remain <= 5);
+    if (remain <= 0) { stopTimer(); onTimeout(); }
+  };
+  update();
+  timerId = setInterval(update, 100);
+}
+
+function elapsed() {
+  return (performance.now() - qShownAt) / 1000;
+}
+
+function pick(idx) {
+  if (phase !== "question") return;
+  stopTimer();
+  const q = QUESTIONS[qi];
+  const buttons = qOptions.querySelectorAll("button.option");
+  const right = idx === q.answer;
+  buttons.forEach((b, j) => {
+    b.disabled = true;
+    b.classList.add("faded");
+    if (j === q.answer) b.classList.add("right");
+    if (j === idx && !right) b.classList.add("wrong");
+  });
+
+  if (right) {
+    correctN++; streak++; bestStreak = Math.max(bestStreak, streak);
+  } else {
+    wrongN++; streak = 0;
+  }
+  lastGain = right ? earnings(q, elapsed()) : 0;
+  score += lastGain;
+  el("score").textContent = score;
+  el("streak").textContent = streak;
+
+  feedbackEl.className = "feedback show";
+  feedbackEl.innerHTML =
+    '<div class="head ' + (right ? "good" : "bad") + '">' +
+      (right ? "&#10003; CORRECT" : "&#10007; WRONG") +
+      '<span class="gained" style="float:right">' + (right ? "+" + lastGain + " pts" : "+0 pts") + "</span></div>" +
+      (q.explanation ? '<div class="explain">' + q.explanation + "</div>" : "");
+  phase = "feedback";
+  btnNext.style.display = "";
+  btnNext.focus();
+}
+
+function onTimeout() {
+  if (phase !== "question") return;
+  const q = QUESTIONS[qi];
+  missedN++; streak = 0;
+  el("streak").textContent = streak;
+  qOptions.querySelectorAll("button.option").forEach((b, j) => {
+    b.disabled = true;
+    b.classList.add("faded");
+    if (j === q.answer) b.classList.add("right");
+  });
+  feedbackEl.className = "feedback show";
+  feedbackEl.innerHTML =
+    '<div class="head bad">&#9203; OUT OF TIME</div>' +
+    (q.explanation ? '<div class="explain">' + q.explanation + "</div>" : "");
+  phase = "feedback";
+  btnNext.style.display = "";
+  btnNext.focus();
+}
+
+function earnings(q, secs) {
+  const frac = clamp(1 - secs / PLANNED, 0, 1);
+  return (PER_LEVEL[q.difficulty] || 0) + pyRound(frac * (BONUS_MAX[q.difficulty] || 0));
+}
+
+function next() {
+  if (qi + 1 < QUESTIONS.length) showQuestion(qi + 1);
+  else showEnd();
+}
+
+function showEnd() {
+  stopTimer();
+  phase = "end";
+  setScreen("end");
+  const total = correctN + wrongN + missedN;
+  const accuracy = total ? Math.round((correctN / total) * 100) : 0;
+  const pct = total ? score / session.max_points : 0;
+  const title = "FINISHED";
+  el("end-title").textContent =
+    pct >= 0.8 ? "TOP STEP" : pct >= 0.5 ? "ON THE PODIUM" : pct >= 0.25 ? "MIDFIELD" : "BACK OF THE GRID";
+  el("end-title").className = pct >= 0.8 ? "win" : pct >= 0.25 ? "draw" : "lose";
+  el("end-points").textContent = score + " / " + session.max_points;
+  el("end-correct").textContent = correctN;
+  el("end-wrong").textContent = wrongN;
+  el("end-missed").textContent = missedN;
+  el("end-accuracy").textContent = accuracy + "%";
+  el("end-streak").textContent = bestStreak;
+  el("end-fine").textContent =
+    "Best streak " + bestStreak + " · " + total + " questions · " + categoryLabel();
+}
+
+// -------------------------------------------------------------------------
+function activate() {
+  setScreen("intro");
+  scrIntro.classList.add("active");
+  qMeta.replaceChildren();
+  qText.textContent = "";
+  qOptions.replaceChildren();
+  const introConfig = [
+    QUESTIONS.length + " questions",
+    difficultyLabel(),
+    categoryLabel(),
+    PLANNED + "s per question"
+  ];
+  if (CFG.set_label) introConfig.unshift(CFG.set_label);
+  el("intro-config").textContent = introConfig.join("  ·  ");
+}
+
+el("btn-start").addEventListener("click", begin);
+el("btn-next").addEventListener("click", next);
+el("btn-again").addEventListener("click", begin);
+document.addEventListener("keydown", (e) => {
+  if (e.repeat) return;
+  const k = (e.key || "").toLowerCase();
+  if (k === "enter" || k === " ") {
+    // prevent the browser from also clicking a focused button
+    e.preventDefault();
+    if (phase === "feedback") { next(); return; }
+    if (phase === "intro" || phase === "end") { begin(); return; }
+    return; // during a live question Enter/Space do nothing
+  }
+  if (phase === "question") {
+    const map = {a: 0, b: 1, c: 2, d: 3, "1": 0, "2": 1, "3": 2, "4": 3};
+    if (k in map) { pick(map[k]); return; }
+  }
+  if (k === "r" && phase !== "question" && phase !== "feedback") begin();
+});
+
+activate();
+</script>
+</body>
+</html>

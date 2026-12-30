@@ -1,0 +1,230 @@
+variable,value
+dataset_revision,2
+dataset_revision_baseline_reset_max,156
+xp_name,XP
+forecast_title,Resource forecast
+forecast_days,30
+forecast_assumptions,"Current jobs, repayments, living costs, sponsorship payments and recovery only. Assumes no new actions, race results or random incidents. Wages depend on meeting work obligations. This is a projection, not guaranteed income."
+quest_planning_title,How do I enter this championship?
+quest_planning_object_groups,helmet;tracksuit;gloves;shoes;insurance
+quest_planning_assumptions,"Cheapest tested purchase options using current prices and prerequisites. Includes licence progression, gear, insurance, transport prerequisites, enrolment and the selected round's entry fee. Excludes future servicing, living costs, rentals and negotiated sponsorship. Recheck readiness on race day."
+quest_planning_no_selection,No selected car
+quest_planning_join_fee,Championship enrolment fee
+quest_planning_can_join,You can enrol now. Race entry still requires a ready car and equipment.
+quest_planning_no_current_season_event,No scheduled event remains in the current championship year. Enrolment is available again next year.
+quest_planning_first_event_ready,The next scheduled event is currently financially and technically ready.
+quest_planning_first_event_not_ready,The next scheduled event is not ready yet.
+quest_planning_joined,Already enrolled in this championship
+quest_planning_entry_fee,Race entry
+quest_planning_estimate,Preparation + enrolment + this race
+quest_planning_shortfall,Additional budget needed
+quest_planning_ready,"Race entry checks pass for this hypothetical setup. You still need sufficient funds, stamina and valid equipment on race day."
+commitment_title,Review costs and commitments
+commitment_intro,Review the cost of trying and the consequences of missing obligations before continuing. Time is paused while you decide.
+commitment_confirm,I understand - continue
+commitment_upfront,Cost of trying
+commitment_payout,Payout if the application or activity succeeds
+inventory_service_bay_name,Service Bay
+inventory_service_bay_types,vehicle
+inventory_tab_service_bay_name,Service Bay
+inventory_tab_service_bay_types,vehicle
+dashboard_inventory_name,Cars
+dashboard_inventory_tab,service_bay
+quest_name,Championship
+quest_plural,Championships
+event_count_name,races
+competitor_name,Driver
+competitor_plural,Drivers
+score_name,Points
+activity_name,Money making
+days_per_year,365
+calendar_mode,monthdays_weekdays
+overview_name,Overview
+age_name,Age
+budget_name,Budget
+day_name,Day
+year_name,Year
+active_name,Active
+income_sources_name,Income Sources
+event_log_name,Event Log
+view_event_log_label,View Event Log
+character_sheet_name,Character Sheet
+highest_license_name,Highest licence
+equipment_readiness_name,Race gear
+equipment_ready_message,Ready for racing
+equipment_not_ready_message,Not ready - buy all required gear
+owned_equipment_name,Owned equipment
+none_name,None
+required_status_name,Required
+ready_status_name,Ready
+service_action_name,Service
+license_not_resellable_message,Licences cannot be resold.
+sell_action_name,Sell
+sell_object_title,Sell object?
+loaned_object_message,Loaned {object_label}. To be returned next {day}.
+pending_name,Pending
+completed_name,Completed
+filter_name,Filter
+search_name,Search by
+name_name,name
+sort_by_name,Sort by
+event_count_sort_name,Number of races
+joined_status_name,Joined status
+event_prizes_name,Race prizes by position
+quest_prizes_name,Championship prizes by final position
+join_action_name,Join
+no_matching_name,No matching
+type_name,Type
+championship_race_label,Champ. Race
+race_event_label,Race
+test_event_label,Tests
+trackday_event_label,Trackday
+meet_event_label,Meet
+resolution_name,Resolution
+entry_fee_name,Entry
+duration_name,Duration
+reward_name,Reward
+secondary_reward_name,paddock cred
+enter_with_object_label,Enter with
+no_eligible_objects_message,No eligible cars available.
+player_image_alt,Race driver
+dashboard_readiness_object_groups,helmet;tracksuit;gloves;shoes;insurance
+results_directory,C:\Program Files (x86)\Steam\steamapps\common\GTR 2 - FIA GT Racing Game\UserData\Log\Results
+real_time_mode_name,Real-time mode
+nightly_stamina_recovery,25
+terminal_recovery_at_or_below_zero,false
+exhaustion_recovery_penalty_days,2
+exhaustion_recovery_multiplier,0.5
+exhausted_message,You are exhausted. Rest until stamina recovers before doing anything.
+race_day_stamina_cost,20
+race_day_stamina_cost_level_1,15
+race_day_stamina_cost_level_2,25
+race_day_stamina_cost_level_3,40
+race_day_stamina_cost_level_4,60
+race_day_stamina_cost_level_5,75
+race_day_min_stamina_level_1,30
+race_day_min_stamina_level_2,40
+race_day_min_stamina_level_3,60
+race_day_min_stamina_level_4,90
+race_day_min_stamina_level_5,100
+cosmetic_race_cred_penalty,2
+daily_stamina_recovery,25
+weekend_stamina_recovery,50
+speed_icon_paused,./img/button_pause.png
+speed_icon_normal,./img/button_onedayeveryfivesec.png
+speed_icon_fast,./img/button_onedaypersec.png
+speed_icon_fastest,./img/button_oneweekpersec.png
+settings_icon,./img/button_settings.png
+save_icon,./img/button_save.png
+load_icon,./img/button_load.png
+exit_icon,./img/button_exit.png
+market_category_vehicle,Cars
+market_category_equipment,Race Gear
+market_category_trailer,Trailer
+market_category_license,Licences
+market_category_insurance,Insurance
+market_category_companion,Companion
+market_category_order,vehicle;equipment;trailer;license;insurance;companion
+owned_count_message,Owned: {count}
+action_failed_message,{text:action_failed}
+activity_type_work_name,Jobs
+activity_type_trade_name,Ventures
+activity_type_sponsor_name,Sponsors
+sponsor_charisma_per_1000,0.2
+companion_tab_name,Crew
+companion_types,companion
+manager_object_id,manager
+manager_active_message,Your manager brings sponsor offers to you.
+manager_offers_name,Sponsor offers
+manager_offer_message,Your manager has arranged these offers.
+no_manager_offers_message,No sponsor offers are currently available.
+market_default_sort,price
+market_hidden_object_ids,trophy_formula_ford;trophies;business_proposal;lower_cost;maserati_invitation;maserati_mc12_gt1_test_car;maserati_fia_gt_seat_entitlement;lister_invitation;lister_storm_gt_test_car;lister_fia_gt_seat_entitlement;lamborghini_invitation;lamborghini_murcielago_r_gt_test_car;lamborghini_fia_gt_seat_entitlement;saleen_invitation;saleen_s7_r_test_car;saleen_fia_gt_seat_entitlement;prodrive_invitation;ferrari_f550_test_car;prodrive_fia_gt_seat_entitlement;viper_invitation;chrysler_viper_gts_r_test_car;viper_fia_gt_seat_entitlement;ferrari_fia_gt_seat_entitlement;ferrari_fia_gt_seat_entitlement
+sickness_daily_probability,0.002222222
+sickness_recovery_stamina,50
+sickness_final_recovery,50
+sickness_event_name,Sickness
+application_name,%player_name%'s Racing Career
+currency_symbol,£
+inventory_name,Garage
+dealer_name,Racing Market
+object_name,Car
+object_plural,Cars
+event_name,Race
+event_plural,Races
+activity_jobs_columns,name;pay;frequency
+activity_ventures_columns,name;cost;success;return
+activity_pay_name,Pay
+activity_frequency_name,Frequency
+activity_cost_name,Cost
+activity_success_name,Success
+activity_return_name,Return
+inventory_tab_drivers_room_name,Driver's room
+inventory_tab_drivers_room_types,equipment;license;insurance;trailer
+inventory_tab_achievements_name,achievements
+inventory_tab_achievements_types,achievements
+gtr2_default_instructions,"<p>GTR2 instructions for most fidelity:</p>
+<p>Enter 'Race Weekend'</p>
+<ul>
+  <li>Circuit: {track}</li>
+  <li>Class: {class}</li>
+  <li>Car: {car}</li>
+  <li>Qualifying: {qualifying}</li>
+  <li>Distance: {distance}</li>
+  <li>Race Start Time: {race_time}</li>
+  <li>Start Grid: {start_grid}</li>
+  <li>Opponents: {opponents}</li>
+</ul>
+<p>... and adapt the rest to your skills.</p>"
+gtr2_default_class,Open
+gtr2_default_qualifying_sessions,1
+gtr2_default_race_laps,10
+gtr2_default_race_time,15:00
+gtr2_default_start_grid,Rolling
+gtr2_default_opponents,19
+driver_room_sponsors_name,Sponsors
+driver_room_insurance_name,Insurance
+driver_room_licences_name,Licences
+driver_room_trailers_name,Trailers
+driver_room_helmets_name,Helmets
+driver_room_gloves_name,Gloves
+driver_room_suits_name,Suits
+driver_room_boots_name,Boots
+manager_view_plugin_id,manager_advisor
+visibility_market_rate,5
+visibility_activation_base,500
+visibility_season_bonus,0.1
+budget_fit_partial_threshold,0.2
+visibility_car_price_exponent,0.35
+visibility_power_exponent,0.25
+visibility_prize_exponent,0.25
+visibility_entry_exponent,0.15
+visibility_field_exponent,0.10
+visibility_factor_min,0.5
+visibility_factor_max,2.0
+visibility_field_min,0.8
+visibility_field_max,1.25
+visibility_test_day_multiplier,0.25
+visibility_prelude_multiplier,0.6
+visibility_finale_multiplier,1.25
+visibility_endurance_multiplier,1.2
+visibility_track_day_multiplier,0.25
+visibility_social_multiplier,0.2
+visibility_championship_bonus_factor,0.5
+sponsor_gear_package,arai_gp6_carbon;sparco_prime_r;alpinestars_tech1_race_v3;sparco_rg7
+sponsor_gear_included_from_level,4
+season_maintenance_tire_sets,2
+season_living_cost,10000
+manager_advice_min_coverage,0.6
+manager_advice_missing_title,You should get a Manager asap
+manager_advice_better_title,You should get a better Manager asap
+manager_advice_missing_message,Your next step {target} relies on manager-arranged sponsorship covering {coverage}% of its estimated season costs.
+manager_advice_better_message,Your next step {target} needs manager access beyond your current manager. A better manager could arrange sponsorship covering {coverage}% of its estimated season costs.
+manager_hire_action_name,Hire
+manager_annual_retainer_name,Annual retainer
+manager_hire_confirm_title,Hire this manager?
+manager_commission_percent,0.10
+test_invitation_source_championships,fia_gt_championship
+test_invitation_thresholds,10:1;7:2;4:3
+test_invitation_blocked_by,lister_invitation=lister_storm_gt;maserati_invitation=maserati_mc12_gt1;lamborghini_invitation=lamborghini_murcielago_r_gt;viper_invitation=chrysler_viper_gts_r;saleen_invitation=saleen_s7_r;prodrive_invitation=ferrari_f550
+championship_join_required_object_ids,helmet;tracksuit;gloves;shoes

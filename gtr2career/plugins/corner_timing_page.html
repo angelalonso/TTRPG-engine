@@ -1,0 +1,1832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Corner Attack — brake · turn · power</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #14161a; color: #d8dce4;
+    font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding: 14px;
+  }
+  header.title { font-weight: 700; letter-spacing: 3px; font-size: 18px; color: #f2f4f8; }
+  .hud { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; justify-content: center; }
+  .hud span { white-space: nowrap; }
+  .k { color: #8a93a5; margin-right: 6px; font-size: 12px; }
+  .value { font-weight: 600; font-variant-numeric: tabular-nums; }
+  #bestBtn { background: #2a2e36; color: #f3f4f5; border: 1px solid #4a4e56;
+             border-radius: 4px; padding: 3px 10px; font-size: 12px;
+             font-weight: 700; letter-spacing: 0.06em; cursor: pointer; }
+  #bestBtn:hover { background: #3a3f48; }
+  #bestPanel { position: fixed; inset: 0; z-index: 4000; display: none;
+               align-items: center; justify-content: center;
+               background: rgb(0 0 0 / 70%); }
+  #bestPanel.show { display: flex; }
+  #bestPanelCard { width: min(560px, 92vw); max-height: 86vh; overflow-y: auto;
+                   background: #14161a; border: 1px solid #737b82;
+                   border-radius: 8px; padding: 1.1rem 1.4rem;
+                   color: #f3f4f5; }
+  #bestPanelCard h2 { margin: 0 0 0.4rem; font-size: 1.3rem; }
+  #bestPanelCard table { width: 100%; border-collapse: collapse;
+                         font-variant-numeric: tabular-nums; }
+  #bestPanelCard td, #bestPanelCard th { text-align: left; padding: 4px 8px;
+                                         border-bottom: 1px solid #2a2e36; }
+  #bestPanelCard tr.current td { background: #2a2e36; color: #ffd25e; }
+  #arrow { font-size: 24px; font-weight: 800; color: #ffd25e; min-width: 150px; text-align: center; }
+  #game { background: #1b1d22; border-radius: 6px; }
+  .verdict {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    flex-direction: column; gap: 8px; background: rgba(10, 12, 16, 0.55); text-align: center;
+  }
+  .verdict.show { display: flex; }
+  .verdict h1 { font-size: 44px; margin: 0; letter-spacing: 4px; }
+  .verdict h1.win { color: #7ce38b; }
+  .verdict h1.off { color: #ff7b6e; }
+  .verdict p { margin: 0; color: #cfd6e2; }
+  footer.hint { color: #8a93a5; font-size: 12px; text-align: center; }
+  footer.hint b { color: #cfd6e2; }
+</style>
+</head>
+<body>
+  <header class="title">CORNER ATTACK</header>
+  <div class="hud">
+    <span id="arrow"></span>
+    <span><span class="k">Speed</span><span class="value" id="speed">0 km/h</span></span>
+    <span><span class="value" id="modeInfo">FREE</span></span>
+    <span><span class="value" id="dist">—</span></span>
+    <span><span class="k">Finish time</span><span class="value" id="score">—</span></span>
+    <span><span class="k">Best</span><span class="value" id="best">—</span></span>
+    <span><span class="k">Diff</span><span class="value" id="diff">—</span></span>
+    <button type="button" id="bestBtn">BEST TIMES</button>
+    <span><span class="k">Attempt</span><span class="value" id="attempt">0</span></span>
+  </div>
+  <canvas id="game" width="900" height="600"></canvas>
+  <div class="verdict" id="verdict">
+    <h1 id="verdictTitle">CLEAN</h1>
+    <p id="verdictSub"></p>
+    <p class="k">SPACE / ENTER — next attempt</p>
+  </div>
+  <div id="bestPanel">
+    <div id="bestPanelCard">
+      <h2>Best times — by corner</h2>
+      <table>
+        <thead><tr><th>Corner</th><th>Best</th></tr></thead>
+        <tbody id="bestPanelBody"></tbody>
+      </table>
+      <div style="text-align: right; margin-top: 0.6rem;">
+        <button type="button" id="bestPanelClose">Close</button>
+      </div>
+    </div>
+  </div>
+  <footer class="hint">
+    <b>SPACE / ENTER</b> brake → turn → power (one press each) &nbsp;
+    <span id="hintAutopilot"><b>A</b> autopilot &nbsp;</span>
+    <b>R</b> new attempt &nbsp; <b>P</b> pause (with best times) &nbsp;
+    <span id="hintDebug"><b>D</b> debug (tyres, vectors, turn)</span><br>
+    Mode: <b id="modeHint">FREE</b> — brake and turn in at the cones, power
+    out at the apex. Fully off the asphalt ends the run; the verdict shows
+    at the finish line past the exit straight. Kerbs mark the road edge
+    through the corner.
+  </footer>
+<script type="application/json" id="scenario">__SCENARIO_JSON__</script>
+<script>
+// ---------------------------------------------------------------------------
+// CORNER ATTACK - a three-press rhythm driving game on the car-dynamics
+// physics. The Python core (corner_timing_game.py) mirrors this logic.
+// ---------------------------------------------------------------------------
+const S = JSON.parse(document.getElementById("scenario").textContent);
+const P = S.car;   // vehicle parameters (car_dynamics_sim.DEFAULT_PARAMS)
+const G = S.game;  // game/track parameters (corner_timing_game.DEFAULT_PARAMS)
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const arrowEl = document.getElementById("arrow");
+const modeInfoEl = document.getElementById("modeInfo");
+const hintAEl = document.getElementById("hintAutopilot");
+const hintDEl = document.getElementById("hintDebug");
+const speedEl = document.getElementById("speed");
+const distEl = document.getElementById("dist");
+const scoreEl = document.getElementById("score");
+const bestEl = document.getElementById("best");
+const attemptEl = document.getElementById("attempt");
+const verdictEl = document.getElementById("verdict");
+const verdictTitle = document.getElementById("verdictTitle");
+const verdictSub = document.getElementById("verdictSub");
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function wrapAngle(a) {
+  return ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+}
+
+// ---- track geometry (world metres; start at the origin heading +x) --------
+// Every attempt gets a fresh track: a random straight length, corner side,
+// radius and angle (90-180 deg). Pinned scenario values disable the
+// randomiser (used by scripted runs and tests).
+let A = 90 * Math.PI / 180, R = 60, L1 = 220, cornerDeg = 90;
+let dir = -1;
+let center, exitPoint, exitYaw, exitDir;
+let roadPath = null;
+let kerbStripes = null;   // cached kerb polygons (per track layout)
+const KERB_STRIPE = 2.0;  // stripe length in metres
+let line = null;         // the racing line: s_ti / s_apex / s_exit / s_brake
+let perfect = null;
+const calibCache = new Map();
+let currentEntry = null; // the pool corner the current attempt is on
+function randRange(a, b) { return a + Math.random() * (b - a); }
+function layoutTrack(d, L1v, Rv, Av) {
+  dir = d;
+  L1 = L1v ?? G.straight_in ?? randRange(G.straight_in_min, G.straight_in_max);
+  R = Rv ?? G.corner_radius ?? randRange(G.corner_radius_min, G.corner_radius_max);
+  cornerDeg = Av ?? G.corner_deg ?? randRange(G.corner_deg_min, G.corner_deg_max);
+  A = cornerDeg * Math.PI / 180;
+  center = [L1, dir * R];
+  const thetaEnd = dir * (A - Math.PI / 2);
+  exitPoint = [L1 + R * Math.cos(thetaEnd), dir * R + R * Math.sin(thetaEnd)];
+  exitYaw = dir * A;
+  exitDir = [Math.cos(dir * A), Math.sin(dir * A)];
+  roadPath = null;   // the drawn road must follow the new track
+  kerbStripes = null;
+  cornerKey = cornerKeyFor(dir, L1, R, cornerDeg);
+  best = readBest(cornerKey);
+  lastDiff = null;
+  if (diffEl) { diffEl.textContent = "—"; diffEl.style.color = ""; }
+  // racing line: outside -> apex (inside) -> outside. The car starts on the
+  // outside: a left corner (dir -1) begins on the right side of the road.
+  const h = G.road_width / 2 - G.start_margin;
+  const arcLen = R * A;
+  const arcEnd = L1 + arcLen;
+  const lead = 0.324676 * arcLen;
+  const sTi = Math.max(L1 - lead, L1 * 0.35);
+  const sApex = L1 + arcLen / 2;
+  const sExit = arcEnd + 0.744845 * arcLen;
+  line = {
+    h,
+    s_ti: sTi,
+    s_apex: sApex,
+    // steering reaches its peak before the apex, then unwinds all the way
+    // out onto the exit straight, reaching zero about 2 m before the finish
+    s_steer_peak: sTi + 0.28 * (sApex - sTi),
+    s_exit: sExit,
+    // the unwinding tail: (1 - u^shape)^power; exponent calibrated below
+    unwind_shape: 0.4,
+    unwind_power: 0.45,
+    unwind_end: sExit + 12,
+  };
+  // the finish line: far enough down the exit straight that the car has been
+  // on a straight line for a couple of seconds
+  line.s_finish = Math.max(arcEnd + G.finish_line_dist, line.s_exit + 12);
+  const key = JSON.stringify([dir, L1, R, cornerDeg, G, P]);
+  const cached = calibCache.get(key);
+  if (cached) {
+    Object.assign(line, cached);
+  } else {
+    // a tuned corner from the pool ships its precomputed line; custom roads
+    // calibrate live
+    const tuned = (S.precomputed_lines || []).find((c) =>
+      c.corner_dir === dir && c.straight_in === L1
+      && c.corner_radius === R && c.corner_deg === cornerDeg);
+    if (tuned) {
+      Object.assign(line, tuned.line);
+      line.brakeDist = line.brake_dist;
+    } else {
+      calibrate();
+    }
+    if (calibCache.size > 16) calibCache.clear();
+    calibCache.set(key, { ...line });
+  }
+  perfect = { s_brake: line.s_brake, s_ti: line.s_ti, s_apex: line.s_apex,
+              s_exit: line.s_exit, s_finish: line.s_finish,
+              finish_time: line.finish_time };
+  scatterTrees();
+}
+
+// decorative trees, bushes and rocks on the grass - never near the road,
+// just landmarks so the eye can read the world's motion
+let trees = [];
+function scatterTrees() {
+  trees = [];
+  const clearance = G.road_width / 2 + 6.5;  // one car-length off the asphalt
+  const yLo = Math.min(0, dir * (R + G.straight_out + 100)) - 30;
+  const yHi = Math.max(0, dir * (R + G.straight_out + 100)) + 30;
+  let tries = 0;
+  while (trees.length < 70 && tries < 400) {
+    tries++;
+    const x = randRange(-80, L1 + R + 60);
+    const y = randRange(yLo, yHi);
+    if (roadDistance(x, y) < clearance) continue;
+    const kind = Math.random();
+    trees.push({
+      x, y,
+      kind: kind < 0.6 ? "tree" : (kind < 0.85 ? "bush" : "rock"),
+      size: 0.7 + Math.random() * 0.8,
+      shade: Math.random(),
+    });
+  }
+}
+
+function segDist(px, py, ax, ay, bx, by) {
+  const abx = bx - ax, aby = by - ay;
+  const ab2 = abx * abx + aby * aby;
+  if (ab2 <= 1e-9) return Math.hypot(px - ax, py - ay);
+  const t = clamp(((px - ax) * abx + (py - ay) * aby) / ab2, 0, 1);
+  return Math.hypot(px - (ax + abx * t), py - (ay + aby * t));
+}
+
+function roadDistance(x, y) {
+  const half = G.road_width / 2;
+  const dIn = segDist(x, y, -40, 0, L1, 0);
+  const outLen = G.straight_out + 80;
+  const dOut = segDist(x, y, exitPoint[0], exitPoint[1],
+                       exitPoint[0] + exitDir[0] * outLen, exitPoint[1] + exitDir[1] * outLen);
+  const r = Math.hypot(x - center[0], y - center[1]);
+  const thetaStart = -dir * Math.PI / 2;
+  const thetaEnd = dir * (A - Math.PI / 2);
+  const lo = Math.min(thetaStart, thetaEnd), hi = Math.max(thetaStart, thetaEnd);
+  const rel = wrapAngle(Math.atan2(y - center[1], x - center[0]));
+  const dArc = (lo <= rel && rel <= hi)
+    ? Math.abs(r - R)
+    : Math.min(Math.hypot(x - L1, y), Math.hypot(x - exitPoint[0], y - exitPoint[1]));
+  return Math.min(dIn, dArc, dOut);
+}
+
+function wheelPositions(c) {
+  // world positions of the four wheel contact points: the axle track either
+  // side of the CG, the front axle lf ahead and the rear axle lr behind,
+  // rotated by the car heading (mirrors the Python game core)
+  const hw = P.track_width / 2;
+  const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
+  return [
+    [c.x + cs * P.lf - sn * hw, c.y + sn * P.lf + cs * hw], // front-left
+    [c.x + cs * P.lf + sn * hw, c.y + sn * P.lf - cs * hw], // front-right
+    [c.x - cs * P.lr - sn * hw, c.y - sn * P.lr + cs * hw], // rear-left
+    [c.x - cs * P.lr + sn * hw, c.y - sn * P.lr - cs * hw], // rear-right
+  ];
+}
+
+function bodyCorners(c) {
+  // world positions of the four corners of the car body (the drawn car's
+  // footprint): car_half_width / car_half_len each side of the body centre,
+  // rotated by the car heading (mirrors the Python game core)
+  const hw = G.car_half_width, hl = G.car_half_len;
+  const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
+  return [
+    [c.x + cs * hl - sn * hw, c.y + sn * hl + cs * hw], // front-left
+    [c.x + cs * hl + sn * hw, c.y + sn * hl - cs * hw], // front-right
+    [c.x - cs * hl - sn * hw, c.y - sn * hl + cs * hw], // rear-left
+    [c.x - cs * hl + sn * hw, c.y - sn * hl - cs * hw], // rear-right
+  ];
+}
+
+function carOnTrack() {
+  // true while any part of the car body is still on the track (asphalt or
+  // the kerb / "piano" strip along the edge)
+  const trackHalf = G.road_width / 2 + G.kerb_width;
+  for (const [cx, cy] of bodyCorners(car)) {
+    if (roadDistance(cx, cy) <= trackHalf) return true;
+  }
+  return false;
+}
+
+function pastArcEnd(x, y) {
+  // only counts once the car has actually rounded the corner: for corner
+  // angles past 90 deg the exit direction points back towards the approach,
+  // so the bare projection would fire during the approach
+  if (pathProgressFor(car) < L1 + R * A - 1) return false;
+  const dx = x - exitPoint[0], dy = y - exitPoint[1];
+  return dx * exitDir[0] + dy * exitDir[1] > 0;
+}
+
+// ---- car state (body-frame bicycle model, mirrors the Python core) --------
+const marks = [];
+const trail = [];
+let surfaceMu = 1.0;   // grip multiplier: 1 on asphalt, grass_mu off it
+let surfaceRoll = P.rolling_friction; // rolling resistance: asphalt, grass is worse
+let car;
+
+function makeCar() {
+  car = {
+    x: 0, y: 0, yaw: 0,
+    vx: G.approach_kmh / 3.6, vy: 0, omega: 0,
+    ax: 0, ay: 0,
+    frontSlip: 0, rearSlip: 0,
+    frontSlipEff: 0, rearSlipEff: 0,
+    wasBraking: false, reversing: false,
+  };
+}
+
+function stepCar(c, dt, throttle, brake, steer) {
+  const p = P;
+  throttle = clamp(throttle, 0, 1);
+  brake = clamp(brake, 0, 1);
+  steer = clamp(steer, -1, 1);
+  dt = Math.min(dt, 1 / 20);
+
+  const m = p.mass, g = p.g, L = p.lf + p.lr;
+  const speed = Math.hypot(c.vx, c.vy);
+  const vRef = Math.max(Math.abs(c.vx), 0.5);
+  const steerSign = c.vx < -0.05 ? -1 : 1;
+  const delta = steerSign * steer * p.max_steer / (1 + Math.pow(speed / p.steer_speed, 2));
+
+  const af = Math.atan2(c.vy + p.lf * c.omega, vRef) - delta;
+  const ar = Math.atan2(c.vy - p.lr * c.omega, vRef);
+  c.frontSlipEff += (af - c.frontSlipEff) * Math.min(1, dt / Math.max(0.005, p.relax_front));
+  c.rearSlipEff += (ar - c.rearSlipEff) * Math.min(1, dt / Math.max(0.005, p.relax_rear));
+  const slipF = c.frontSlipEff, slipR = c.rearSlipEff;
+
+  const brakeDown = brake > 0.3;
+  if (throttle > 0.05) c.reversing = false;
+  if (brakeDown && !c.wasBraking && Math.abs(c.vx) < 0.6 && !c.reversing) c.reversing = true;
+  c.wasBraking = brakeDown;
+
+  let fx;
+  if (c.reversing) fx = -p.reverse_accel * m * brake;
+  else if (Math.abs(c.vx) < 0.6 && brake > 0 && throttle <= 0) fx = 0;
+  else fx = p.engine_accel * m * throttle - p.brake_decel * m * brake;
+
+  const drag = p.drag_coef * speed * speed;
+  const rolling = surfaceRoll * m * g;
+  if (speed > 0.05) fx -= (drag + rolling) * (c.vx >= 0 ? 1 : -1);
+  const axEst = fx / m;
+
+  let nf = m * g * p.lr / L;
+  let nr = m * g * p.lf / L;
+  const transfer = axEst * m * p.cg_height / L;
+  nf -= transfer;
+  nr += transfer;
+  nf = Math.max(0.15 * m * g, nf);
+  nr = Math.max(0.15 * m * g, nr);
+
+  let fxFront, fxRear;
+  if (fx >= 0) { fxFront = 0; fxRear = fx; }
+  else { fxFront = fx * 0.68; fxRear = fx * 0.32; }
+  const gripFront = surfaceMu * p.mu * nf;
+  const gripRear = surfaceMu * p.mu * nr;
+  if (fxRear > p.traction_cap * gripRear) fxRear = p.traction_cap * gripRear;
+  if (fxFront < 0) fxFront = Math.max(fxFront, -p.brake_cap_front * gripFront);
+  if (fxRear < 0) fxRear = Math.max(fxRear, -p.brake_cap_rear * gripRear);
+
+  const remFront = Math.sqrt(Math.max(0, gripFront * gripFront - fxFront * fxFront));
+  const remRear = Math.sqrt(Math.max(0, gripRear * gripRear - fxRear * fxRear));
+  const vFactor = 1 - Math.exp(-speed / 2);
+
+  const fyFront = -remFront * Math.tanh(p.corner_front * slipF / Math.max(remFront, 1e-6)) * vFactor;
+  const fyRear = -remRear * Math.tanh(p.corner_rear * slipR / Math.max(remRear, 1e-6)) * vFactor;
+
+  c.ax = (fx + fyFront * Math.sin(delta)) / m + c.vy * c.omega;
+  c.ay = (fyFront * Math.cos(delta) + fyRear) / m - c.vx * c.omega;
+  let angAcc = (fyFront * Math.cos(delta) * p.lf - fyRear * p.lr) / p.inertia;
+  angAcc -= p.yaw_damp * c.omega;
+  if (fxRear > 0) {
+    angAcc -= p.diff_lock * (fxRear / m) * c.omega * p.track_width / (p.lf + p.lr);
+  }
+
+  c.vx += c.ax * dt;
+  c.vy += c.ay * dt;
+  c.omega += angAcc * dt;
+  c.yaw += c.omega * dt;
+
+  const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw);
+  c.x += (c.vx * cy - c.vy * sy) * dt;
+  c.y += (c.vx * sy + c.vy * cy) * dt;
+
+  c.frontSlip = slipF * 180 / Math.PI;
+  c.rearSlip = slipR * 180 / Math.PI;
+  // actual tyre utilisation: centripetal (speed * yaw rate) plus
+  // longitudinal acceleration over the available grip
+  c.grip_usage = Math.min(1, Math.hypot(speed * c.omega / g, c.ax / g)
+                            / (surfaceMu * p.mu));
+
+  // skid marks and trail only for the live car (the calibration sim drives
+  // private car objects through the same physics)
+  if (c !== car) return;
+  car.skidTick = (car.skidTick || 0) + 1;
+  const dense = car.skidTick % 10 === 1;
+  const spinning = Math.abs(car.omega) > 0.9;
+  const slide = Math.abs(car.vy) > 3.0;
+  const hardSlide = slide && Math.abs(car.vy) > 4.5;
+  const wheels = [
+    { dx: p.lf, dy: -p.track_width / 2, front: true },
+    { dx: p.lf, dy: p.track_width / 2, front: true },
+    { dx: -p.lr, dy: -p.track_width / 2, front: false },
+    { dx: -p.lr, dy: p.track_width / 2, front: false },
+  ];
+  for (const wheel of wheels) {
+    let emit = false;
+    if (wheel.front) {
+      emit = Math.abs(car.frontSlip) > 9 && (spinning ? true : dense);
+    } else if (spinning) {
+      emit = true;
+    } else {
+      emit = (Math.abs(car.rearSlip) > 5 || hardSlide) && dense;
+    }
+    if (!emit) continue;
+    marks.push({
+      x: car.x + cy * wheel.dx - sy * wheel.dy,
+      y: car.y + sy * wheel.dx + cy * wheel.dy,
+      yaw: car.yaw,
+      front: wheel.front,
+      life: 1,
+    });
+  }
+  while (marks.length > 400) marks.shift();
+  trail.push({ x: car.x, y: car.y, life: 1 });
+  if (trail.length > 60) trail.shift();
+}
+
+// ---- game state machine (mirrors the Python core) --------------------------
+let phase = "ready";       // ready -> flat -> brake -> turn -> power -> done
+let verdict = null;        // "win" | "off" | null
+let reason = "";
+let runT = 0, phaseT = 0, doneAt = 0, exitTime = null, finishTime = null;
+let turnInS = 0;          // path progress at the actual turn-in press
+let exitStopS = null;     // where the wheel started unwinding on the exit
+                          // straight (exit steering-stop), or null
+let exitStopFactor = 1;   // how far that release has progressed
+let best = null, attempts = 0;
+// best finish times are kept PER CORNER (the track geometry), not per level;
+// the per-level key is still maintained for the minigames hub display
+const BEST_PREFIX = "cornerTimingBest:c:";
+let cornerKey = "";
+function cornerKeyFor(dir, L1, R, deg) {
+  return BEST_PREFIX + dir + ":" + L1 + ":" + R + ":" + deg;
+}
+function readBest(key) {
+  try {
+    const saved = Number(localStorage.getItem(key));
+    return Number.isFinite(saved) && saved > 0 ? saved : null;
+  } catch { return null; }
+}
+// persist the best finish time per level so the minigames hub can show it
+const bestStorageKey = "cornerTimingBest:"
+  + String(typeof G.mode === "number" ? G.mode : (G.mode || "free"));
+try {
+  const savedBest = Number(localStorage.getItem(bestStorageKey));
+  if (savedBest !== null) best = Number(savedBest) || null;
+} catch { best = null; }
+let offsetMin = 0, offsetMax = 0;
+let lastInputs = [0, 0, 0];
+let debugTires = false;    // D: show a red X where each tyre is
+let autopilot = false;     // A: the car presses the perfect phases on its own
+
+function newAttempt(advance) {
+  // move through the tuned corner pool: a passed corner (or a free-practice
+  // attempt) shows the next one, a retry stays on the same corner
+  const pool = G.corner_pool;
+  let entry = null;
+  if (pool && pool.length && !G.straight_in) {
+    // a new attempt picks a random corner; a retry stays on the same one
+    if (advance || currentEntry === null) {
+      currentEntry = pool[Math.floor(Math.random() * pool.length)];
+    }
+    entry = currentEntry;
+  }
+  layoutTrack(entry ? entry.corner_dir
+                    : (G.corner_dir ?? (Math.random() < 0.5 ? -1 : 1)),
+              entry?.straight_in, entry?.corner_radius, entry?.corner_deg);
+  resetManeuver(line.brakeDist);
+  // start the new attempt already zoomed to its approach speed
+  viewH = targetViewH(Math.hypot(car.vx, car.vy));
+  SCALE = canvas.height / viewH;
+  VIEW_W = canvas.width / SCALE;
+  attempts += 1;
+  verdictEl.classList.remove("show");
+}
+
+// ---- game modes: five difficulty levels plus an endurance run -------------
+// mode: null = free practice, 0..4 = level index, "endurance". The plugin
+// instance is configured with exactly one mode (G.mode) before the start.
+let mode = null;
+let triesLeft = 0;
+let cornersPassed = 0;
+let enduranceDone = 0, enduranceTime = 0.0;
+let runOver = false, runOverMsg = "";
+let lastPass = null, lastDiff = null, lastLimit = null;
+
+function modeCfg() {
+  if (mode === "endurance") return G.endurance;
+  if (typeof mode === "number") return G.levels[mode];
+  return null;
+}
+
+function applyMode(m) {
+  // select the configured mode and reset its run state (no attempt started)
+  mode = m;
+  cornersPassed = 0; enduranceDone = 0; enduranceTime = 0.0;
+  runOver = false; runOverMsg = "";
+  currentEntry = null;
+  const cfg = modeCfg();
+  triesLeft = cfg && cfg.tries ? cfg.tries : 0;
+}
+
+function startRun() {
+  // (re)start the current mode's sequence from its first corner
+  applyMode(mode);
+  newAttempt(false);
+}
+
+function initialMode() {
+  // the mode the host configured for this plugin instance: a level number
+  // (0 easiest .. 5 hardest), "endurance", or "free"
+  const table = { free: null, 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5,
+                  rookie: 1, amateur: 2, pro: 3, ace: 4, legend: 5,
+                  endurance: "endurance" };
+  const m = G.mode;
+  if (m === null || m === undefined || m === "") return null;
+  return Object.prototype.hasOwnProperty.call(table, m) ? table[m] : null;
+}
+
+function judgeAttempt(v) {
+  // pass/fail of the attempt that just finished: a win within the level's
+  // time window passes; going out or being too slow fails
+  const cfg = modeCfg();
+  lastLimit = cfg && cfg.time_diff !== undefined ? cfg.time_diff : null;
+  if (v === "win") {
+    lastDiff = finishTime - line.finish_time;
+    lastPass = !cfg || lastLimit === null || lastDiff <= lastLimit;
+  } else {
+    lastDiff = null;
+    lastPass = false;
+  }
+  // the top HUD keeps the difference from the best time visible
+  if (diffEl) {
+    if (lastDiff === null) { diffEl.textContent = "—"; diffEl.style.color = ""; }
+    else {
+      diffEl.textContent = (lastDiff >= 0 ? "+" : "")
+        + lastDiff.toFixed(2) + " s vs best";
+      diffEl.style.color = lastDiff <= 0 ? "#7ce38b" : "#ff7b6e";
+    }
+  }
+}
+
+function advanceAfterAttempt() {
+  // what happens on the post-finish press: pass -> next corner; fail ->
+  // retry while tries last, otherwise the run is over
+  const cfg = modeCfg();
+  if (!cfg) { newAttempt(true); return; }   // free practice
+  if (mode === "endurance") {
+    if (lastPass) {
+      cornersPassed += 1;
+      enduranceDone += 1;
+      enduranceTime += finishTime;
+      if (enduranceDone >= G.endurance.corners) {
+        runOver = true;
+        runOverMsg = "ENDURANCE COMPLETE · " + G.endurance.corners + " corners · total "
+          + enduranceTime.toFixed(2) + " s";
+        return;
+      }
+      newAttempt(true);
+      return;
+    }
+    runOver = true;
+    runOverMsg = "ENDURANCE RUN OVER · " + enduranceDone + "/" + G.endurance.corners
+      + " corners · total " + enduranceTime.toFixed(2) + " s";
+    return;
+  }
+  if (lastPass) {
+    cornersPassed += 1;
+    if (cfg.single) {
+      // the easiest level: one corner, done once it is cleared
+      runOver = true;
+      runOverMsg = "COMPLETE · corner cleared on try "
+        + (cfg.tries - triesLeft + 1) + " of " + cfg.tries;
+      return;
+    }
+    triesLeft = cfg.tries;
+    newAttempt(true);
+    return;
+  }
+  triesLeft -= 1;
+  if (triesLeft > 0) { newAttempt(false); return; }   // retry the same corner
+  runOver = true;
+  runOverMsg = "RUN OVER · " + cornersPassed + " corners cleared";
+}
+
+function press() {
+  if (phase === "ready") {
+    if (runOver) { startRun(); return; }
+    newAttempt(false);
+    return;
+  }
+  if (phase === "done") {
+    if (runT - doneAt >= 0.5) {
+      if (runOver) { startRun(); return; }   // the run ended: SPACE restarts
+      advanceAfterAttempt();
+    }
+    return;
+  }
+  if (phase === "flat") phase = "brake";
+  else if (phase === "brake") {
+    // anchor the steering curve to where the player actually turns in
+    turnInS = pathProgressFor(car);
+    phase = "turn";
+  } else if (phase === "turn") phase = "power";
+  phaseT = 0;
+}
+
+function cruiseFor(c) {
+  // hold the approach speed exactly (feed-forward + proportional)
+  const vTarget = G.approach_kmh / 3.6;
+  const drag = P.drag_coef * c.vx * c.vx + P.rolling_friction * P.mass * P.g;
+  return clamp((vTarget - c.vx) * 2.0 + drag / (P.mass * P.engine_accel), 0, 1);
+}
+
+function steerAt(s, c) {
+  // the wheel-angle bump, speed-compensated and anchored to the actual
+  // turn-in press: the instant the turn button is pressed the wheel jumps
+  // straight to 10% of full steering lock, then increases smoothly to its
+  // peak, and unwinds to zero before the finish line.  Measuring from the
+  // press (not a fixed point on the track) means pressing early turns the
+  // car early and pressing late turns it late.
+  const peakOff = Math.max(1e-6, line.s_steer_peak - line.s_ti);
+  // an optional hold at full peak lock (per-line): tight corners need the
+  // wheel held while the car rotates at the grip limit
+  const hold = Math.max(0, line.steer_hold ?? 0);
+  let endOff = Math.max(peakOff + hold + 1e-6, line.unwind_end - line.s_ti);
+  // a late turn-in shifts the curve later, but the wheel must still be
+  // straight before the finish line: compress the unwind tail if needed
+  const finishOff = line.s_finish - turnInS - 1.0;
+  if (finishOff > peakOff + hold) endOff = Math.min(endOff, finishOff);
+  const rel = s - turnInS;
+  if (rel >= endOff) return 0;
+  const r = Math.max(0, rel);
+  const deltaMax = line.steer_max;
+  const v = Math.hypot(c.vx, c.vy);
+  const vs = P.steer_speed, maxSteer = P.max_steer;
+  const speedFactor = (1 + (v / vs) ** 2) / maxSteer;
+  const peakInput = deltaMax * speedFactor;
+  let command;
+  if (r <= peakOff) {
+    const u = clamp(r / peakOff, 0, 1);
+    const startLock = 0.10 * maxSteer * speedFactor;
+    const base = Math.min(peakInput, startLock);
+    command = base + Math.max(0, peakInput - base) * u;
+  } else if (r <= peakOff + hold) {
+    command = peakInput;
+  } else {
+    const span = Math.max(1e-6, endOff - peakOff - hold);
+    const u = clamp((r - peakOff - hold) / span, 0, 1);
+    command = peakInput * Math.pow(Math.max(0, 1 - Math.pow(u, line.unwind_shape)),
+                                   line.unwind_power);
+  }
+  return dir * clamp(command, -1, 1);
+}
+
+function exitStopSteer(steer, c, progress) {
+  // exit steering-stop: once the car is effectively on the exit straight,
+  // aligned with it and gripping (stable), the wheel stops turning so the
+  // car runs straight out - keeping the wheel turned past that point would
+  // arc the car off the inside edge of the straight (no real driver would
+  // do that). The release is eased over a short straight stretch so the
+  // car finishes aligning smoothly instead of snapping the wheel straight.
+  // The only reason to keep steering on the way out is exit oversteer (the
+  // rear has lost grip and is sliding out): while the car is oversteering
+  // the wheel stays as the rehearsed curve commands (release paused) so it
+  // can catch the slide; the straightening resumes once it is stable again.
+  const arcEnd = L1 + R * A;
+  if (progress < arcEnd - 2.0) return steer; // still working through the exit
+  const yawErr = Math.abs(wrapAngle(c.yaw - exitYaw));
+  const beta = Math.abs(Math.atan2(c.vy, Math.max(Math.abs(c.vx), 0.5))) * 180 / Math.PI;
+  const rs = Math.abs(c.rearSlip), fs = Math.abs(c.frontSlip);
+  const oversteer = (rs > 6.0 && rs > fs + 1.0) || Math.abs(c.omega) > 1.30 || beta > 7.0;
+  if (oversteer) {
+    // exit oversteer: keep the wheel as scripted (release paused)
+    return steer * exitStopFactor;
+  }
+  // the release tuning is per-line (each rehearsed line carries its own);
+  // the game params are the fallback
+  const alignDeg = line.exit_align_deg ?? G.exit_align_deg;
+  if (exitStopS === null) {
+    if (yawErr <= alignDeg * Math.PI / 180) exitStopS = progress;
+    else return steer; // still turning through the exit: not aligned yet
+  }
+  const stopLen = line.exit_stop_len ?? G.exit_stop_len;
+  const keep = Math.max(0, 1 - (progress - exitStopS) / stopLen);
+  exitStopFactor = Math.min(exitStopFactor, keep);
+  return steer * exitStopFactor;
+}
+
+function driverInputs(c, ph, progress, phT, dt) {
+  // throttle / brake / steer for the current phase
+  let throttle = 0, brake = 0, steer = 0;
+  if (ph === "flat") throttle = cruiseFor(c);
+  else if (ph === "brake") brake = 1;
+  else if (ph === "turn" || ph === "power") {
+    // one constant wheel-angle through the corner (speed-compensated):
+    // a slow ramp in at the turn-in, held through the apex, a slow ramp
+    // out to the exit - the same rehearsed curve every run
+    steer = steerAt(progress, c);
+    // ... unless the corner is done: once the car is effectively on the
+    // exit straight, aligned with it and gripping, the wheel stops turning
+    steer = exitStopSteer(steer, c, progress);
+    if (ph === "power") {
+      // feed the power in as the wheel unwinds: full throttle at full
+      // steering would overload the front tyres and push wide
+      throttle = clamp(1.1 - Math.abs(steer) * 1.5, 0, 1);
+    } else {
+      // trail braking: full brake at the turn-in press, released quickly at
+      // first (freeing front lateral grip so the car turns immediately)
+      // then tapering off over trail_seconds
+      const u = clamp(phT / G.trail_seconds, 0, 1);
+      brake = clamp(1 - Math.sqrt(u), 0, 1);
+    }
+  }
+  return [throttle, brake, steer];
+}
+
+function calibrate() {
+  // calculate the perfect timing and steering for this track. For any
+  // braking point two nested 1-D solves are used: the steering peak is
+  // solved so the line kisses the inside at the apex, and the unwind
+  // exponent is solved so the car is straight at the finish (zero yaw
+  // error relative to the exit straight). The braking point is then moved
+  // later while the line remains feasible (survives, kisses the apex,
+  // finishes on the outside near the road edge, straight and without
+  // sliding), and the fastest feasible candidate is kept. The calibration
+  // drives the game itself (the exact live code path).
+  const target = -(line.h - G.apex_tolerance);
+  const diveLimit = -(line.h + 0.5);
+  const kissWindow = 0.45;
+  const half = G.road_width / 2;
+  const exitMargin = line.h - 2.0;
+  const v0 = G.approach_kmh / 3.6;
+  const stallBound = Math.min(80, 0.5 * v0 * v0 / 11.5, line.s_ti - 15);
+  const state = {
+    slopeApex: -1200,
+    r: line.unwind_power ?? 0.45,
+    slopeYaw: -60,
+    steer: line.steer_max ?? 0.058,
+  };
+
+  const probe = (brakeDist, steer, r) => {
+    line.steer_max = steer;
+    line.unwind_power = r;
+    resetManeuver(brakeDist);
+    const m = runManeuver();
+    const yaw = dir * wrapAngle(car.yaw - exitYaw) * 180 / Math.PI;
+    const exitYawErr = m.exitYaw === null ? null : m.exitYaw * dir;
+    return {
+      verdict, finish: m.finish, survived: m.survived,
+      deepest: m.deepest, exitOff: m.exitOff, finalOff: m.finalOff,
+      exitYaw: exitYawErr, yaw, slip: m.maxSlip, beta: m.maxBeta,
+      grip: m.maxGrip, steer, r, brakeDist,
+    };
+  };
+
+  const apexSolve = (brakeDist, r, stGuess, iters = 5, tol = 0.10) => {
+    let lo = 0.025, hi = 0.16;
+    let steer = Math.min(Math.max(stGuess, lo + 1e-4), hi - 1e-4);
+    let prevSteer = null, prevErr = null;
+    let bestSteer = steer, bestErr = Infinity, best = null;
+    for (let i = 0; i < iters; i++) {
+      const res = probe(brakeDist, steer, r);
+      const err = res.deepest - target;             // > 0 wide, < 0 deep
+      if (Math.abs(err) < bestErr) {
+        bestErr = Math.abs(err); bestSteer = steer; best = res;
+      }
+      if (Math.abs(err) <= tol) {
+        if (prevErr !== null && prevSteer !== null && Math.abs(steer - prevSteer) > 1e-7) {
+          const slope = (err - prevErr) / (steer - prevSteer);
+          if (slope < 0) state.slopeApex = slope;
+        }
+        return [steer, res];
+      }
+      if (err > 0) lo = Math.max(lo, steer);
+      else hi = Math.min(hi, steer);
+      let nxt = null;
+      if (prevErr !== null && prevSteer !== null
+          && Math.abs(err - prevErr) > 1e-9
+          && Math.abs(steer - prevSteer) > 1e-9) {
+        const slope = (err - prevErr) / (steer - prevSteer);
+        if (Math.abs(slope) > 1e-9) {
+          if (slope < 0) state.slopeApex = slope;
+          nxt = steer - err / slope;
+        }
+      } else if (Math.abs(state.slopeApex) > 1e-9) {
+        nxt = steer - err / state.slopeApex;
+      }
+      if (nxt === null || !(nxt > lo + 1e-4 && nxt < hi - 1e-4)) {
+        nxt = (lo + hi) / 2;
+      }
+      prevSteer = steer; prevErr = err; steer = nxt;
+    }
+    return [bestSteer, best];
+  };
+
+  const yawSolve = (brakeDist) => {
+    let r = state.r, stGuess = state.steer;
+    let best = null, prev = null;
+    for (let i = 0; i < 4; i++) {
+      const [steer, res0] = apexSolve(brakeDist, r, stGuess);
+      const res = { ...res0, steer, r, brakeDist };
+      if (best === null || Math.abs(res.yaw) < Math.abs(best.yaw)) best = res;
+      if (Math.abs(res.yaw) <= 0.35) break;
+      if (prev !== null && Math.abs(res.yaw - prev.yaw) > 1e-9
+          && Math.abs(r - prev.r) > 1e-9) {
+        const slope = (res.yaw - prev.yaw) / (r - prev.r);
+        if (slope < 0) state.slopeYaw = slope;
+      }
+      if (Math.abs(state.slopeYaw) <= 1e-9) break;
+      const rNext = clamp(r - res.yaw / state.slopeYaw, 0.08, 1.3);
+      if (Math.abs(rNext - r) < 1e-6) break;
+      prev = res; r = rNext; stGuess = steer;
+    }
+    state.r = best.r;
+    state.steer = best.steer;
+    line.steer_max = best.steer;
+    line.unwind_power = best.r;
+    return best;
+  };
+
+  const feasible = (r) => (
+    r.verdict === "win" && isFinite(r.finish)
+    && r.deepest >= target - kissWindow && r.deepest <= target + kissWindow
+    && r.deepest >= diveLimit
+    && r.exitOff !== null && r.exitOff >= exitMargin && r.exitOff <= half
+    && r.finalOff !== null && r.finalOff >= exitMargin && r.finalOff <= half
+    && Math.abs(r.yaw) <= 1.5
+    && r.exitYaw !== null && Math.abs(r.exitYaw) <= 4.0
+    && r.slip <= 10.0 && r.beta <= 6.0
+  );
+
+  const solved = new Map();
+  const solveAt = (brakeDist) => {
+    const key = Math.round(brakeDist * 1000);
+    if (!solved.has(key)) solved.set(key, yawSolve(brakeDist));
+    return solved.get(key);
+  };
+
+  // pass A: find a feasible anchor braking point
+  let bd = Math.max(6, Math.min(30, 0.30 * stallBound));
+  let res = solveAt(bd);
+  for (let i = 0; i < 6; i++) {
+    if (feasible(res)) break;
+    const tooWide = res.finalOff !== null
+      && (res.finalOff > half || (res.exitOff !== null && res.exitOff > half));
+    if (tooWide) bd = Math.max(4, bd * 0.6);
+    else bd = Math.min(stallBound, bd * 1.5);
+    res = solveAt(bd);
+  }
+
+  // pass B: move the braking point later (smaller brake distance here)
+  // until the exit-line constraint is violated
+  let hiBd = bd, hiRes = res;
+  let loBd = null, loRes = null;
+  let step = 0.55;
+  for (let i = 0; i < 3; i++) {
+    const bdn = Math.max(4, hiBd * step);
+    if (Math.abs(bdn - hiBd) < 0.5) break;
+    const rn = solveAt(bdn);
+    if (feasible(rn)) {
+      hiBd = bdn; hiRes = rn; step = 0.7;
+    } else {
+      loBd = bdn; loRes = rn; break;
+    }
+  }
+
+  // pass C: refine the edge of feasibility on the exit offset
+  if (loBd !== null && loRes !== null) {
+    for (let i = 0; i < 5; i++) {
+      if (hiBd - loBd <= 0.25) break;
+      let cand = 0.5 * (loBd + hiBd);
+      const loExit = loRes.exitOff, hiExit = hiRes.exitOff;
+      if (loExit !== null && hiExit !== null && Math.abs(hiExit - loExit) > 1e-6) {
+        const guess = loBd + (exitMargin - loExit) * (hiBd - loBd) / (hiExit - loExit);
+        if (guess > loBd + 0.08 && guess < hiBd - 0.08) cand = guess;
+      }
+      const rm = solveAt(cand);
+      if (feasible(rm)) { hiBd = cand; hiRes = rm; }
+      else { loBd = cand; loRes = rm; }
+    }
+  }
+
+  // pass D: keep the fastest feasible start-to-finish line among all
+  // braking points evaluated during calibration
+  const candidates = [...solved.values()].filter(feasible)
+    .sort((a, b) => (a.finish - b.finish) || (a.brakeDist - b.brakeDist));
+  let best;
+  if (candidates.length) {
+    best = candidates[0];
+  } else {
+    // fall back to the least-bad candidate if nothing met every constraint
+    const penalty = (v) => {
+      let sc = v.verdict === "win" ? 0 : 1000;
+      sc += 10 * Math.abs(v.deepest - target);
+      sc += 5 * Math.abs(v.yaw);
+      if (v.exitOff === null) sc += 500;
+      else {
+        sc += 10 * Math.max(0, exitMargin - v.exitOff);
+        sc += 10 * Math.max(0, v.exitOff - half);
+      }
+      if (v.finalOff !== null) {
+        sc += 10 * Math.max(0, exitMargin - v.finalOff);
+        sc += 10 * Math.max(0, v.finalOff - half);
+      }
+      if (v.exitYaw !== null) sc += 3 * Math.max(0, Math.abs(v.exitYaw) - 4);
+      sc += Math.max(0, v.slip - 10);
+      if (!isFinite(v.finish)) sc += 500;
+      return sc;
+    };
+    best = [...solved.values()].sort((a, b) =>
+      (penalty(a) - penalty(b)) || ((isFinite(a.finish) ? a.finish : 1e9) - (isFinite(b.finish) ? b.finish : 1e9)))[0];
+  }
+  const bestBd = best.brakeDist;
+  line.brakeDist = bestBd;
+  line.steer_max = best.steer;
+  line.unwind_power = best.r;
+  line.s_brake = Math.max(10, line.s_ti - bestBd);
+  line.finish_time = best.finish;
+  // restore the ready state at the final braking point
+  resetManeuver(bestBd);
+}
+
+function resetManeuver(brakeDist) {
+  // reset the car to the start of the maneuver for a calibration run
+  makeCar();
+  const start = linePoint(0);
+  car.x = start[0]; car.y = start[1];
+  car.vx = G.approach_kmh / 3.6;
+  surfaceMu = 1.0;
+  surfaceRoll = P.rolling_friction;
+  phase = "flat";
+  verdict = null;
+  reason = "";
+  runT = 0; phaseT = 0; doneAt = 0; exitTime = null; finishTime = null;
+  turnInS = line.s_ti;
+  exitStopS = null; exitStopFactor = 1;
+  offsetMin = 0; offsetMax = 0;
+  marks.length = 0;
+  trail.length = 0;
+  camYaw = 0; carScreenRot = 0;
+  line.brakeDist = brakeDist;
+  line.s_brake = Math.max(10, line.s_ti - brakeDist);
+}
+
+function runManeuver() {
+  // drive the game itself through the maneuver with the autopilot presses
+  // at the precomputed points - the exact live code path.
+  // Returns the deepest inside excursion during the corner arc, the
+  // finish-line time, whether it survived, signed offsets when crossing
+  // the exit and at the end, plus yaw/slip/grip diagnostics.
+  const autoWas = autopilot;
+  autopilot = false;
+  let survived = true;
+  let deepest = 0;
+  let exitOff = null, finalOff = null, exitYawErr = null;
+  let maxGrip = 0, maxSlip = 0, maxBeta = 0;
+  let guard = 40 * 60;
+  const arcStart = L1, arcEnd = L1 + R * A;
+  while (verdict === null && guard-- > 0) {
+    const prog = pathProgressFor(car);
+    if (phase === "flat" && prog >= line.s_brake) press();
+    else if (phase === "brake" && prog >= line.s_ti) press();
+    else if (phase === "turn" && prog >= line.s_apex) press();
+    gameStep(1 / 60);
+    const sNow = pathProgressFor(car);
+    const off = signedOffsetFor(car);
+    if (sNow >= arcStart && sNow <= arcEnd) deepest = Math.min(deepest, off);
+    maxGrip = Math.max(maxGrip, car.grip_usage);
+    maxSlip = Math.max(maxSlip, Math.abs(car.frontSlip), Math.abs(car.rearSlip));
+    const beta = Math.abs(Math.atan2(car.vy, Math.max(Math.abs(car.vx), 0.5))) * 180 / Math.PI;
+    maxBeta = Math.max(maxBeta, beta);
+    if (exitOff === null && sNow >= line.s_exit) {
+      exitOff = off;
+      exitYawErr = wrapAngle(car.yaw - exitYaw) * 180 / Math.PI;
+    }
+    finalOff = off;
+    if (!carOnTrack()) survived = false;
+    if (phase === "done") break;
+  }
+  autopilot = autoWas;
+  const finish = (survived && finishTime !== null) ? finishTime : Infinity;
+  return { deepest, finish, survived, exitOff, finalOff, exitYaw: exitYawErr,
+           maxGrip, maxSlip, maxBeta };
+}
+
+
+function pathProgressFor(c) {
+  // arc-length position of a car along the road centreline
+  const arcLen = R * A;
+  const x = c.x, y = c.y;
+  const d = dir;
+  const tIn = clamp(x / L1, 0, 1);
+  const thetaStart = -d * Math.PI / 2;
+  const thetaEnd = d * (A - Math.PI / 2);
+  const lo = Math.min(thetaStart, thetaEnd), hi = Math.max(thetaStart, thetaEnd);
+  const ang = wrapAngle(Math.atan2(y - d * R, x - L1));
+  const rel = clamp(ang, lo, hi);
+  const arcDist = (lo <= ang && ang <= hi)
+    ? Math.abs(Math.hypot(x - L1, y - d * R) - R)
+    : Math.min(Math.hypot(x - L1, y), Math.hypot(x - exitPoint[0], y - exitPoint[1]));
+  let sOut = (x - exitPoint[0]) * exitDir[0] + (y - exitPoint[1]) * exitDir[1];
+  sOut = Math.max(0, sOut);
+  const cands = [
+    [Math.hypot(x - L1 * tIn, y), L1 * tIn],
+    [arcDist, L1 + R * Math.abs(rel - thetaStart)],
+    [Math.hypot(x - (exitPoint[0] + exitDir[0] * sOut), y - (exitPoint[1] + exitDir[1] * sOut)),
+     L1 + arcLen + sOut],
+  ];
+  return cands.reduce((a, b) => (b[0] < a[0] ? b : a))[1];
+}
+
+function pathPoint(s) {
+  // point on the road centreline at arc length s from the start
+  const arcLen = R * A;
+  const outLen = G.straight_out + 80;
+  if (s <= 0) return [Math.max(s, -40), 0];
+  if (s <= L1) return [s, 0];
+  if (s <= L1 + arcLen) {
+    const theta = -dir * Math.PI / 2 + dir * (s - L1) / R;
+    return [L1 + R * Math.cos(theta), dir * R + R * Math.sin(theta)];
+  }
+  const rest = Math.min(s, L1 + arcLen + outLen) - (L1 + arcLen);
+  return [exitPoint[0] + exitDir[0] * rest, exitPoint[1] + exitDir[1] * rest];
+}
+
+function outNormal(s) {
+  // unit normal pointing away from the corner (towards the outside)
+  const arcLen = R * A;
+  if (s <= L1) return [0, -dir];
+  if (s <= L1 + arcLen) {
+    const [px, py] = pathPoint(s);
+    const vx = px - center[0], vy = py - center[1];
+    const n = Math.hypot(vx, vy) || 1;
+    return [vx / n, vy / n];
+  }
+  return [Math.sin(A), -dir * Math.cos(A)];
+}
+
+function lineOffset(s) {
+  // lateral offset of the racing line: + outside, - inside
+  const ti = line.s_ti, apex = line.s_apex, ex = line.s_exit, h = line.h;
+  if (s <= ti) return h;
+  if (s <= apex) {
+    const u = (s - ti) / Math.max(1e-6, apex - ti);
+    return h - 2 * h * (0.5 - 0.5 * Math.cos(Math.PI * u));
+  }
+  if (s <= ex) {
+    const u = (s - apex) / Math.max(1e-6, ex - apex);
+    return -h + 2 * h * (0.5 - 0.5 * Math.cos(Math.PI * u));
+  }
+  return h;
+}
+
+function linePoint(s) {
+  const [px, py] = pathPoint(Math.max(-40, s));
+  const [nx, ny] = outNormal(s);
+  const o = lineOffset(s);
+  return [px + nx * o, py + ny * o];
+}
+
+function signedOffsetFor(c) {
+  // lateral offset from the centreline: + outside, - inside
+  const s = pathProgressFor(c);
+  const [px, py] = pathPoint(s);
+  const [nx, ny] = outNormal(s);
+  return (c.x - px) * nx + (c.y - py) * ny;
+}
+
+function kerbZones() {
+  // kerb ("piano") strips on the road border where the racing line runs
+  // close to it: outside along the whole first straight, right up to the
+  // point where the inside kerb begins at the corner entry, the inside
+  // through the whole arc, and outside again on the exit, running on a
+  // couple of car lengths past the finish line
+  const arcLen = R * A;
+  // tiny visual overhang into the corner past the exit point: at the corner
+  // camera zoom (~11 px/m, 37.8 px/cm) 5 m is about 1.4 screen cm
+  const kerbExtra = 5.0;
+  const kerbPastFinish = 8.0;
+  return [
+    { side: "outside", s0: Math.max(0, line.s_brake - 10), s1: L1 },
+    { side: "inside", s0: L1, s1: L1 + arcLen },
+    { side: "outside", s0: line.s_exit - 20 - kerbExtra,
+      s1: line.s_finish + kerbPastFinish },
+  ];
+}
+
+function gameStep(dt) {
+  runT += dt; // the clock also runs while done: the press lockout
+  if (phase === "ready" || phase === "done") {
+    // autopilot keeps looping attempts (through the mode logic: a passed
+    // corner advances, a failed one retries or ends the run)
+    if (autopilot && phase === "done" && runT - doneAt >= 0.5) press();
+    return;
+  }
+  const progress = pathProgressFor(car);
+  if (autopilot) {
+    // the precomputed perfect timing, pressed automatically at the latest
+    // working braking point (the maximum speed the tyres allow)
+    const speed = Math.hypot(car.vx, car.vy);
+    if (phase === "flat" && progress >= line.s_brake) press();
+    else if (phase === "brake" && (progress >= line.s_ti || speed < 3)) press();
+    else if (phase === "turn" && (progress >= line.s_apex || speed < 1)) press();
+  }
+  phaseT += dt;
+  const [th, br, st] = driverInputs(car, phase, progress, phaseT, dt);
+  lastInputs = [th, br, st];
+  stepCar(car, dt, th, br, st);
+  const dist = roadDistance(car.x, car.y);
+  const onSurface = carOnTrack();  // grip while any part is on
+  // the car is only "out of track" once no part of its body is left on the
+  // asphalt or the kerb strip - with any corner still on the rim of the
+  // track it is still racing (and can ride the kerbs / the outside line
+  // rather than being thrown off)
+  const fullyOff = !onSurface;
+  surfaceMu = onSurface ? 1.0 : G.grass_mu;
+  surfaceRoll = onSurface ? P.rolling_friction : G.grass_rolling;
+  const off = signedOffsetFor(car);
+  offsetMin = Math.min(offsetMin, off);
+  offsetMax = Math.max(offsetMax, off);
+
+  if (fullyOff) { finish("off", "off the road - into the grass"); return; }
+  if (exitTime === null && pastArcEnd(car.x, car.y)) exitTime = runT;
+  if (finishTime === null && progress >= line.s_finish) {
+    // the finish line: crossed after a couple of seconds of straight
+    // driving past the corner exit - only now does the verdict show
+    finishTime = runT;
+    finish("win", "clean exit");
+    return;
+  }
+  if (runT > G.max_duration) finish("off", "ran out of time");
+}
+
+function finish(v, why) {
+  phase = "done";
+  verdict = v;
+  reason = why;
+  doneAt = runT;
+  judgeAttempt(v);
+  // per-corner record: beaten only when the attempt passed and the finish
+  // is faster than the player's best on this corner so far
+  const newRecord = (v === "win" && lastPass)
+    && (best === null || finishTime < best);
+  if (newRecord) best = finishTime;
+  let recordTxt = "";
+  if (v === "win" && newRecord) recordTxt = " · NEW RECORD";
+  else if (v === "win" && lastDiff !== null) {
+    recordTxt = " · " + (lastDiff >= 0 ? "+" : "")
+      + lastDiff.toFixed(2) + " s vs best";
+  }
+  const cfg = modeCfg();
+  if (cfg && cfg.single && lastPass) {
+    // level 0: the corner is cleared the moment the finish line is reached
+    runOver = true;
+    runOverMsg = "COMPLETE · corner cleared";
+  }
+  const diffTxt = (lastDiff === null) ? ""
+    : " · " + (lastDiff >= 0 ? "+" : "") + lastDiff.toFixed(2) + " s vs best";
+  const limitTxt = (cfg && cfg.time_diff != null)
+    ? " (limit +" + cfg.time_diff.toFixed(1) + ")" : "";
+  if (cfg) {
+    // modes: the verdict says whether the attempt passed, and what is left
+    if (lastPass) {
+      verdictTitle.textContent = newRecord ? "NEW RECORD" : "CLEAN";
+      verdictTitle.className = "win";
+      verdictSub.textContent = "PASSED" + recordTxt + limitTxt
+        + (v === "win" ? " · exit speed " + (Math.hypot(car.vx, car.vy) * 3.6).toFixed(0) + " km/h" : "");
+    } else if (v === "win") {
+      verdictTitle.textContent = "TOO SLOW";
+      verdictTitle.className = "off";
+      verdictSub.textContent = diffTxt.replace(" · ", "") + limitTxt
+        + " · " + (mode === "endurance" ? "run over" : (triesLeft - 1) + " tries left");
+    } else {
+      verdictTitle.textContent = "OFF";
+      verdictTitle.className = "off";
+      verdictSub.textContent = reason + " · "
+        + (mode === "endurance" ? "run over" : (triesLeft - 1) + " tries left");
+    }
+  } else {
+    verdictTitle.textContent = v === "win"
+      ? (newRecord ? "NEW RECORD" : "CLEAN") : "OFF";
+    verdictTitle.className = v;
+    const exitKmh = (Math.hypot(car.vx, car.vy) * 3.6).toFixed(0);
+    verdictSub.textContent = (v === "win")
+      ? "finish " + finishTime.toFixed(2) + " s · exit speed " + exitKmh + " km/h" + recordTxt
+      : reason;
+  }
+  if (v === "win") {
+    bestEl.textContent = best.toFixed(2) + " s";
+    try {
+      localStorage.setItem(cornerKey, String(best));            // per corner
+      const levelBest = Number(localStorage.getItem(bestStorageKey));
+      if (!Number.isFinite(levelBest) || levelBest <= 0 || best < levelBest) {
+        localStorage.setItem(bestStorageKey, String(best));     // per level
+      }
+    } catch { /* ignore */ }
+  }
+  verdictEl.classList.add("show");
+  // tell the embedding host (minigames hub / the licence practical exam) how
+  // the attempt ended
+  try {
+    const mcfg = modeCfg();
+    window.parent.postMessage({
+      source: "cornerTiming",
+      verdict: v,
+      finishTime: v === "win" ? finishTime : null,
+      passed: v === "win" && (!mcfg || mcfg.time_diff == null
+        || finishTime - line.finish_time <= mcfg.time_diff),
+    }, "*");
+  } catch { /* ignore */ }
+}
+
+// ---- chase camera (damped yaw, rate cap, speed zoom-out) -------------------
+const VIEW_H_BASE = 46;
+const VIEW_H_SPEED = 12;
+// Keep the old view height at 100 km/h, zoom out with speed and zoom in
+// below 100 km/h. At 170 km/h the view height is 125 m: about twice the
+// view height at corner turning speed (~114 km/h, ~63 m), i.e. the zoom
+// scale at the start is half of the one while turning. The power law is
+// anchored at those two points.
+const VIEW_ANCHOR_KMH = 100;
+const VIEW_ANCHOR_H = VIEW_H_BASE + VIEW_H_SPEED
+  * Math.min(1, (VIEW_ANCHOR_KMH / 3.6) / 40);
+const VIEW_STOPPED_H = 38;
+const VIEW_START_KMH = 170;
+const VIEW_START_H = 125;
+const VIEW_SPEED_EXP = Math.log(
+  (VIEW_START_H - VIEW_STOPPED_H) / (VIEW_ANCHOR_H - VIEW_STOPPED_H)
+) / Math.log(VIEW_START_KMH / VIEW_ANCHOR_KMH);
+const CAM_TAU = 0.8;
+const CAM_MAX_RATE = 60 * Math.PI / 180;
+const CAM_MAX_TILT = 45 * Math.PI / 180;
+const CAM_VELOCITY_BLEND = 0.35;
+function targetViewH(speed) {
+  const kmh = Math.max(0, speed * 3.6);
+  return VIEW_STOPPED_H + (VIEW_ANCHOR_H - VIEW_STOPPED_H)
+    * Math.pow(kmh / VIEW_ANCHOR_KMH, VIEW_SPEED_EXP);
+}
+let viewH = targetViewH(G.approach_kmh / 3.6);
+let SCALE = canvas.height / viewH;
+let VIEW_W = canvas.width / SCALE;
+let CAR_SCREEN_X = canvas.width / 2;
+let CAR_SCREEN_Y = canvas.height * 0.80;   // look further ahead than the sandbox
+const CAR_SCALE = 2.8;
+
+function fitCanvas() {
+  // the canvas fills the window (or the embedding iframe): the HUD and the
+  // hint flow above/below it, the game view adapts through SCALE per frame
+  const chromeH = 190;   // header + hud + hint + paddings
+  canvas.width = Math.max(480, window.innerWidth - 24);
+  canvas.height = Math.max(320, window.innerHeight - chromeH);
+  CAR_SCREEN_X = canvas.width / 2;
+  CAR_SCREEN_Y = canvas.height * 0.80;
+}
+window.addEventListener('resize', fitCanvas);
+let camYaw = 0;
+let carScreenRot = 0;
+let camAngle = camYaw + Math.PI / 2;
+let camCos = Math.cos(-camAngle);
+let camSin = Math.sin(-camAngle);
+
+function toScreen(worldX, worldY) {
+  const dx = worldX - car.x, dy = worldY - car.y;
+  return [
+    CAR_SCREEN_X + (dx * camCos - dy * camSin) * SCALE,
+    CAR_SCREEN_Y + (dx * camSin + dy * camCos) * SCALE,
+  ];
+}
+function screenRotation(worldYaw) { return worldYaw - camAngle; }
+
+function deterministic(x, y) {
+  const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+  return (n - Math.floor(n));
+}
+
+// ---- road rendering --------------------------------------------------------
+// The path is built in world metres and drawn inside the camera frame, so it
+// is part of the ground: it scrolls and rotates with the terrain around the
+// car, exactly like the speckles, boards and skid marks do.
+function getRoadPath() {
+  if (!roadPath) {
+    roadPath = new Path2D();
+    const runOut = G.straight_out + 80;
+    // the arc spans from the entry point (L1, 0) - at angle -dir*90 deg from
+    // the corner centre - through the corner angle, so it joins both
+    // straights tangentially for any corner angle
+    const a0 = -dir * Math.PI / 2;
+    const a1 = dir * (A - Math.PI / 2);
+    // extend behind the start line too: at 170 km/h the camera is zoomed
+    // far enough out to see 60+ m behind the car before the green drops
+    roadPath.moveTo(-120, 0);
+    roadPath.lineTo(L1, 0);
+    roadPath.arc(center[0], center[1], R, a0, a1, dir === -1);
+    roadPath.lineTo(exitPoint[0] + exitDir[0] * runOut,
+                    exitPoint[1] + exitDir[1] * runOut);
+  }
+  return roadPath;
+}
+
+function drawWorld() {
+  // grass everywhere: leaving the road means driving on this
+  ctx.fillStyle = "#2f6a3a";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // world-anchored grass speckles over the visible strip. The projection is
+  // inlined (toScreen would allocate two arrays per speckle, thousands per
+  // frame) - this loop is the hottest part of the render
+  const diag = Math.sqrt(VIEW_W * VIEW_W + viewH * viewH) / 2 + 4;
+  const gx0 = Math.floor((car.x - diag) / 3) * 3, gx1 = car.x + diag;
+  const gy0 = Math.floor((car.y - diag) / 3) * 3, gy1 = car.y + diag;
+  for (let gx = gx0; gx < gx1; gx += 3) {
+    for (let gy = gy0; gy < gy1; gy += 3) {
+      const jitter = deterministic(gx, gy);
+      const jx = gx + jitter * 2, jy = gy + deterministic(gy, gx) * 2;
+      ctx.fillStyle = jitter > 0.5 ? "rgba(90,150,70,0.35)" : "rgba(30,90,45,0.30)";
+      const dx = jx - car.x, dy = jy - car.y;
+      const px = CAR_SCREEN_X + (dx * camCos - dy * camSin) * SCALE;
+      const py = CAR_SCREEN_Y + (dx * camSin + dy * camCos) * SCALE;
+      ctx.fillRect(px, py, 3, 3);
+    }
+  }
+  // trees / bushes / rocks, world-anchored landmarks on the grass
+  const cull = Math.hypot(VIEW_W, viewH) / 2 + 12;
+  for (const t of trees) {
+    const dxt = t.x - car.x, dyt = t.y - car.y;
+    if (dxt * dxt + dyt * dyt > cull * cull) continue;
+    const [sx, sy] = toScreen(t.x, t.y);
+    const r = t.size * (t.kind === "tree" ? 3.2 : t.kind === "bush" ? 1.5 : 1.1) * SCALE;
+    if (t.kind === "rock") {
+      ctx.fillStyle = "#6b7078";
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#8a9099";
+      ctx.beginPath(); ctx.arc(sx - r * 0.25, sy - r * 0.25, r * 0.55, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = t.shade > 0.5 ? "#1e4d28" : "#245631";
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = t.shade > 0.5 ? "#2f6a3a" : "#357a42";
+      ctx.beginPath(); ctx.arc(sx - r * 0.3, sy - r * 0.3, r * 0.55, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // the road ribbon: dark edge and asphalt - drawn in world metres inside
+  // the camera frame (translate to the car, rotate with the camera, scale
+  // metres->pixels), so it moves with the ground
+  const road = getRoadPath();
+  ctx.save();
+  ctx.translate(CAR_SCREEN_X, CAR_SCREEN_Y);
+  ctx.rotate(-camAngle);
+  ctx.scale(SCALE, SCALE);
+  ctx.translate(-car.x, -car.y);
+  ctx.lineCap = "butt";
+  ctx.strokeStyle = "#3a3d44";
+  ctx.lineWidth = G.road_width + 1.4;
+  ctx.stroke(road);
+  ctx.strokeStyle = "#4a4e56";
+  ctx.lineWidth = G.road_width;
+  ctx.stroke(road);
+  // kerbs ("pianos") along the road border: alternating red/white stripes.
+  // The stripe polygons are world-anchored and only depend on the track
+  // layout, so they are built once per layout and replayed every frame
+  // (recomputing pathPoint/outNormal per stripe per frame caused hiccups).
+  const halfW = G.road_width / 2;
+  const kerbW = G.kerb_width;
+  if (!kerbStripes) {
+    kerbStripes = [];
+    for (const zone of kerbZones()) {
+      const sign = zone.side === "inside" ? -1 : 1;
+      let idx = Math.floor(zone.s0 / KERB_STRIPE);
+      for (let s = zone.s0; s < zone.s1; s += KERB_STRIPE, idx++) {
+        const sB = Math.min(zone.s1, s + KERB_STRIPE);
+        const corners = [[s, halfW], [sB, halfW],
+                         [sB, halfW + kerbW], [s, halfW + kerbW]];
+        const pts = corners.map(([ss, off]) => {
+          const [px, py] = pathPoint(ss);
+          const [nx, ny] = outNormal(ss);
+          return [px + nx * off * sign, py + ny * off * sign];
+        });
+        kerbStripes.push({ pts, fill: (idx & 1) ? "#f2efe6" : "#d83a2e" });
+      }
+    }
+  }
+  for (const stripePoly of kerbStripes) {
+    ctx.beginPath();
+    stripePoly.pts.forEach(([x, y], k) => {
+      if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = stripePoly.fill;
+    ctx.fill();
+  }
+  // checkered finish line across the road on the exit straight
+  {
+    const [fx, fy] = pathPoint(line.s_finish);
+    const [fnx, fny] = outNormal(line.s_finish);
+    const [ftx, fty] = exitDir;
+    const cell = 1.5;
+    const cols = Math.max(4, Math.round(G.road_width / cell));
+    const cellW = G.road_width / cols;
+    for (let row = 0; row < 2; row++) {
+      for (let i = 0; i < cols; i++) {
+        const a0 = -halfW + i * cellW, a1 = a0 + cellW;
+        const t0 = (row - 1) * cell, t1 = t0 + cell;
+        ctx.beginPath();
+        ctx.moveTo(fx + fnx * a0 + ftx * t0, fy + fny * a0 + fty * t0);
+        ctx.lineTo(fx + fnx * a1 + ftx * t0, fy + fny * a1 + fty * t0);
+        ctx.lineTo(fx + fnx * a1 + ftx * t1, fy + fny * a1 + fty * t1);
+        ctx.lineTo(fx + fnx * a0 + ftx * t1, fy + fny * a0 + fty * t1);
+        ctx.closePath();
+        ctx.fillStyle = ((i + row) & 1) ? "#11151b" : "#f2efe6";
+        ctx.fill();
+      }
+    }
+  }
+  // track-day cones marking where to brake and where to turn in (on the
+  // outside of the road) and the apex (on the inside, off the track), one
+  // car's width beyond the kerb in free practice. The cones' distance from
+  // the road edge is the difficulty: further out is harder to judge, and
+  // the hardest level drops them entirely.
+  // Seen from directly above each cone is concentric orange/white rings.
+  const cfg = modeCfg();
+  const coneDist = (cfg && cfg.cone_dist == null)
+    ? null                                   // this level has no cones
+    : halfW + (cfg ? cfg.cone_dist : 2 * G.car_half_width);
+  const coneAt = (s, side) => {
+    const [px, py] = pathPoint(Math.max(-40, s));
+    const [nx, ny] = outNormal(s);
+    const sign = side === "inside" ? -1 : 1;
+    const cx = px + nx * sign * coneDist;
+    const cy = py + ny * sign * coneDist;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = "#f2efe6";           // white base ring
+    ctx.beginPath(); ctx.arc(0, 0, 1.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#e04334";           // orange
+    ctx.beginPath(); ctx.arc(0, 0, 1.2 * 0.62, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#f2efe6";           // white cone tip
+    ctx.beginPath(); ctx.arc(0, 0, 1.2 * 0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  };
+  if (coneDist !== null) {
+    coneAt(line.s_brake, "outside");
+    coneAt(line.s_ti, "outside");
+    coneAt(line.s_apex, "inside");
+  }
+  ctx.restore();
+}
+
+function drawSkidMarks() {
+  for (const mk of marks) {
+    mk.life -= 0.006;
+    const alpha = 0.55 * Math.max(0, mk.life);
+    const [mx, my] = toScreen(mk.x, mk.y);
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(screenRotation(mk.yaw));
+    ctx.fillStyle = "rgba(30,32,38," + alpha + ")";
+    if (mk.front) ctx.fillRect(-3.5, -1.4, 7, 2.8);
+    else ctx.fillRect(-4.5, -1.7, 9, 3.4);
+    ctx.restore();
+  }
+  while (marks.length && marks[0].life <= 0) marks.shift();
+}
+
+function drawTrail() {
+  for (const t of trail) {
+    t.life -= 0.012;
+    const [tx, ty] = toScreen(t.x, t.y);
+    ctx.fillStyle = "rgba(255,255,255," + (0.25 * Math.max(0, t.life)) + ")";
+    ctx.beginPath();
+    ctx.arc(tx, ty, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawCar() {
+  const [sx, sy] = toScreen(car.x, car.y);
+  // velocity vector (blue): shows the speed and its direction - debug only
+  const vSpeed = Math.hypot(car.vx, car.vy);
+  if (debugTires && vSpeed > 1.5) {
+    const wvx = car.vx * Math.cos(car.yaw) - car.vy * Math.sin(car.yaw);
+    const wvy = car.vx * Math.sin(car.yaw) + car.vy * Math.cos(car.yaw);
+    const vxs = wvx * camCos - wvy * camSin;
+    const vys = wvx * camSin + wvy * camCos;
+    ctx.strokeStyle = "#4fc3f7";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + vxs * SCALE * CAR_SCALE * 0.45, sy + vys * SCALE * CAR_SCALE * 0.45);
+    ctx.stroke();
+  }
+  const cw = 1.05 * SCALE, ch = 2.3 * SCALE;
+  const bodyW = cw * CAR_SCALE, bodyH = ch * CAR_SCALE;
+  ctx.save();
+  ctx.translate(sx, sy);
+  // the damped camera trails the car's heading, so the sprite carries the
+  // remaining lag as an on-screen tilt (capped at CAM_MAX_TILT)
+  ctx.rotate(carScreenRot);
+  const wheelW = bodyW * 0.167, wheelHF = bodyH * 0.141, wheelHR = bodyH * 0.152;
+  ctx.fillStyle = "#101113";
+  for (const [wx, wy, wsx, wsy] of [[-bodyW * 0.45, -bodyH * 0.38, wheelW, wheelHF],
+                                    [bodyW * 0.45 - wheelW, -bodyH * 0.38, wheelW, wheelHF],
+                                    [-bodyW * 0.45, bodyH * 0.38 - wheelHR, wheelW, wheelHR],
+                                    [bodyW * 0.45 - wheelW, bodyH * 0.38 - wheelHR, wheelW, wheelHR]]) {
+    ctx.fillRect(wx, wy, wsx, wsy);
+  }
+  ctx.fillStyle = "#e8432f";
+  roundRect(-bodyW / 2, -bodyH / 2, bodyW, bodyH, bodyW * 0.14);
+  ctx.fill();
+  ctx.fillStyle = "#2b2e36";
+  roundRect(-bodyW * 0.3, -bodyH * 0.15, bodyW * 0.6, bodyH * 0.42, bodyW * 0.12);
+  ctx.fill();
+  ctx.fillStyle = "#9fd2e8";
+  ctx.fillRect(-bodyW * 0.34, -bodyH * 0.20, bodyW * 0.68, bodyH * 0.09);
+  ctx.fillRect(-bodyW * 0.34, bodyH * 0.28, bodyW * 0.68, bodyH * 0.07);
+  ctx.fillStyle = "#ffe9a3";
+  ctx.fillRect(-bodyW * 0.42, -bodyH / 2, bodyW * 0.16, bodyH * 0.033);
+  ctx.fillRect(bodyW * 0.26, -bodyH / 2, bodyW * 0.16, bodyH * 0.033);
+  ctx.restore();
+}
+
+function drawTireDebug() {
+  if (!debugTires) return;
+  const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw);
+  // the X's sit on the DRAWN car: flush with the side lines, tucked towards
+  // the nose and the tail (the sprite is larger than the physics wheelbase,
+  // so the raw lf/lr/track_width would land inside the body)
+  const along = 2.3 * CAR_SCALE / 2 - 0.9;    // ~2.3 m forward / backward
+  const across = 1.05 * CAR_SCALE / 2 - 0.25; // ~1.2 m either side
+  const wheels = [
+    { dx: along, dy: -across },
+    { dx: along, dy: across },
+    { dx: -along, dy: -across },
+    { dx: -along, dy: across },
+  ];
+  ctx.strokeStyle = "#000000";
+  ctx.lineWidth = 2;
+  for (const w of wheels) {
+    const wx = car.x + cy * w.dx - sy * w.dy;
+    const wy = car.y + sy * w.dx + cy * w.dy;
+    const [sx, syScreen] = toScreen(wx, wy);
+    const r = 6;
+    ctx.beginPath();
+    ctx.moveTo(sx - r, syScreen - r);
+    ctx.lineTo(sx + r, syScreen + r);
+    ctx.moveTo(sx + r, syScreen - r);
+    ctx.lineTo(sx - r, syScreen + r);
+    ctx.stroke();
+  }
+  // turn indicator: how much the car is being rotated right now, and the
+  // actual road-wheel steering as a percentage of full lock
+  const vSpeed = Math.hypot(car.vx, car.vy);
+  const yawRate = car.omega * 180 / Math.PI;          // deg/s, + = right
+  const steerPct = lastInputs[2] * 100
+    / (1 + Math.pow(vSpeed / P.steer_speed, 2));
+  const [tx, ty] = toScreen(car.x, car.y);
+  const text = `turn ${yawRate >= 0 ? "R" : "L"} ${Math.abs(yawRate).toFixed(1)} deg/s · steer ${steerPct >= 0 ? "+" : ""}${steerPct.toFixed(0)}%`;
+  ctx.font = "bold 13px monospace";
+  const measured = ctx.measureText ? ctx.measureText(text) : null;
+  const w = (measured && measured.width) || text.length * 7;
+  ctx.fillStyle = "rgba(10, 12, 16, 0.75)";
+  ctx.fillRect(tx - w / 2 - 8, ty - 74, w + 16, 20);
+  ctx.fillStyle = yawRate >= 0 ? "#ffd25e" : "#8ecbff";
+  ctx.fillText(text, tx - w / 2, ty - 60);
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawHUD() {
+  const kmh = Math.hypot(car.vx, car.vy) * 3.6;
+  speedEl.textContent = kmh.toFixed(0) + " km/h";
+  // mode info: level, corner progress and the tries that are left
+  const mcfg = modeCfg();
+  if (!mcfg) modeInfoEl.textContent = "FREE";
+  else if (mode === "endurance") {
+    modeInfoEl.textContent = "ENDURANCE " + enduranceDone + "/"
+      + G.endurance.corners + " · " + enduranceTime.toFixed(1) + " s";
+  } else {
+    modeInfoEl.textContent = "LEVEL " + mode + " · " + triesLeft
+      + (triesLeft === 1 ? " try" : " tries") + " left";
+  }
+  if (phase === "ready") {
+    arrowEl.textContent = paused ? "PAUSED · P to resume"
+      : (runOver ? "RUN OVER · SPACE" : "PRESS SPACE");
+  }
+  else if (paused) arrowEl.textContent = "PAUSED";
+  else if (phase === "flat" || phase === "brake") {
+    arrowEl.textContent = (dir === -1 ? "◀ LEFT" : "RIGHT ▶")
+      + " · R" + R.toFixed(0) + " · " + cornerDeg.toFixed(0) + "°";
+  }
+  else arrowEl.textContent = "";
+  const prog = pathProgressFor(car);
+  // status word: what the car is doing right now (the action prompt below
+  // the car tells the player what to press next)
+  if (phase === "ready") distEl.textContent = "—";
+  else if (phase === "flat") distEl.textContent = "flat out";
+  else if (phase === "brake") distEl.textContent = "braking";
+  else if (phase === "turn") distEl.textContent = "trail to apex";
+  else if (phase === "power") {
+    distEl.textContent = "finish in " + Math.max(0, line.s_finish - prog).toFixed(0) + " m";
+  } else {
+    distEl.textContent = "—";
+  }
+  scoreEl.textContent = finishTime === null ? "—" : finishTime.toFixed(2) + " s";
+  attemptEl.textContent = String(attempts);
+  drawActionPrompt();
+}
+
+function drawActionPrompt() {
+  // the action prompt sits right below the car, over the ground: it tells
+  // the player exactly what the next press does. During the power phase
+  // there is nothing left to press, so no prompt is shown.
+  const prompts = {
+    ready: ["PRESS SPACE TO START", "#2a2e36"],
+    flat:  ["Press SPACE to BRAKE", "#7a2d24"],
+    brake: ["Press SPACE to TURN", "#2d5a7a"],
+    turn:  ["Press SPACE to ACCELERATE", "#2d7a3f"],
+  };
+  let entry = prompts[phase];
+  if (phase === "ready" && runOver) entry = [runOverMsg, "#7a2d24"];
+  if (paused) entry = ["PAUSED · P to resume", "#2a2e36"];
+  if (!entry) return;
+  let text = entry[0];
+  if (autopilot) text += " · AUTO";
+  ctx.font = "bold 17px 'Segoe UI', system-ui, sans-serif";
+  const measured = ctx.measureText ? ctx.measureText(text) : null;
+  const w = (measured && measured.width) || text.length * 9.5;
+  const pad = 12, bh = 30;
+  const bx = CAR_SCREEN_X - (w + 2 * pad) / 2;
+  const by = CAR_SCREEN_Y + 46;             // just below the car sprite
+  ctx.fillStyle = "rgba(10, 12, 16, 0.72)";
+  roundRect(bx, by, w + 2 * pad, bh, 7);
+  ctx.fill();
+  ctx.fillStyle = entry[1];
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, CAR_SCREEN_X, by + bh / 2 + 1);
+  ctx.textAlign = "start";
+  ctx.textBaseline = "alphabetic";
+}
+
+function draw(dt) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // speed zoom: 125 m view at 170 km/h (half the zoom scale of corner
+  // turning speed), old view height at 100 km/h, zooming in further at
+  // lower speeds and back out down the exit straight
+  const speed = Math.hypot(car.vx, car.vy);
+  const targetH = targetViewH(speed);
+  viewH += (targetH - viewH) * (1 - Math.exp(-dt / 0.8));
+  SCALE = canvas.height / viewH;
+  VIEW_W = canvas.width / SCALE;
+  // chase-camera yaw with exponential damping (standard "camera lag"),
+  // biased toward where the car is going, with a cap on world rotation
+  let target = car.yaw;
+  if (speed > 3) {
+    const vAng = Math.atan2(car.vy, car.vx);
+    if (Math.cos(vAng - car.yaw) > 0.3) {
+      target = car.yaw + wrapAngle(vAng - car.yaw)
+        * CAM_VELOCITY_BLEND * Math.min(1, speed / 15);
+    }
+  }
+  const lag = wrapAngle(target - camYaw);
+  let step = lag * (1 - Math.exp(-dt / CAM_TAU));
+  step = clamp(step, -CAM_MAX_RATE * dt, CAM_MAX_RATE * dt);
+  camYaw += step;
+  carScreenRot = wrapAngle(car.yaw - camYaw);
+  if (Math.abs(carScreenRot) > CAM_MAX_TILT) {
+    carScreenRot = CAM_MAX_TILT * Math.sign(carScreenRot);
+    camYaw = car.yaw - carScreenRot;
+  }
+  if (Math.abs(carScreenRot) < 0.001) { camYaw = car.yaw; carScreenRot = 0; }
+  camAngle = camYaw + Math.PI / 2;
+  camCos = Math.cos(-camAngle);
+  camSin = Math.sin(-camAngle);
+  drawWorld();
+  drawSkidMarks();
+  if (debugTires) drawTrail();
+  drawCar();
+  drawTireDebug();
+  drawHUD();
+}
+
+// ---- input -----------------------------------------------------------------
+window.addEventListener("keydown", (e) => {
+  if (e.repeat) return;
+  if (e.code === "Space" || e.code === "Enter") {
+    e.preventDefault();
+    if (!paused) press();
+  } else if (e.code === "KeyR") {
+    newAttempt(false);
+  } else if (e.code === "KeyD") {
+    // debug is an assist: off in the configured game unless the host
+    // passes allow_debug
+    if (G.allow_debug) debugTires = !debugTires;
+  } else if (e.code === "KeyP") {
+    togglePause();
+  } else if (e.code === "KeyA") {
+    // autopilot is an assist: off in the configured game unless the host
+    // passes allow_autopilot
+    if (!G.allow_autopilot) return;
+    autopilot = !autopilot;
+    if (autopilot && phase === "ready") press();
+  }
+});
+
+// ---- best times panel (per corner) -----------------------------------------
+const bestBtn = document.getElementById("bestBtn");
+const diffEl = document.getElementById("diff");
+const bestPanel = document.getElementById("bestPanel");
+const bestPanelBody = document.getElementById("bestPanelBody");
+const bestPanelClose = document.getElementById("bestPanelClose");
+
+function cornerLabel(dir, L1, R, deg) {
+  return (dir === -1 ? "Left" : "Right") + " · R" + R + " · " + deg + "° · "
+    + L1 + " m";
+}
+
+function openBestPanel() {
+  const pool = G.corner_pool || [];
+  const rows = [];
+  for (const entry of pool) {
+    const key = cornerKeyFor(entry.corner_dir, entry.straight_in,
+                             entry.corner_radius, entry.corner_deg);
+    const bestTime = readBest(key);
+    const current = (Math.abs(entry.corner_dir - dir) < 0.5
+      && entry.straight_in === L1 && entry.corner_radius === R
+      && entry.corner_deg === cornerDeg);
+    rows.push('<tr' + (current ? ' class="current"' : '') + '><td>'
+      + cornerLabel(entry.corner_dir, entry.straight_in,
+                    entry.corner_radius, entry.corner_deg)
+      + (current ? ' ◀' : '')
+      + '</td><td>' + (bestTime === null ? '—' : bestTime.toFixed(2) + ' s')
+      + '</td></tr>');
+  }
+  bestPanelBody.innerHTML = rows.join('');
+  bestPanel.classList.add('show');
+}
+
+function closeBestPanel() {
+  bestPanel.classList.remove('show');
+}
+
+if (bestBtn) bestBtn.addEventListener('click', () => { openBestPanel(); });
+if (bestPanelClose) bestPanelClose.addEventListener('click', closeBestPanel);
+if (bestPanel) bestPanel.addEventListener('click', (e) => {
+  if (e.target === bestPanel) closeBestPanel();
+});
+
+// ---- pause (P): freezes the sim and shows the best times -------------------
+let paused = false;
+
+function setPaused(value) {
+  paused = value;
+  if (paused) openBestPanel();
+  else closeBestPanel();
+}
+
+function togglePause() {
+  setPaused(!paused);
+}
+
+// ---- main loop (fixed timestep physics) ------------------------------------
+let last = performance.now();
+const PHYS_DT = 1 / 60;
+function loop(now) {
+  let dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  const frameDt = dt; // kept for camera work: the physics loop consumes dt
+  if (!paused) {
+    while (dt > 0) {
+      const s = Math.min(PHYS_DT, dt);
+      gameStep(s);
+      dt -= s;
+    }
+  }
+  draw(frameDt);
+  requestAnimationFrame(loop);
+}
+(function initialLayout() {
+  // the plugin instance runs exactly the configured mode: apply it before
+  // the first attempt, then show the ready screen at the first corner
+  fitCanvas();   // size the canvas to the window/iframe before the first draw
+  applyMode(initialMode());
+  const cfg = modeCfg();
+  const hint = document.getElementById("modeHint");
+  if (hint) hint.textContent = cfg ? ("LEVEL " + mode) : "FREE";
+  // the assist keys only exist when the host allows them
+  if (!G.allow_autopilot && hintAEl) hintAEl.style.display = "none";
+  if (!G.allow_debug && hintDEl) hintDEl.style.display = "none";
+  const pool = G.corner_pool;
+  const first = (pool && pool.length && !G.straight_in) ? pool[0] : null;
+  layoutTrack(first ? first.corner_dir
+                    : (G.corner_dir ?? (Math.random() < 0.5 ? -1 : 1)),
+              first?.straight_in, first?.corner_radius, first?.corner_deg);
+})();
+makeCar();
+const start0 = linePoint(0);
+car.x = start0[0]; car.y = start0[1];
+car.vx = G.approach_kmh / 3.6;
+phase = "ready";
+verdict = null;
+requestAnimationFrame((now) => { last = now; requestAnimationFrame(loop); });
+</script>
+</body>
+</html>

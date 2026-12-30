@@ -1,0 +1,67 @@
+# Builds the Windows package and publishes it as a GitLab release whenever
+# master is updated (merges included). The archive is kept as a single zip and
+# uploaded to the generic package registry, so the release's asset link never
+# expires the way job artifacts would.
+#
+# The release tag is v<package.json version>-<short commit sha>, e.g.
+# v0.1.0-7c858a7 — bump the version in package.json when you want the number
+# to move. Manual v* tags do not release here (GitHub handles those); the tag
+# created by the release job itself must not re-trigger a build.
+
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+
+variables:
+  CARGO_HOME: '$CI_PROJECT_DIR/.cargo'
+
+stages:
+  - build
+  - release
+
+build_windows:
+  stage: build
+  image: rust:latest
+  before_script:
+    - apt-get update && apt-get install -y mingw-w64 cabextract zip curl nodejs npm
+    - rustup target add x86_64-pc-windows-gnu
+    - npm ci
+  script:
+    # npx resolves the pinned @tauri-apps/cli devDependency (no cargo install)
+    - make build-windows WINDOWS_BUNDLES=none WINDOWS_ARCHIVE_SPLIT=none TAURI="npx tauri"
+    # script variables do not reach the release keyword; a dotenv artifact is
+    # the documented way to hand the tag to the release job
+    - VERSION=$(node -p "require('./package.json').version")
+    - echo "TAG=v${VERSION}-${CI_COMMIT_SHORT_SHA}" >> build.env
+    - 'curl --fail --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file gtr2career_win.zip "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/ttrpg-engine/v${VERSION}-${CI_COMMIT_SHORT_SHA}/gtr2career_win.zip"'
+  cache:
+    key:
+      files:
+        - src-tauri/Cargo.lock
+    paths:
+      - .cargo/
+      - .cache/webview2/
+  artifacts:
+    name: 'gtr2career_win-$CI_COMMIT_SHORT_SHA'
+    expire_in: 7 days
+    paths:
+      - gtr2career_win.zip
+    reports:
+      dotenv: build.env
+
+publish_release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/cli:latest
+  needs: [build_windows]
+  script:
+    - echo "Creating release $TAG for commit $CI_COMMIT_SHORT_SHA"
+  release:
+    tag_name: '$TAG'
+    ref: '$CI_COMMIT_SHA'
+    name: 'gtr2career $TAG'
+    description: 'Windows build of commit $CI_COMMIT_SHORT_SHA on $CI_COMMIT_REF_NAME.'
+    assets:
+      links:
+        - name: 'gtr2career_win.zip'
+          url: '${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/ttrpg-engine/$TAG/gtr2career_win.zip'
+          link_type: 'package'

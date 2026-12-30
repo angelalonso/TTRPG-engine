@@ -1,0 +1,10 @@
+set_id,scope,label,level,count,question_ids,description
+license_national_b,licence,Motorsport UK National B (Race),1,20,r001;r003;r006;r010;r028;r029;r040;d002;d003;d005;d011;s002;s005;s010;s017;s027;c001;c004;c013;e016,Entry licence: basic flags and safety plus the driving and car fundamentals a new racer or club mechanic must know.
+license_national_a,licence,Motorsport UK National A (Race),2,20,r004;r005;r007;r008;r009;r031;r032;d008;d009;d014;d015;d016;c005;c009;c010;c014;c019;e001;e003;e017,National level: flag procedures in full plus braking technique gearbox skill and routine chassis and engine systems.
+license_international_c,licence,FIA International Grade C,3,20,r013;r014;r017;r018;r021;r022;r026;y003;y006;y010;y014;y016;y029;k001;k002;k003;k008;e006;e030;e034,International racing: racecraft and strategy plus downforce handling data systems and engine management at race weekend level.
+license_international_b,licence,FIA International Grade B,4,20,y012;y013;y026;y030;y032;y035;y036;k018;k020;k029;k035;k039;e009;e010;e011;e018;e032;c030;c031;c039,Engineering and analytics: advanced vehicle dynamics turbocharging and high level data interpretation for a factory or pro team engineer.
+license_international_a,licence,FIA International Grade A,5,20,r020;r033;r035;r036;r037;r038;y011;y017;y020;y021;y022;y024;e023;e025;e028;s034;s035;k013;k023;k024,Top licence: championship racecraft endurance and factory engineering fundamentals expected at world class level.
+sponsor_local,sponsor,Local Championship Sponsor,1,3,s001;r003;d005,"The sponsor pitch for a local club championship: basic safety flag and car control awareness."
+sponsor_regional,sponsor,Regional Championship Sponsor,2,3,r004;d016;c010,Regional sponsorship interview: procedures under pressure plus race starts and brake maintenance.
+sponsor_national,sponsor,National Championship Sponsor,3,3,r021;y014;k002,National sponsor audit: pit strategy vehicle balance and the use of data.
+sponsor_international,sponsor,International Championship Sponsor,4,3,r013;y026;k003,International sponsor request: endurance racecraft grip engineering and live telemetry.
