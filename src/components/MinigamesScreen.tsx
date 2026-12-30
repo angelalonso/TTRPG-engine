@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { runCornerTimingPage } from '../services/tauriApi';
 import { MiniQuiz, type MiniQuizLevel } from './MiniQuiz';
 
@@ -53,6 +53,7 @@ export const MinigamesScreen: React.FC<MinigamesScreenProps> = ({ onBack }) => {
   const [cornerLevel, setCornerLevel] = useState<CornerLevel | null>(null);
   const [cornerLoading, setCornerLoading] = useState(false);
   const [cornerError, setCornerError] = useState('');
+  const cornerFrameRef = useRef<HTMLIFrameElement | null>(null);
 
   const startCorner = async (level: CornerLevel) => {
     setCornerLoading(true);
@@ -67,6 +68,24 @@ export const MinigamesScreen: React.FC<MinigamesScreenProps> = ({ onBack }) => {
       setCornerLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!cornerHtml) return;
+    const frame = cornerFrameRef.current;
+    if (!frame) return;
+    frame.focus();
+    try { frame.contentWindow?.focus(); } catch { /* ignore */ }
+    const refocus = () => {
+      frame.focus();
+      try { frame.contentWindow?.focus(); } catch { /* ignore */ }
+    };
+    window.addEventListener('pointerdown', refocus);
+    window.addEventListener('focus', refocus);
+    return () => {
+      window.removeEventListener('pointerdown', refocus);
+      window.removeEventListener('focus', refocus);
+    };
+  }, [cornerHtml]);
 
   const closeCorner = () => {
     setCornerLevel(null);
@@ -178,9 +197,11 @@ export const MinigamesScreen: React.FC<MinigamesScreenProps> = ({ onBack }) => {
                     </button>
                   </div>
                   <iframe
+                    ref={cornerFrameRef}
                     title={`Corner timing mini-game · ${cornerLevel.label}`}
                     srcDoc={cornerHtml}
                     sandbox="allow-scripts allow-same-origin"
+                    scrolling="no"
                     style={styles.iframe}
                   />
                 </section>
@@ -253,8 +274,8 @@ const styles: Record<string, React.CSSProperties> = {
     zIndex: 100,
   },
   gameFrame: {
-    width: 'min(920px, 96vw)',
-    height: 'min(640px, 92vh)',
+    width: '98vw',
+    height: '96vh',
     background: '#14161a',
     borderRadius: 8,
     overflow: 'hidden',

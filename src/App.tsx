@@ -231,9 +231,15 @@ const LICENCE_EXAM_REQUIREMENTS: Record<string, { set: string; questionCount: nu
   license_international_a: { set: 'license_international_a', questionCount: 10, passThreshold: 9, seconds: 20 },
 };
 // Licences that also need a practical corner-timing drive before they are
-// issued, keyed by object id -> corner timing level.
+// issued, keyed by object id -> corner timing level. The ladder follows the
+// licence tiers; the FIA Super Licence has its own requirements and needs
+// neither a theory exam nor a practical drive.
 const PRACTICAL_EXAM_LEVEL: Record<string, string> = {
   license_national_b: '0',
+  license_national_a: '1',
+  license_international_c: '2',
+  license_international_b: '3',
+  license_international_a: '4',
 };
 export interface QuizExamRequest {
   object: ObjectData;

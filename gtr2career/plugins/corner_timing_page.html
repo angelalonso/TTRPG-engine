@@ -17,6 +17,24 @@
   .hud span { white-space: nowrap; }
   .k { color: #8a93a5; margin-right: 6px; font-size: 12px; }
   .value { font-weight: 600; font-variant-numeric: tabular-nums; }
+  #bestBtn { background: #2a2e36; color: #f3f4f5; border: 1px solid #4a4e56;
+             border-radius: 4px; padding: 3px 10px; font-size: 12px;
+             font-weight: 700; letter-spacing: 0.06em; cursor: pointer; }
+  #bestBtn:hover { background: #3a3f48; }
+  #bestPanel { position: fixed; inset: 0; z-index: 4000; display: none;
+               align-items: center; justify-content: center;
+               background: rgb(0 0 0 / 70%); }
+  #bestPanel.show { display: flex; }
+  #bestPanelCard { width: min(560px, 92vw); max-height: 86vh; overflow-y: auto;
+                   background: #14161a; border: 1px solid #737b82;
+                   border-radius: 8px; padding: 1.1rem 1.4rem;
+                   color: #f3f4f5; }
+  #bestPanelCard h2 { margin: 0 0 0.4rem; font-size: 1.3rem; }
+  #bestPanelCard table { width: 100%; border-collapse: collapse;
+                         font-variant-numeric: tabular-nums; }
+  #bestPanelCard td, #bestPanelCard th { text-align: left; padding: 4px 8px;
+                                         border-bottom: 1px solid #2a2e36; }
+  #bestPanelCard tr.current td { background: #2a2e36; color: #ffd25e; }
   #arrow { font-size: 24px; font-weight: 800; color: #ffd25e; min-width: 150px; text-align: center; }
   #game { background: #1b1d22; border-radius: 6px; }
   .verdict {
@@ -41,6 +59,7 @@
     <span><span class="value" id="dist">—</span></span>
     <span><span class="k">Finish time</span><span class="value" id="score">—</span></span>
     <span><span class="k">Best</span><span class="value" id="best">—</span></span>
+    <button type="button" id="bestBtn">BEST TIMES</button>
     <span><span class="k">Attempt</span><span class="value" id="attempt">0</span></span>
   </div>
   <canvas id="game" width="900" height="600"></canvas>
@@ -48,6 +67,18 @@
     <h1 id="verdictTitle">CLEAN</h1>
     <p id="verdictSub"></p>
     <p class="k">SPACE / ENTER — next attempt</p>
+  </div>
+  <div id="bestPanel">
+    <div id="bestPanelCard">
+      <h2>Best times — by corner</h2>
+      <table>
+        <thead><tr><th>Corner</th><th>Best</th></tr></thead>
+        <tbody id="bestPanelBody"></tbody>
+      </table>
+      <div style="text-align: right; margin-top: 0.6rem;">
+        <button type="button" id="bestPanelClose">Close</button>
+      </div>
+    </div>
   </div>
   <footer class="hint">
     <b>SPACE / ENTER</b> brake → turn → power (one press each) &nbsp;
@@ -117,6 +148,8 @@ function layoutTrack(d, L1v, Rv, Av) {
   exitDir = [Math.cos(dir * A), Math.sin(dir * A)];
   roadPath = null;   // the drawn road must follow the new track
   kerbStripes = null;
+  cornerKey = cornerKeyFor(dir, L1, R, cornerDeg);
+  best = readBest(cornerKey);
   // racing line: outside -> apex (inside) -> outside. The car starts on the
   // outside: a left corner (dir -1) begins on the right side of the road.
   const h = G.road_width / 2 - G.start_margin;
@@ -410,11 +443,24 @@ let exitStopS = null;     // where the wheel started unwinding on the exit
                           // straight (exit steering-stop), or null
 let exitStopFactor = 1;   // how far that release has progressed
 let best = null, attempts = 0;
+// best finish times are kept PER CORNER (the track geometry), not per level;
+// the per-level key is still maintained for the minigames hub display
+const BEST_PREFIX = "cornerTimingBest:c:";
+let cornerKey = "";
+function cornerKeyFor(dir, L1, R, deg) {
+  return BEST_PREFIX + dir + ":" + L1 + ":" + R + ":" + deg;
+}
+function readBest(key) {
+  try {
+    const saved = Number(localStorage.getItem(key));
+    return Number.isFinite(saved) && saved > 0 ? saved : null;
+  } catch { return null; }
+}
 // persist the best finish time per level so the minigames hub can show it
 const bestStorageKey = "cornerTimingBest:"
   + String(typeof G.mode === "number" ? G.mode : (G.mode || "free"));
 try {
-  const savedBest = localStorage.getItem(bestStorageKey);
+  const savedBest = Number(localStorage.getItem(bestStorageKey));
   if (savedBest !== null) best = Number(savedBest) || null;
 } catch { best = null; }
 let offsetMin = 0, offsetMax = 0;
@@ -1140,16 +1186,25 @@ function finish(v, why) {
   if (v === "win") {
     if (best === null || finishTime < best) best = finishTime;
     bestEl.textContent = best.toFixed(2) + " s";
-    try { localStorage.setItem(bestStorageKey, String(best)); } catch { /* ignore */ }
+    try {
+      localStorage.setItem(cornerKey, String(best));            // per corner
+      const levelBest = Number(localStorage.getItem(bestStorageKey));
+      if (!Number.isFinite(levelBest) || levelBest <= 0 || best < levelBest) {
+        localStorage.setItem(bestStorageKey, String(best));     // per level
+      }
+    } catch { /* ignore */ }
   }
   verdictEl.classList.add("show");
   // tell the embedding host (minigames hub / the licence practical exam) how
   // the attempt ended
   try {
+    const mcfg = modeCfg();
     window.parent.postMessage({
       source: "cornerTiming",
       verdict: v,
       finishTime: v === "win" ? finishTime : null,
+      passed: v === "win" && (!mcfg || mcfg.time_diff == null
+        || finishTime - line.finish_time <= mcfg.time_diff),
     }, "*");
   } catch { /* ignore */ }
 }
@@ -1640,6 +1695,44 @@ window.addEventListener("keydown", (e) => {
     autopilot = !autopilot;
     if (autopilot && phase === "ready") press();
   }
+});
+
+// ---- best times panel (per corner) -----------------------------------------
+const bestBtn = document.getElementById("bestBtn");
+const bestPanel = document.getElementById("bestPanel");
+const bestPanelBody = document.getElementById("bestPanelBody");
+const bestPanelClose = document.getElementById("bestPanelClose");
+
+function cornerLabel(dir, L1, R, deg) {
+  return (dir === -1 ? "Left" : "Right") + " · R" + R + " · " + deg + "° · "
+    + L1 + " m";
+}
+
+function openBestPanel() {
+  const pool = G.corner_pool || [];
+  const rows = [];
+  for (const entry of pool) {
+    const key = cornerKeyFor(entry.corner_dir, entry.straight_in,
+                             entry.corner_radius, entry.corner_deg);
+    const bestTime = readBest(key);
+    const current = (Math.abs(entry.corner_dir - dir) < 0.5
+      && entry.straight_in === L1 && entry.corner_radius === R
+      && entry.corner_deg === cornerDeg);
+    rows.push('<tr' + (current ? ' class="current"' : '') + '><td>'
+      + cornerLabel(entry.corner_dir, entry.straight_in,
+                    entry.corner_radius, entry.corner_deg)
+      + (current ? ' ◀' : '')
+      + '</td><td>' + (bestTime === null ? '—' : bestTime.toFixed(2) + ' s')
+      + '</td></tr>');
+  }
+  bestPanelBody.innerHTML = rows.join('');
+  bestPanel.classList.add('show');
+}
+
+if (bestBtn) bestBtn.addEventListener('click', openBestPanel);
+if (bestPanelClose) bestPanelClose.addEventListener('click', () => bestPanel.classList.remove('show'));
+if (bestPanel) bestPanel.addEventListener('click', (e) => {
+  if (e.target === bestPanel) bestPanel.classList.remove('show');
 });
 
 // ---- main loop (fixed timestep physics) ------------------------------------

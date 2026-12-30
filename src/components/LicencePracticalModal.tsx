@@ -37,7 +37,9 @@ export const LicencePracticalModal: React.FC<LicencePracticalModalProps> = ({
     const onMessage = (event: MessageEvent) => {
       const data = event.data;
       if (!data || data.source !== CORNER_RESULT_SOURCE) return;
-      if (data.verdict === 'win') {
+      // the plugin judges the attempt against its own level requirements
+      // (any finish on levels 0-1, within the level's time window above)
+      if (data.passed === true || (data.passed === undefined && data.verdict === 'win')) {
         setPassed(true);
       }
     };
@@ -77,7 +79,11 @@ export const LicencePracticalModal: React.FC<LicencePracticalModalProps> = ({
         <p style={styles.status}>
           {passed
             ? 'Practical passed ✓ — the licence is yours.'
-            : 'Practical: corner timing — reach the finish line to pass. Click inside the game, then SPACE to drive.'}
+            : 'Practical: corner timing — '
+              + (Number(level) <= 1
+                ? 'reach the finish line to pass.'
+                : 'finish within the level\u2019s time limit to pass.')
+              + ' Click inside the game, then SPACE to drive.'}
         </p>
         {loading && <p style={styles.muted}>Loading the practical exam…</p>}
         {error && <p role="alert" style={styles.error}>{error}</p>}
