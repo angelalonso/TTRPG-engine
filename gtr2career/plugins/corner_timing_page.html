@@ -59,6 +59,7 @@
     <span><span class="value" id="dist">—</span></span>
     <span><span class="k">Finish time</span><span class="value" id="score">—</span></span>
     <span><span class="k">Best</span><span class="value" id="best">—</span></span>
+    <span><span class="k">Diff</span><span class="value" id="diff">—</span></span>
     <button type="button" id="bestBtn">BEST TIMES</button>
     <span><span class="k">Attempt</span><span class="value" id="attempt">0</span></span>
   </div>
@@ -83,7 +84,7 @@
   <footer class="hint">
     <b>SPACE / ENTER</b> brake → turn → power (one press each) &nbsp;
     <span id="hintAutopilot"><b>A</b> autopilot &nbsp;</span>
-    <b>R</b> new attempt &nbsp;
+    <b>R</b> new attempt &nbsp; <b>P</b> pause (with best times) &nbsp;
     <span id="hintDebug"><b>D</b> debug (tyres, vectors, turn)</span><br>
     Mode: <b id="modeHint">FREE</b> — brake and turn in at the cones, power
     out at the apex. Fully off the asphalt ends the run; the verdict shows
@@ -150,6 +151,8 @@ function layoutTrack(d, L1v, Rv, Av) {
   kerbStripes = null;
   cornerKey = cornerKeyFor(dir, L1, R, cornerDeg);
   best = readBest(cornerKey);
+  lastDiff = null;
+  if (diffEl) { diffEl.textContent = "—"; diffEl.style.color = ""; }
   // racing line: outside -> apex (inside) -> outside. The car starts on the
   // outside: a left corner (dir -1) begins on the right side of the road.
   const h = G.road_width / 2 - G.start_margin;
@@ -546,6 +549,15 @@ function judgeAttempt(v) {
   } else {
     lastDiff = null;
     lastPass = false;
+  }
+  // the top HUD keeps the difference from the best time visible
+  if (diffEl) {
+    if (lastDiff === null) { diffEl.textContent = "—"; diffEl.style.color = ""; }
+    else {
+      diffEl.textContent = (lastDiff >= 0 ? "+" : "")
+        + lastDiff.toFixed(2) + " s vs best";
+      diffEl.style.color = lastDiff <= 0 ? "#7ce38b" : "#ff7b6e";
+    }
   }
 }
 
@@ -1147,6 +1159,17 @@ function finish(v, why) {
   reason = why;
   doneAt = runT;
   judgeAttempt(v);
+  // per-corner record: beaten only when the attempt passed and the finish
+  // is faster than the player's best on this corner so far
+  const newRecord = (v === "win" && lastPass)
+    && (best === null || finishTime < best);
+  if (newRecord) best = finishTime;
+  let recordTxt = "";
+  if (v === "win" && newRecord) recordTxt = " · NEW RECORD";
+  else if (v === "win" && lastDiff !== null) {
+    recordTxt = " · " + (lastDiff >= 0 ? "+" : "")
+      + lastDiff.toFixed(2) + " s vs best";
+  }
   const cfg = modeCfg();
   if (cfg && cfg.single && lastPass) {
     // level 0: the corner is cleared the moment the finish line is reached
@@ -1160,9 +1183,9 @@ function finish(v, why) {
   if (cfg) {
     // modes: the verdict says whether the attempt passed, and what is left
     if (lastPass) {
-      verdictTitle.textContent = "CLEAN";
+      verdictTitle.textContent = newRecord ? "NEW RECORD" : "CLEAN";
       verdictTitle.className = "win";
-      verdictSub.textContent = "PASSED" + diffTxt + limitTxt
+      verdictSub.textContent = "PASSED" + recordTxt + limitTxt
         + (v === "win" ? " · exit speed " + (Math.hypot(car.vx, car.vy) * 3.6).toFixed(0) + " km/h" : "");
     } else if (v === "win") {
       verdictTitle.textContent = "TOO SLOW";
@@ -1176,15 +1199,15 @@ function finish(v, why) {
         + (mode === "endurance" ? "run over" : (triesLeft - 1) + " tries left");
     }
   } else {
-    verdictTitle.textContent = v === "win" ? "CLEAN" : "OFF";
+    verdictTitle.textContent = v === "win"
+      ? (newRecord ? "NEW RECORD" : "CLEAN") : "OFF";
     verdictTitle.className = v;
     const exitKmh = (Math.hypot(car.vx, car.vy) * 3.6).toFixed(0);
     verdictSub.textContent = (v === "win")
-      ? "finish " + finishTime.toFixed(2) + " s · exit speed " + exitKmh + " km/h"
+      ? "finish " + finishTime.toFixed(2) + " s · exit speed " + exitKmh + " km/h" + recordTxt
       : reason;
   }
   if (v === "win") {
-    if (best === null || finishTime < best) best = finishTime;
     bestEl.textContent = best.toFixed(2) + " s";
     try {
       localStorage.setItem(cornerKey, String(best));            // per corner
@@ -1411,10 +1434,13 @@ function drawWorld() {
   // track-day cones marking where to brake and where to turn in (on the
   // outside of the road) and the apex (on the inside, off the track), one
   // car's width beyond the kerb in free practice. The cones' distance from
-  // the road edge is the difficulty: further out is harder to judge.
+  // the road edge is the difficulty: further out is harder to judge, and
+  // the hardest level drops them entirely.
   // Seen from directly above each cone is concentric orange/white rings.
   const cfg = modeCfg();
-  const coneDist = halfW + (cfg ? cfg.cone_dist : 2 * G.car_half_width);
+  const coneDist = (cfg && cfg.cone_dist == null)
+    ? null                                   // this level has no cones
+    : halfW + (cfg ? cfg.cone_dist : 2 * G.car_half_width);
   const coneAt = (s, side) => {
     const [px, py] = pathPoint(Math.max(-40, s));
     const [nx, ny] = outNormal(s);
@@ -1431,9 +1457,11 @@ function drawWorld() {
     ctx.beginPath(); ctx.arc(0, 0, 1.2 * 0.3, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   };
-  coneAt(line.s_brake, "outside");
-  coneAt(line.s_ti, "outside");
-  coneAt(line.s_apex, "inside");
+  if (coneDist !== null) {
+    coneAt(line.s_brake, "outside");
+    coneAt(line.s_ti, "outside");
+    coneAt(line.s_apex, "inside");
+  }
   ctx.restore();
 }
 
@@ -1579,8 +1607,10 @@ function drawHUD() {
       + (triesLeft === 1 ? " try" : " tries") + " left";
   }
   if (phase === "ready") {
-    arrowEl.textContent = runOver ? ("RUN OVER · SPACE") : "PRESS SPACE";
+    arrowEl.textContent = paused ? "PAUSED · P to resume"
+      : (runOver ? "RUN OVER · SPACE" : "PRESS SPACE");
   }
+  else if (paused) arrowEl.textContent = "PAUSED";
   else if (phase === "flat" || phase === "brake") {
     arrowEl.textContent = (dir === -1 ? "◀ LEFT" : "RIGHT ▶")
       + " · R" + R.toFixed(0) + " · " + cornerDeg.toFixed(0) + "°";
@@ -1615,6 +1645,7 @@ function drawActionPrompt() {
   };
   let entry = prompts[phase];
   if (phase === "ready" && runOver) entry = [runOverMsg, "#7a2d24"];
+  if (paused) entry = ["PAUSED · P to resume", "#2a2e36"];
   if (!entry) return;
   let text = entry[0];
   if (autopilot) text += " · AUTO";
@@ -1681,13 +1712,15 @@ window.addEventListener("keydown", (e) => {
   if (e.repeat) return;
   if (e.code === "Space" || e.code === "Enter") {
     e.preventDefault();
-    press();
+    if (!paused) press();
   } else if (e.code === "KeyR") {
     newAttempt(false);
   } else if (e.code === "KeyD") {
     // debug is an assist: off in the configured game unless the host
     // passes allow_debug
     if (G.allow_debug) debugTires = !debugTires;
+  } else if (e.code === "KeyP") {
+    togglePause();
   } else if (e.code === "KeyA") {
     // autopilot is an assist: off in the configured game unless the host
     // passes allow_autopilot
@@ -1699,6 +1732,7 @@ window.addEventListener("keydown", (e) => {
 
 // ---- best times panel (per corner) -----------------------------------------
 const bestBtn = document.getElementById("bestBtn");
+const diffEl = document.getElementById("diff");
 const bestPanel = document.getElementById("bestPanel");
 const bestPanelBody = document.getElementById("bestPanelBody");
 const bestPanelClose = document.getElementById("bestPanelClose");
@@ -1729,11 +1763,28 @@ function openBestPanel() {
   bestPanel.classList.add('show');
 }
 
-if (bestBtn) bestBtn.addEventListener('click', openBestPanel);
-if (bestPanelClose) bestPanelClose.addEventListener('click', () => bestPanel.classList.remove('show'));
+function closeBestPanel() {
+  bestPanel.classList.remove('show');
+}
+
+if (bestBtn) bestBtn.addEventListener('click', () => { openBestPanel(); });
+if (bestPanelClose) bestPanelClose.addEventListener('click', closeBestPanel);
 if (bestPanel) bestPanel.addEventListener('click', (e) => {
-  if (e.target === bestPanel) bestPanel.classList.remove('show');
+  if (e.target === bestPanel) closeBestPanel();
 });
+
+// ---- pause (P): freezes the sim and shows the best times -------------------
+let paused = false;
+
+function setPaused(value) {
+  paused = value;
+  if (paused) openBestPanel();
+  else closeBestPanel();
+}
+
+function togglePause() {
+  setPaused(!paused);
+}
 
 // ---- main loop (fixed timestep physics) ------------------------------------
 let last = performance.now();
@@ -1742,10 +1793,12 @@ function loop(now) {
   let dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   const frameDt = dt; // kept for camera work: the physics loop consumes dt
-  while (dt > 0) {
-    const s = Math.min(PHYS_DT, dt);
-    gameStep(s);
-    dt -= s;
+  if (!paused) {
+    while (dt > 0) {
+      const s = Math.min(PHYS_DT, dt);
+      gameStep(s);
+      dt -= s;
+    }
   }
   draw(frameDt);
   requestAnimationFrame(loop);

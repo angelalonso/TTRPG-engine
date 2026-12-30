@@ -686,7 +686,12 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertEqual(levels[0]["tries"], 10)
         self.assertIsNone(levels[0]["time_diff"])   # level 0: any finish passes
         self.assertEqual(levels[-1]["tries"], 1)    # level 5: one try per corner
-        self.assertLess(levels[0]["cone_dist"], levels[-1]["cone_dist"])
+        self.assertIsNone(levels[-1]["cone_dist"])  # level 5: no cones
+        cone_dists = [l["cone_dist"] for l in levels]
+        self.assertLessEqual(cone_dists[0], cone_dists[1])
+        self.assertLess(cone_dists[1], cone_dists[2])
+        self.assertLess(cone_dists[2], cone_dists[3])
+        self.assertLess(cone_dists[3], cone_dists[4])
         self.assertEqual(scenario["game"]["endurance"]["corners"], 20)
         self.assertEqual(scenario["game"]["mode"], 0)
         # assists are off unless the host passes them
@@ -716,8 +721,9 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertIn('distEl.textContent = "braking"', page)
         # the cones sit one car's width beyond the kerb, clear of the surface
         self.assertIn(
-            "const coneDist = halfW + (cfg ? cfg.cone_dist : 2 * G.car_half_width);",
+            "const coneDist = (cfg && cfg.cone_dist == null)",
             page)
+        self.assertIn("if (coneDist !== null)", page)
         # no corner arrows painted on the road any more
         self.assertNotIn("painted chevrons", page)
         # the debug overlay (D) must not reference undefined variables: the
