@@ -50,6 +50,9 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
   const [missedN, setMissedN] = useState(0);
   const [streak, setStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
+  // the keyboard handler is registered once per session, so every value it
+  // reaches through its closures must come from refs to stay fresh
+  const correctRef = useRef(0);
   const [remaining, setRemaining] = useState(secondsPerQuestion);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [lastGain, setLastGain] = useState(0);
@@ -103,6 +106,7 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
   const begin = () => {
     setQi(0); setScore(0); setCorrectN(0); setWrongN(0); setMissedN(0);
     setStreak(0); setBestStreak(0);
+    correctRef.current = 0;
     showQuestion(0);
   };
 
@@ -147,6 +151,7 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
     const elapsed = (Date.now() - shownAtRef.current) / 1000;
     const gained = right ? earnings(question.difficulty, elapsed) : 0;
     if (right) {
+      correctRef.current += 1;
       setCorrectN((value) => value + 1);
       setStreak((value) => {
         const next = value + 1;
@@ -177,7 +182,7 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
       // once not enough questions remain to reach the pass mark, the exam
       // is over: no more questions, the whole two-part process is finished
       const remainingAfter = session.questions.length - qiRef.current - 1;
-      if (correctN + remainingAfter < passThreshold) {
+      if (correctRef.current + remainingAfter < passThreshold) {
         finish();
         return;
       }
@@ -191,8 +196,8 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
     stopTimer();
     if (!session) { setPhase('end'); return; }
     const result = {
-      correct: correctN, total: session.questions.length,
-      passed: correctN >= passThreshold,
+      correct: correctRef.current, total: session.questions.length,
+      passed: correctRef.current >= passThreshold,
     };
     if (!result.passed) {
       // a failed sitting is submitted right away (the fee is charged and
