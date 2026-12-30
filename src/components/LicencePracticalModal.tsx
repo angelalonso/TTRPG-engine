@@ -45,6 +45,26 @@ export const LicencePracticalModal: React.FC<LicencePracticalModalProps> = ({
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
+  // the embedded game listens for keys on its own window: keep the iframe
+  // focused so SPACE works without clicking inside first
+  useEffect(() => {
+    if (!html) return;
+    const frame = iframeRef.current;
+    if (!frame) return;
+    frame.focus();
+    try { frame.contentWindow?.focus(); } catch { /* ignore */ }
+    const refocus = () => {
+      frame.focus();
+      try { frame.contentWindow?.focus(); } catch { /* ignore */ }
+    };
+    window.addEventListener('pointerdown', refocus);
+    window.addEventListener('focus', refocus);
+    return () => {
+      window.removeEventListener('pointerdown', refocus);
+      window.removeEventListener('focus', refocus);
+    };
+  }, [html]);
+
   return (
     <div style={styles.overlay}>
       <section style={styles.panel} role="dialog" aria-modal="true">
@@ -67,6 +87,7 @@ export const LicencePracticalModal: React.FC<LicencePracticalModalProps> = ({
             title={`Practical exam · ${licenceName}`}
             srcDoc={html}
             sandbox="allow-scripts allow-same-origin"
+            scrolling="no"
             style={styles.iframe}
           />
         )}
@@ -98,8 +119,8 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '1rem',
   },
   panel: {
-    width: 'min(920px, 96vw)',
-    height: 'min(660px, 94vh)',
+    width: '98vw',
+    height: '96vh',
     background: 'var(--surface-background, #14161a)',
     border: '1px solid var(--border-color, #333)',
     borderRadius: 8,

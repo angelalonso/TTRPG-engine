@@ -97,6 +97,8 @@ let A = 90 * Math.PI / 180, R = 60, L1 = 220, cornerDeg = 90;
 let dir = -1;
 let center, exitPoint, exitYaw, exitDir;
 let roadPath = null;
+let kerbStripes = null;   // cached kerb polygons (per track layout)
+const KERB_STRIPE = 2.0;  // stripe length in metres
 let line = null;         // the racing line: s_ti / s_apex / s_exit / s_brake
 let perfect = null;
 const calibCache = new Map();
@@ -114,6 +116,7 @@ function layoutTrack(d, L1v, Rv, Av) {
   exitYaw = dir * A;
   exitDir = [Math.cos(dir * A), Math.sin(dir * A)];
   roadPath = null;   // the drawn road must follow the new track
+  kerbStripes = null;
   // racing line: outside -> apex (inside) -> outside. The car starts on the
   // outside: a left corner (dir -1) begins on the right side of the road.
   const h = G.road_width / 2 - G.start_margin;
@@ -392,9 +395,9 @@ function stepCar(c, dt, throttle, brake, steer) {
       life: 1,
     });
   }
-  while (marks.length > 600) marks.shift();
+  while (marks.length > 400) marks.shift();
   trail.push({ x: car.x, y: car.y, life: 1 });
-  if (trail.length > 90) trail.shift();
+  if (trail.length > 60) trail.shift();
 }
 
 // ---- game state machine (mirrors the Python core) --------------------------
@@ -1180,9 +1183,20 @@ function targetViewH(speed) {
 let viewH = targetViewH(G.approach_kmh / 3.6);
 let SCALE = canvas.height / viewH;
 let VIEW_W = canvas.width / SCALE;
-const CAR_SCREEN_X = canvas.width / 2;
-const CAR_SCREEN_Y = canvas.height * 0.80;   // look further ahead than the sandbox
+let CAR_SCREEN_X = canvas.width / 2;
+let CAR_SCREEN_Y = canvas.height * 0.80;   // look further ahead than the sandbox
 const CAR_SCALE = 2.8;
+
+function fitCanvas() {
+  // the canvas fills the window (or the embedding iframe): the HUD and the
+  // hint flow above/below it, the game view adapts through SCALE per frame
+  const chromeH = 190;   // header + hud + hint + paddings
+  canvas.width = Math.max(480, window.innerWidth - 24);
+  canvas.height = Math.max(320, window.innerHeight - chromeH);
+  CAR_SCREEN_X = canvas.width / 2;
+  CAR_SCREEN_Y = canvas.height * 0.80;
+}
+window.addEventListener('resize', fitCanvas);
 let camYaw = 0;
 let carScreenRot = 0;
 let camAngle = camYaw + Math.PI / 2;
@@ -1231,7 +1245,9 @@ function drawWorld() {
   // grass everywhere: leaving the road means driving on this
   ctx.fillStyle = "#2f6a3a";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  // world-anchored grass speckles over the visible strip
+  // world-anchored grass speckles over the visible strip. The projection is
+  // inlined (toScreen would allocate two arrays per speckle, thousands per
+  // frame) - this loop is the hottest part of the render
   const diag = Math.sqrt(VIEW_W * VIEW_W + viewH * viewH) / 2 + 4;
   const gx0 = Math.floor((car.x - diag) / 3) * 3, gx1 = car.x + diag;
   const gy0 = Math.floor((car.y - diag) / 3) * 3, gy1 = car.y + diag;
@@ -1240,7 +1256,9 @@ function drawWorld() {
       const jitter = deterministic(gx, gy);
       const jx = gx + jitter * 2, jy = gy + deterministic(gy, gx) * 2;
       ctx.fillStyle = jitter > 0.5 ? "rgba(90,150,70,0.35)" : "rgba(30,90,45,0.30)";
-      const [px, py] = toScreen(jx, jy);
+      const dx = jx - car.x, dy = jy - car.y;
+      const px = CAR_SCREEN_X + (dx * camCos - dy * camSin) * SCALE;
+      const py = CAR_SCREEN_Y + (dx * camSin + dy * camCos) * SCALE;
       ctx.fillRect(px, py, 3, 3);
     }
   }
@@ -1279,27 +1297,38 @@ function drawWorld() {
   ctx.strokeStyle = "#4a4e56";
   ctx.lineWidth = G.road_width;
   ctx.stroke(road);
-  // kerbs ("pianos") along the road border: alternating red/white stripes
+  // kerbs ("pianos") along the road border: alternating red/white stripes.
+  // The stripe polygons are world-anchored and only depend on the track
+  // layout, so they are built once per layout and replayed every frame
+  // (recomputing pathPoint/outNormal per stripe per frame caused hiccups).
   const halfW = G.road_width / 2;
-  const kerbW = G.kerb_width, stripe = 2.0;
-  for (const zone of kerbZones()) {
-    const sign = zone.side === "inside" ? -1 : 1;
-    let idx = Math.floor(zone.s0 / stripe);
-    for (let s = zone.s0; s < zone.s1; s += stripe, idx++) {
-      const sB = Math.min(zone.s1, s + stripe);
-      const corners = [[s, halfW], [sB, halfW],
-                       [sB, halfW + kerbW], [s, halfW + kerbW]];
-      ctx.beginPath();
-      corners.forEach(([ss, off], k) => {
-        const [px, py] = pathPoint(ss);
-        const [nx, ny] = outNormal(ss);
-        const x = px + nx * off * sign, y = py + ny * off * sign;
-        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      });
-      ctx.closePath();
-      ctx.fillStyle = (idx & 1) ? "#f2efe6" : "#d83a2e";
-      ctx.fill();
+  const kerbW = G.kerb_width;
+  if (!kerbStripes) {
+    kerbStripes = [];
+    for (const zone of kerbZones()) {
+      const sign = zone.side === "inside" ? -1 : 1;
+      let idx = Math.floor(zone.s0 / KERB_STRIPE);
+      for (let s = zone.s0; s < zone.s1; s += KERB_STRIPE, idx++) {
+        const sB = Math.min(zone.s1, s + KERB_STRIPE);
+        const corners = [[s, halfW], [sB, halfW],
+                         [sB, halfW + kerbW], [s, halfW + kerbW]];
+        const pts = corners.map(([ss, off]) => {
+          const [px, py] = pathPoint(ss);
+          const [nx, ny] = outNormal(ss);
+          return [px + nx * off * sign, py + ny * off * sign];
+        });
+        kerbStripes.push({ pts, fill: (idx & 1) ? "#f2efe6" : "#d83a2e" });
+      }
     }
+  }
+  for (const stripePoly of kerbStripes) {
+    ctx.beginPath();
+    stripePoly.pts.forEach(([x, y], k) => {
+      if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = stripePoly.fill;
+    ctx.fill();
   }
   // checkered finish line across the road on the exit straight
   {
@@ -1631,6 +1660,7 @@ function loop(now) {
 (function initialLayout() {
   // the plugin instance runs exactly the configured mode: apply it before
   // the first attempt, then show the ready screen at the first corner
+  fitCanvas();   // size the canvas to the window/iframe before the first draw
   applyMode(initialMode());
   const cfg = modeCfg();
   const hint = document.getElementById("modeHint");

@@ -642,10 +642,12 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertEqual(lines[1]["line"]["steer_max"], ctg.SECOND_LINE["steer_max"])
         self.assertEqual(scenario["game"]["straight_out"], 220.0)
         self.assertEqual(scenario["game"]["finish_line_dist"], 135.0)
-        # kerbs: 2 m stripes, 1.2 m wide, tiny screen overhang, checkered
-        # finish band drawn at line.s_finish
-        self.assertIn("const kerbW = G.kerb_width, stripe = 2.0;", page)
-        self.assertIn("kerbExtra = 5.0", page)
+        # kerbs: 2 m stripes 1.2 m wide, cached as world polygons per track
+        # layout (built once, replayed per frame), tiny screen overhang,
+        # checkered finish band drawn at line.s_finish
+        self.assertIn("let kerbStripes = null;", page)
+        self.assertIn("const KERB_STRIPE = 2.0;", page)
+        self.assertIn("kerbStripes = null;", page)
         self.assertIn("checkered finish line", page)
         self.assertIn("pathPoint(line.s_finish)", page)
         # speed zoom: same view height as before at 100 km/h, zoomed out
@@ -655,6 +657,10 @@ class CornerTimingGameTest(unittest.TestCase):
         self.assertIn("const VIEW_START_H = 125;", page)
         self.assertIn("function targetViewH(speed)", page)
         self.assertNotIn('phase === "ready" ? 0 : speed', page)
+        # the canvas fills the window/iframe (no scrollbars) and the game
+        # view adapts through SCALE
+        self.assertIn("function fitCanvas()", page)
+        self.assertIn("window.addEventListener('resize', fitCanvas);", page)
         # the brake and turn-in points are marked by track-day cones on the
         # road edge (brake and turn-in outside, apex inside), no painted
         # red/white marker lines across the road any more

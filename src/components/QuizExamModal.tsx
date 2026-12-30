@@ -117,7 +117,11 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
     const tick = () => {
       const elapsed = (Date.now() - shownAtRef.current) / 1000;
       const remain = Math.max(0, secondsPerQuestion - elapsed);
-      setRemaining(remain);
+      // re-render only when the displayed second changes, not every tick
+      setRemaining((previous) => {
+        if (Math.ceil(previous) === Math.ceil(remain)) return previous;
+        return remain;
+      });
       if (remain <= 0) {
         stopTimer();
         onTimeout();
@@ -353,7 +357,7 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
                 )}
                 <div style={styles.actions}>
                   <button style={styles.button} type="button" onClick={next}>
-                    {unwinnable || qi + 1 < session.questions.length ? 'See result' : 'Next question'}
+                    Continue
                   </button>
                 </div>
               </div>
@@ -404,7 +408,7 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
 };
 
 const styles: Record<string, React.CSSProperties> = {
-  overlay: { position: 'fixed', inset: 0, zIndex: 3000, display: 'grid', placeItems: 'center', padding: '1rem', background: 'rgb(0 0 0 / 76%)', backdropFilter: 'blur(4px)' },
+  overlay: { position: 'fixed', inset: 0, zIndex: 3000, display: 'grid', placeItems: 'center', padding: '1rem', background: 'rgb(0 0 0 / 76%)' },
   modal: { width: 'min(760px, 96vw)', maxHeight: '94vh', overflowY: 'auto', padding: '1.25rem', background: 'rgb(15 17 20 / 98%)', border: '1px solid #737b82', color: '#f3f4f5', boxShadow: '0 24px 60px rgb(0 0 0 / 55%)' },
   header: { display: 'flex', justifyContent: 'space-between', alignItems: 'end', gap: '1rem', borderBottom: '1px solid #e5232b', paddingBottom: '0.8rem' },
   eyebrow: { color: '#aeb4b9', fontSize: '0.85rem', letterSpacing: '0.14em' },
