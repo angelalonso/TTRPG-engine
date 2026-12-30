@@ -8,6 +8,9 @@ interface QuizExamModalProps {
   questionCount: number;
   passThreshold: number;
   secondsPerQuestion: number;
+  /** When set, the theory quiz is only the first stage: continuing moves on
+   *  to a practical corner-timing drive at this level. */
+  hasPractical?: boolean;
   feeLabel?: string;
   onAttemptComplete: (result: { correct: number; total: number; passed: boolean }) => void | Promise<void>;
   onClose: () => void;
@@ -16,7 +19,7 @@ interface QuizExamModalProps {
 const DIFF_NAMES: Record<number, string> = { 1: 'Rookie', 2: 'Club', 3: 'Pro' };
 const LETTERS = ['A', 'B', 'C', 'D'];
 
-type Phase = 'loading' | 'error' | 'intro' | 'question' | 'feedback' | 'end';
+type Phase = 'loading' | 'error' | 'question' | 'feedback' | 'end';
 
 const clamp = (value: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, value));
 const pyRound = (value: number) => Math.round(value);
@@ -28,6 +31,7 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
   questionCount,
   passThreshold,
   secondsPerQuestion,
+  hasPractical,
   feeLabel,
   onAttemptComplete,
   onClose,
@@ -35,8 +39,9 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
   const [phase, setPhase] = useState<Phase>('loading');
   const [session, setSession] = useState<QuizSession | null>(null);
   const [error, setError] = useState('');
-  const [submitError, setSubmitError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [pendingResult, setPendingResult] = useState<{
+    correct: number; total: number; passed: boolean;
+  } | null>(null);
   const [qi, setQi] = useState(0);
   const [score, setScore] = useState(0);
   const [correctN, setCorrectN] = useState(0);
@@ -69,7 +74,6 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
   const fetchSession = async () => {
     setPhase('loading');
     setError('');
-    setSubmitError('');
     try {
       const next = await runQuizPlugin({
         action: 'new_session',
@@ -79,7 +83,9 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
         with_answers: true,
       });
       setSession(next);
-      setPhase('intro');
+      // the exam was already explained before the plugin opened: go straight
+      // to the first question instead of showing another intro
+      begin();
     } catch (caught) {
       setError(String(caught));
       setPhase('error');
@@ -173,21 +179,29 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
     }
   };
 
-  const finish = async () => {
+  const finish = () => {
     stopTimer();
-    if (submitting) return;
     if (!session) { setPhase('end'); return; }
-    setSubmitting(true);
-    setSubmitError('');
-    const pass = correctN >= passThreshold;
-    try {
-      await onAttemptComplete({ correct: correctN, total: session.questions.length, passed: pass });
-    } catch (caught) {
-      setSubmitError(String(caught));
-    } finally {
-      setSubmitting(false);
+    const result = {
+      correct: correctN, total: session.questions.length,
+      passed: correctN >= passThreshold,
+    };
+    if (!result.passed) {
+      // a failed sitting is submitted right away (the fee is charged and
+      // the licence is not issued); the player can retry from the result
+      void onAttemptComplete(result);
       setPhase('end');
+      return;
     }
+    // a passed theory is submitted when the player continues (which opens
+    // the practical drive on two-part exams)
+    setPendingResult(result);
+    setPhase('end');
+  };
+
+  const continueExam = () => {
+    if (!pendingResult) return;
+    void onAttemptComplete(pendingResult);
   };
 
   const retry = () => {
@@ -198,7 +212,7 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
 
   const question = session?.questions[qi] || null;
   const total = correctN + wrongN + missedN;
-  const passed = phase === 'end' && !submitError && correctN >= passThreshold;
+  const passed = phase === 'end' && correctN >= passThreshold;
   const accuracy = total > 0 ? Math.round((correctN / total) * 100) : 0;
 
   useEffect(() => {
@@ -211,7 +225,6 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
         if (phaseRef.current === 'feedback') next();
-        else if (phaseRef.current === 'intro') begin();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -224,7 +237,10 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
       : 'Licence theory exam';
 
   return (
-    <div style={styles.overlay} onClick={() => { if (phase !== 'question' && phase !== 'feedback') onClose(); }}>
+    <div style={styles.overlay} onClick={() => {
+      if (phase === 'question' || phase === 'feedback' || phase === 'end') return;
+      onClose();
+    }}>
       <section style={styles.modal} onClick={(event) => event.stopPropagation()}>
         <header style={styles.header}>
           <div>
@@ -250,24 +266,6 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
             <div style={styles.actions}>
               <button style={styles.button} type="button" onClick={retry}>Try again</button>
               <button style={{ ...styles.button, ...styles.ghost }} type="button" onClick={onClose}>Close</button>
-            </div>
-          </section>
-        )}
-
-        {phase === 'intro' && session && (
-          <section style={styles.body}>
-            <p style={styles.lead}>
-              To be granted the <strong>{licenceName}</strong> you must pass the theory exam.
-              You need <strong>{passThreshold} out of {questionCount}</strong> correct questions.
-            </p>
-            <ul style={styles.facts}>
-              <li><strong>{questionCount}</strong> questions from the {session.config.set_label || 'licence'} syllabus</li>
-              <li><strong>{secondsPerQuestion}s</strong> per question</li>
-              <li><strong>{passThreshold}+</strong> correct answers to pass</li>
-            </ul>
-            <div style={styles.actions}>
-              <button style={styles.button} type="button" onClick={begin}>Start exam</button>
-              <button style={{ ...styles.button, ...styles.ghost }} type="button" onClick={onClose}>Cancel</button>
             </div>
           </section>
         )}
@@ -332,16 +330,17 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
 
         {phase === 'end' && session && (
           <section style={styles.body}>
-            <h2 style={{ ...styles.resultTitle, color: submitError ? '#ffd25e' : passed ? '#7ce38b' : '#ff7b6e' }}>
-              {submitError ? 'NOT CONFIRMED' : passed ? 'PASSED' : 'NOT YET'}
+            <h2 style={{ ...styles.resultTitle, color: passed ? '#7ce38b' : '#ff7b6e' }}>
+              {passed ? 'PASSED' : 'NOT YET'}
             </h2>
             <p style={styles.lead}>
               You scored <strong>{correctN} / {session.questions.length}</strong> correct.
-              {submitError
-                ? ' The exam result could not be submitted.'
-                : passed
-                  ? ` You needed ${passThreshold}, so the licence has been granted.`
-                  : ` You need ${passThreshold} to pass. ${passThreshold - correctN} more correct answer${passThreshold - correctN === 1 ? '' : 's'} needed.`}
+              {passed
+                ? ` You needed ${passThreshold}.`
+                  + (hasPractical
+                    ? ' Continue for the practical corner-timing drive.'
+                    : ' Continue to have the licence issued.')
+                : ` You need ${passThreshold} to pass. ${passThreshold - correctN} more correct answer${passThreshold - correctN === 1 ? '' : 's'} needed.`}
             </p>
             <div style={styles.resultGrid}>
               <div style={styles.resultStat}><span style={styles.resultStatValue}>{correctN}</span><span style={styles.resultStatLabel}>Correct</span></div>
@@ -351,22 +350,19 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
               <div style={styles.resultStat}><span style={styles.resultStatValue}>{score} / {session.max_points}</span><span style={styles.resultStatLabel}>Points</span></div>
               <div style={styles.resultStat}><span style={styles.resultStatValue}>{bestStreak}</span><span style={styles.resultStatLabel}>Best streak</span></div>
             </div>
-            {!submitError && (
+            {feeLabel && (
               <p style={styles.perq}>
-                {feeLabel ? `Exam fee ${feeLabel} deducted. ` : ''}
-                {passed
-                  ? 'Your licence has been issued.'
-                  : 'The licence has not been issued - you can retry the exam for a new fee.'}
+                Exam fee {feeLabel} deducted
+                {passed ? '' : ' - you can retry the exam for a new fee'}.
               </p>
             )}
-            {submitError && <p role="alert" style={styles.errorBox}>{submitError}</p>}
             <div style={styles.actions}>
-              {submitError
-                ? <button style={styles.button} type="button" onClick={retry}>Try again</button>
-                : passed
-                  ? <button style={styles.button} type="button" onClick={onClose}>Take your licence</button>
-                  : <button style={styles.button} type="button" onClick={retry}>Retry the exam ({feeLabel || 'new fee'})</button>}
-              <button style={{ ...styles.button, ...styles.ghost }} type="button" onClick={onClose}>Close</button>
+              {passed
+                ? <button style={styles.button} type="button" onClick={continueExam}>Continue</button>
+                : <button style={styles.button} type="button" onClick={retry}>Retry the exam ({feeLabel || 'new fee'})</button>}
+              {!passed && (
+                <button style={{ ...styles.button, ...styles.ghost }} type="button" onClick={onClose}>Close</button>
+              )}
             </div>
           </section>
         )}

@@ -3327,6 +3327,7 @@ export const App: React.FC = () => {
         // The exam fee is charged on this call whether the exam was passed or
         // not; the licence is only issued when the exam was passed.
         setGameState(await submitLicenceExam(current.object.id, result.passed));
+        setQuizExam(null);
         setSelectedDetail(null);
       } catch (error) {
         // Let the exam modal surface the failure; nothing was charged or granted.
@@ -5078,6 +5079,7 @@ export const App: React.FC = () => {
           questionCount={quizExam.questionCount}
           passThreshold={quizExam.passThreshold}
           secondsPerQuestion={quizExam.seconds}
+          hasPractical={quizExam.practicalLevel !== undefined}
           feeLabel={`${currency}${quizExam.object.license_fee > 0 ? quizExam.object.license_fee : quizExam.object.price}`}
           onAttemptComplete={submitQuizAttempt}
           onClose={() => setQuizExam(null)}
@@ -5105,9 +5107,24 @@ export const App: React.FC = () => {
               questionCount: gate.questionCount,
               passThreshold: gate.passThreshold,
               seconds: gate.seconds,
+              practicalLevel: licenceExplain.practicalLevel,
             });
           }}
           onCancel={() => setLicenceExplain(null)}
+        />
+      )}
+      {licencePractical && (
+        <LicencePracticalModal
+          licenceName={licencePractical.name}
+          level={licencePractical.level}
+          onFinish={async (passed) => {
+            // the final submission: the sitting fee is charged here and the
+            // licence is only issued when the practical was passed
+            setLicencePractical(null);
+            setGameState(await submitLicenceExam(licencePractical.objectId, passed));
+            setSelectedDetail(null);
+          }}
+          onClose={() => setLicencePractical(null)}
         />
       )}
       {confirmation && (
