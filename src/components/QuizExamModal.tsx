@@ -229,6 +229,10 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
   const total = correctN + wrongN + missedN;
   const passed = phase === 'end' && correctN >= passThreshold;
   const accuracy = total > 0 ? Math.round((correctN / total) * 100) : 0;
+  // during the feedback of an answered question: can the pass mark still be
+  // reached with the questions that remain?
+  const unwinnable = session !== null
+    && correctN + (session.questions.length - qi - 1) < passThreshold;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -291,6 +295,9 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
               <span style={styles.badge}>Question {qi + 1} / {session.questions.length}</span>
               <span style={styles.badge}>{question.category.toUpperCase()}</span>
               <span style={{ ...styles.badge, ...styles.diffBadge }}>{DIFF_NAMES[question.difficulty] || `Lv ${question.difficulty}`}</span>
+              <span style={{ ...styles.badge, ...styles.diffBadge }}>
+                {correctN} correct · need {passThreshold}
+              </span>
               <span style={styles.filler} />
               <span style={{ ...styles.timeLeft, color: remaining <= 5 ? '#ff6b5e' : '#f3f4f5' }}>
                 {Math.ceil(remaining)}s
@@ -333,9 +340,15 @@ export const QuizExamModal: React.FC<QuizExamModalProps> = ({
                     : selectedIndex === null ? '⏱ OUT OF TIME' : '✗ WRONG'}
                 </div>
                 {question.explanation && <div style={styles.explanation}>{question.explanation}</div>}
+                {unwinnable && (
+                  <div style={styles.explanation}>
+                    Even with every remaining question correct you can no
+                    longer reach {passThreshold} - the exam ends here.
+                  </div>
+                )}
                 <div style={styles.actions}>
                   <button style={styles.button} type="button" onClick={next}>
-                    {qi + 1 < session.questions.length ? 'Next question' : 'See result'}
+                    {unwinnable || qi + 1 < session.questions.length ? 'See result' : 'Next question'}
                   </button>
                 </div>
               </div>
