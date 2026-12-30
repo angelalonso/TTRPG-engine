@@ -115,13 +115,13 @@ DEFAULT_PARAMS: Dict[str, Any] = {
     # twenty corners with a single try each; "free" is practice.
     "mode": 0,
     "levels": [
-        {"level": 0, "cone_dist": 0.3, "tries": 10, "time_diff": None,
+        {"level": 0, "cone_dist": 0.6, "tries": 10, "time_diff": None,
          "single": True},
-        {"level": 1, "cone_dist": 0.3, "tries": 5, "time_diff": None},
-        {"level": 2, "cone_dist": 2.5, "tries": 3, "time_diff": 3.0},
-        {"level": 3, "cone_dist": 4.5, "tries": 2, "time_diff": 1.5},
-        {"level": 4, "cone_dist": 7.0, "tries": 2, "time_diff": 0.8},
-        {"level": 5, "cone_dist": 9.5, "tries": 1, "time_diff": 0.4},
+        {"level": 1, "cone_dist": 2.8, "tries": 5, "time_diff": None},
+        {"level": 2, "cone_dist": 5.0, "tries": 3, "time_diff": 3.0},
+        {"level": 3, "cone_dist": 9.0, "tries": 2, "time_diff": 1.5},
+        {"level": 4, "cone_dist": 14.0, "tries": 2, "time_diff": 0.8},
+        {"level": 5, "cone_dist": None, "tries": 1, "time_diff": 0.4},
     ],
     # assists are off in the configured game unless the host passes them
     "allow_autopilot": False,
