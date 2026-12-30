@@ -324,6 +324,10 @@ export const runQuizPlugin = (payload: Record<string, unknown>) =>
  *  iframe). ``mode`` is the plugin level: 0..5, "endurance", or "free". */
 export const runCornerTimingPage = (mode?: string) =>
   invoke<string>('run_corner_timing_page', { mode: mode ?? null });
+/** The corner timing plugin's scenario JSON: { car, game } with the corner
+ *  pool the best-times screen lists. */
+export const cornerTimingScenario = () =>
+  invoke<string>('corner_timing_scenario');
 export const submitLicenceExam = (objectId: string, passed: boolean) =>
   invoke<import('../types/game').GameState>('submit_licence_exam', { objectId, passed });
 export const loadDescription = (path: string, thumbnails = false) =>

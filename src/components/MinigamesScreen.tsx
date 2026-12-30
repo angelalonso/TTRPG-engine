@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { runCornerTimingPage } from '../services/tauriApi';
+import { cornerTimingScenario, runCornerTimingPage } from '../services/tauriApi';
 import { MiniQuiz, type MiniQuizLevel } from './MiniQuiz';
 
 interface MinigamesScreenProps {
@@ -10,6 +10,13 @@ interface CornerLevel {
   key: string;
   label: string;
   mode: string;
+}
+
+interface CornerPoolEntry {
+  straight_in: number;
+  corner_radius: number;
+  corner_deg: number;
+  corner_dir: number;
 }
 
 const QUIZ_LEVELS: MiniQuizLevel[] = [
@@ -30,19 +37,11 @@ const CORNER_LEVELS: CornerLevel[] = [
 ];
 
 const quizBestKey = (key: string) => `minigameQuizBest:${key}`;
-const cornerBestKey = (mode: string) => `cornerTimingBest:${mode}`;
 
 const readQuizBest = (level: MiniQuizLevel): number | null => {
   try {
     const saved = Number(localStorage.getItem(quizBestKey(level.key)));
     return Number.isFinite(saved) && saved > 0 ? Math.floor(saved) : null;
-  } catch { return null; }
-};
-
-const readCornerBest = (level: CornerLevel): number | null => {
-  try {
-    const saved = Number(localStorage.getItem(cornerBestKey(level.mode)));
-    return Number.isFinite(saved) && saved > 0 ? saved : null;
   } catch { return null; }
 };
 
@@ -53,6 +52,11 @@ export const MinigamesScreen: React.FC<MinigamesScreenProps> = ({ onBack }) => {
   const [cornerLevel, setCornerLevel] = useState<CornerLevel | null>(null);
   const [cornerLoading, setCornerLoading] = useState(false);
   const [cornerError, setCornerError] = useState('');
+  const [bestTimesOpen, setBestTimesOpen] = useState(false);
+  const [bestTimesRows, setBestTimesRows] = useState<
+    { label: string; best: number | null }[]
+  >([]);
+  const [bestTimesError, setBestTimesError] = useState('');
   const cornerFrameRef = useRef<HTMLIFrameElement | null>(null);
 
   const startCorner = async (level: CornerLevel) => {
@@ -90,6 +94,36 @@ export const MinigamesScreen: React.FC<MinigamesScreenProps> = ({ onBack }) => {
   const closeCorner = () => {
     setCornerLevel(null);
     setCornerHtml(null);
+  };
+
+  const cornerBestKey = (entry: CornerPoolEntry) =>
+    `cornerTimingBest:c:${entry.corner_dir}:${entry.straight_in}:`
+    + `${entry.corner_radius}:${entry.corner_deg}`;
+
+  const cornerLabel = (entry: CornerPoolEntry) =>
+    (entry.corner_dir === -1 ? 'Left' : 'Right')
+    + ` · R${entry.corner_radius} · ${entry.corner_deg}° · ${entry.straight_in} m`;
+
+  const openBestTimes = async () => {
+    setBestTimesError('');
+    try {
+      // the plugin scenario carries the corner pool the best-times screen
+      // lists; bests themselves live in local storage per corner
+      const raw = await cornerTimingScenario();
+      const parsed = JSON.parse(raw) as { game?: { corner_pool?: CornerPoolEntry[] } };
+      const pool = parsed.game?.corner_pool || [];
+      setBestTimesRows(pool.map((entry) => {
+        let best: number | null = null;
+        try {
+          const saved = Number(localStorage.getItem(cornerBestKey(entry)));
+          best = Number.isFinite(saved) && saved > 0 ? saved : null;
+        } catch { best = null; }
+        return { label: cornerLabel(entry), best };
+      }));
+      setBestTimesOpen(true);
+    } catch (caught) {
+      setBestTimesError(String(caught));
+    }
   };
 
   const backToGames = () => {
@@ -166,26 +200,57 @@ export const MinigamesScreen: React.FC<MinigamesScreenProps> = ({ onBack }) => {
         {game === 'corner' && (
           <div>
             <div style={styles.choices}>
-              {CORNER_LEVELS.map((level) => {
-                const best = readCornerBest(level);
-                return (
-                  <button
-                    key={level.key}
-                    className="startup-choice"
-                    style={styles.choice}
-                    onClick={() => void startCorner(level)}
-                    disabled={cornerLoading}
-                  >
-                    <strong>{level.label}</strong>&nbsp;&middot;&nbsp;
-                    {best === null ? 'no best yet' : `best ${best.toFixed(2)}s`}
-                  </button>
-                );
-              })}
+              {CORNER_LEVELS.map((level) => (
+                <button
+                  key={level.key}
+                  className="startup-choice"
+                  style={styles.choice}
+                  onClick={() => void startCorner(level)}
+                  disabled={cornerLoading}
+                >
+                  <strong>{level.label}</strong>
+                </button>
+              ))}
             </div>
             {cornerError && <p role="alert" style={styles.error}>{cornerError}</p>}
+            <div style={styles.choices}>
+              <button
+                className="startup-choice"
+                style={styles.choice}
+                onClick={() => void openBestTimes()}
+              >
+                <strong>Best times</strong>&nbsp;&middot;&nbsp;by corner
+              </button>
+            </div>
             <button className="startup-choice" style={styles.back} onClick={backToGames}>
               Back
             </button>
+
+            {bestTimesOpen && (
+              <div style={styles.overlay} onClick={() => setBestTimesOpen(false)}>
+                <section style={styles.bestTimesCard} role="dialog" aria-modal="true">
+                  <h2 style={{ textAlign: 'center', marginTop: 0 }}>Best times — by corner</h2>
+                  <table style={styles.bestTable}>
+                    <thead>
+                      <tr><th style={styles.bestTh}>Corner</th><th style={styles.bestTh}>Best</th></tr>
+                    </thead>
+                    <tbody>
+                      {bestTimesRows.map((row) => (
+                        <tr key={row.label}>
+                          <td style={styles.bestTd}>{row.label}</td>
+                          <td style={styles.bestTd}>{row.best === null ? '—' : `${row.best.toFixed(2)} s`}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <div style={styles.actions}>
+                    <button className="startup-choice" style={styles.back} onClick={() => setBestTimesOpen(false)}>
+                      Close
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
 
             {cornerHtml && cornerLevel && (
               <div style={styles.overlay}>
@@ -304,6 +369,35 @@ const styles: Record<string, React.CSSProperties> = {
     border: 'none',
     width: '100%',
     background: '#14161a',
+  },
+  bestTimesCard: {
+    width: 'min(560px, 92vw)',
+    maxHeight: '86vh',
+    overflowY: 'auto',
+    background: '#14161a',
+    border: '1px solid #737b82',
+    borderRadius: 8,
+    padding: '1.1rem 1.4rem',
+    color: '#f3f4f5',
+  },
+  bestTable: {
+    width: '100%',
+    borderCollapse: 'collapse',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  bestTh: {
+    textAlign: 'left',
+    padding: '4px 8px',
+    borderBottom: '2px solid #e5232b',
+    textTransform: 'uppercase',
+    fontSize: '0.8rem',
+    letterSpacing: '0.08em',
+    color: '#aeb4b9',
+  },
+  bestTd: {
+    textAlign: 'left',
+    padding: '4px 8px',
+    borderBottom: '1px solid #2a2e36',
   },
 };
 

@@ -10783,6 +10783,38 @@ fn run_quiz_plugin(
     serde_json::from_value(result.value.clone()).map_err(|error| error.to_string())
 }
 
+/// The corner timing plugin's scenario (vehicle + game parameters, including
+/// the corner pool) as JSON — the minigames hub uses it for the best-times
+/// screen without launching a game.
+#[tauri::command]
+fn corner_timing_scenario() -> Result<String, String> {
+    let plugin_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../gtr2career/plugins/corner_timing_game.py");
+    if !plugin_path.is_file() {
+        return Err(format!(
+            "Corner timing plugin was not found at '{}'.",
+            plugin_path.display()
+        ));
+    }
+    let python = plugin_python_command();
+    let output = Command::new(&python)
+        .arg(&plugin_path)
+        .arg("--scenario")
+        .output()
+        .map_err(|error| {
+            format!("Could not start corner timing plugin with '{python}': {error}")
+        })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            format!("corner timing plugin exited with {}", output.status)
+        } else {
+            stderr
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
 #[tauri::command]
 fn run_corner_timing_page(mode: Option<String>) -> Result<String, String> {
     // The corner timing mini-game ships as a self-contained HTML5 canvas page
@@ -10805,9 +10837,9 @@ fn run_corner_timing_page(mode: Option<String>) -> Result<String, String> {
             command.arg("--mode").arg(mode);
         }
     }
-    let output = command
-        .output()
-        .map_err(|error| format!("Could not start corner timing plugin with '{python}': {error}"))?;
+    let output = command.output().map_err(|error| {
+        format!("Could not start corner timing plugin with '{python}': {error}")
+    })?;
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
     if !output.status.success() {
         let detail = if stderr.is_empty() {
@@ -17161,6 +17193,7 @@ pub fn run() {
             close_sponsor_negotiation,
             run_quiz_plugin,
             run_corner_timing_page,
+            corner_timing_scenario,
             list_sponsors,
             get_manager_view,
             get_manager_advice,
