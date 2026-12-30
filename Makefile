@@ -10,6 +10,7 @@ ANDROID_SDK ?= $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT))
 WINDOWS_BUNDLES ?= none
 WINDOWS_PACKAGE_DIR ?= ttrpg-engine-windows
 WINDOWS_ARCHIVE ?= gtr2career_win.zip
+# split size for the Windows archive; "none" (or empty) produces one plain zip
 WINDOWS_ARCHIVE_SPLIT ?= 50m
 WINDOWS_PYTHON_DIR ?=
 WINDOWS_WEBVIEW2_VERSION ?= 154.0.4258.62
@@ -378,10 +379,15 @@ build-windows: setup-windows prepare-windows-webview2
 		fi; \
 		cp "$(WINDOWS_PACKAGE_DIR)/$(WINDOWS_BINARY_NAME)" ./$(WINDOWS_BINARY_NAME); \
 		cp -R "$(TAURI_DIR)/target/$(WINDOWS_TARGET)/release/webview2-runtime" "$(WINDOWS_PACKAGE_DIR)/"; \
-		command -v zip >/dev/null 2>&1 || { echo "ERROR: zip is required to create split Windows archives." >&2; exit 1; }; \
-		zip -q -s "$(WINDOWS_ARCHIVE_SPLIT)" -r "$(WINDOWS_ARCHIVE)" "$(WINDOWS_PACKAGE_DIR)"; \
+		command -v zip >/dev/null 2>&1 || { echo "ERROR: zip is required to create the Windows archive." >&2; exit 1; }; \
+		if [ -z "$(WINDOWS_ARCHIVE_SPLIT)" ] || [ "$(WINDOWS_ARCHIVE_SPLIT)" = "none" ]; then \
+			zip -q -r "$(WINDOWS_ARCHIVE)" "$(WINDOWS_PACKAGE_DIR)"; \
+			echo "--> Windows archive ready: $(WINDOWS_ARCHIVE) (single file)."; \
+		else \
+			zip -q -s "$(WINDOWS_ARCHIVE_SPLIT)" -r "$(WINDOWS_ARCHIVE)" "$(WINDOWS_PACKAGE_DIR)"; \
+			echo "--> Windows split archive ready: $(WINDOWS_ARCHIVE) and matching .zNN volumes (maximum $(WINDOWS_ARCHIVE_SPLIT) each)."; \
+		fi; \
 		rm -rf "$(WINDOWS_PACKAGE_DIR)"; \
-		echo "--> Windows split archive ready: $(WINDOWS_ARCHIVE) and matching .zNN volumes (maximum $(WINDOWS_ARCHIVE_SPLIT) each)."; \
 	fi
 
 # Build Windows release bundle (.exe, .msi)

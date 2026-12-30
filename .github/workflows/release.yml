@@ -2,14 +2,17 @@ name: Release
 
 on:
   push:
+    branches:
+      - master
     tags:
       - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -20,17 +23,41 @@ jobs:
           sudo apt-get install -y mingw-w64 cabextract zip curl nodejs npm
 
       - name: Install Rust Target & Toolchain
-        run: |
-          rustup target add x86_64-pc-windows-gnu
+        run: rustup target add x86_64-pc-windows-gnu
+
+      - name: Install Frontend Dependencies
+        # the Tauri build runs `npm run build` as its beforeBuildCommand
+        run: npm ci
+
+      - name: Cache cargo registry and WebView2 runtime
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .cache/webview2
+          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
 
       - name: Build Windows Package via Makefile
-        run: |
-          make build-windows WINDOWS_BUNDLES=none
+        # npx resolves the pinned @tauri-apps/cli devDependency (no cargo install)
+        run: make build-windows WINDOWS_BUNDLES=none WINDOWS_ARCHIVE_SPLIT=none TAURI="npx tauri"
 
-      - name: Create Release and Upload Assets
+      - name: Compute release tag
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v${VERSION}-${GITHUB_SHA:0:7}"
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Create Release and Upload Asset
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            gtr2career_win.zip*
+          tag_name: ${{ env.TAG }}
+          name: gtr2career ${{ env.TAG }}
+          body: Windows build of ${{ github.sha }}.
+          files: gtr2career_win.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
