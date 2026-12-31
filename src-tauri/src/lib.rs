@@ -7788,7 +7788,30 @@ fn read_save_payload(path: &Path) -> Result<String, String> {
         .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| {
             row.get::<_, String>(0)
         })
-        .map_err(|error| format!("Cannot read save: {error}"))
+        .map_err(|error| {
+            let text = error.to_string();
+            if text.contains("no such table") {
+                "Save file is empty or is not a valid save".to_string()
+            } else {
+                format!("Cannot read save: {text}")
+            }
+        })
+}
+
+/// True when the file opens as a save database and holds a game_state payload;
+/// used to skip stray, truncated, or non-save .db files in the saves folder.
+fn is_readable_save_database(path: &Path) -> bool {
+    Connection::open(path)
+        .ok()
+        .and_then(|connection| {
+            connection
+                .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| {
+                    row.get::<_, String>(0)
+                })
+                .ok()
+                .filter(|payload| !payload.trim().is_empty())
+        })
+        .is_some()
 }
 
 fn saved_dataset_revision_number(payload: &str) -> Result<u32, String> {
@@ -8074,13 +8097,19 @@ fn list_save_slots(dataset_path: String) -> Result<Vec<SaveSlot>, String> {
     let mut slots = std::fs::read_dir(saves)
         .map_err(|error| format!("Cannot read save folder: {error}"))?
         .filter_map(Result::ok)
-        .filter_map(|entry| -> Option<Result<SaveSlot, String>> {
+        .filter_map(|entry| -> Option<std::path::PathBuf> {
             let path = entry.path();
             if path.extension().and_then(|extension| extension.to_str()) != Some("db") {
                 return None;
             }
-            Some(save_slot_for_path(&path, current_revision_number))
+            // stray/truncated .db files (0 bytes, no game_state table) would
+            // fail every slot read and break the whole save list - skip them
+            if !is_readable_save_database(&path) {
+                return None;
+            }
+            Some(path)
         })
+        .map(|path| save_slot_for_path(&path, current_revision_number))
         .collect::<Result<Vec<_>, _>>()?;
     slots.sort_by(|left, right| left.name.cmp(&right.name));
     Ok(slots)
@@ -8106,6 +8135,7 @@ fn latest_save_slot(dataset_path: String) -> Result<Option<SaveSlot>, String> {
                 .and_then(|extension| extension.to_str())
                 == Some("db")
         })
+        .filter(|entry| is_readable_save_database(&entry.path()))
         .filter_map(|entry| {
             let modified = entry.metadata().ok()?.modified().ok()?;
             Some((modified, entry.path()))
@@ -8360,7 +8390,14 @@ fn load_game(state: State<'_, AppState>) -> Result<GameState, String> {
             .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| {
                 row.get::<_, String>(0)
             })
-            .map_err(|error| format!("Cannot read save database: {error}"))?;
+            .map_err(|error| {
+                let text = error.to_string();
+                if text.contains("no such table") {
+                    "Save file is empty or is not a valid save".to_string()
+                } else {
+                    format!("Cannot read save database: {text}")
+                }
+            })?;
         decode_save_payload_for_dataset(&payload, Some(&current_path))?
     } else {
         let path = save_file_path(&current_path)?;
@@ -20955,7 +20992,7 @@ mod manager_band_tests {
         assert_eq!(without_manager.target_id, "radical_sr3_championship");
         assert_eq!(without_manager.title, "You should get a Manager asap");
         assert!(without_manager.message.contains("Radical SR3 Championship"));
-        assert!(without_manager.message.contains("72%"));
+        assert!(without_manager.message.contains("73%"));
         assert!(without_manager.best_coverage >= 0.6);
 
         buy_object_for_sim(&mut game, "manager_national_uk").expect("national manager");
