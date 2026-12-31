@@ -1668,6 +1668,19 @@ fn complete_championship_season(
     standings: &[ChampionshipStanding],
     final_position: Option<u32>,
 ) {
+    // the season is over: drop the alarms enrolment added. Events recur next
+    // year under the same ids, so leaving them set would keep the calendar
+    // marking (and alerting about) races of a championship the player has not
+    // joined again.
+    let quest_event_ids: Vec<String> = game
+        .catalog
+        .events
+        .iter()
+        .filter(|event| event.quest_id == quest.id)
+        .map(|event| event.id.clone())
+        .collect();
+    game.alarm_event_ids
+        .retain(|id| !quest_event_ids.iter().any(|event_id| event_id == id));
     let standings_text = standings
         .iter()
         .enumerate()
@@ -17277,9 +17290,10 @@ mod tests {
         apply_event_effects, apply_numeric_modifier_target, backfill_achievement_history,
         build_owned_object, buy_object_for_sim, calculate_championship_standings,
         capture_frozen_definitions, championship_round_awards_points, characteristic_value,
-        compact_overlay_payload, configured_position_reward, consume_manager_sponsor_offer,
-        dataset_car_id, dynamic_cost_amount, event_allows_any_vehicle, event_entry_eligibility,
-        event_reward, event_stamina_cost_and_minimum, grant_championship_completion_objects,
+        compact_overlay_payload, complete_championship_season, configured_position_reward,
+        consume_manager_sponsor_offer, dataset_car_id, dynamic_cost_amount,
+        event_allows_any_vehicle, event_entry_eligibility, event_reward,
+        event_stamina_cost_and_minimum, grant_championship_completion_objects,
         grant_test_invitations, hydrate_overlay_payload, is_exhausted, legal_event_ids,
         mark_event_services_needed, mark_object_service_needed, missing_object_prerequisites,
         new_game_seeded, normalized, object_requirement_error, owned_matches_definition,
@@ -19704,6 +19718,41 @@ mod tests {
                 )
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn completed_championship_clears_its_event_alarms() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        let quest = game
+            .catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == "hot_hatch_200_championship")
+            .cloned()
+            .expect("hh200 championship should exist in the dataset");
+        // joining a championship marks every event of the season as an alarm
+        let quest_event_ids: Vec<String> = game
+            .catalog
+            .events
+            .iter()
+            .filter(|event| event.quest_id == quest.id)
+            .map(|event| event.id.clone())
+            .collect();
+        assert!(!quest_event_ids.is_empty());
+        game.alarm_event_ids = quest_event_ids.clone();
+
+        complete_championship_season(&mut game, &quest, 1009, &[], Some(1));
+
+        let stale: Vec<String> = game
+            .alarm_event_ids
+            .iter()
+            .filter(|id| quest_event_ids.contains(id))
+            .cloned()
+            .collect();
+        assert!(
+            stale.is_empty(),
+            "alarms for a completed championship should be cleared, left: {stale:?}"
         );
     }
 
