@@ -1668,6 +1668,19 @@ fn complete_championship_season(
     standings: &[ChampionshipStanding],
     final_position: Option<u32>,
 ) {
+    // the season is over: drop the alarms enrolment added. Events recur next
+    // year under the same ids, so leaving them set would keep the calendar
+    // marking (and alerting about) races of a championship the player has not
+    // joined again.
+    let quest_event_ids: Vec<String> = game
+        .catalog
+        .events
+        .iter()
+        .filter(|event| event.quest_id == quest.id)
+        .map(|event| event.id.clone())
+        .collect();
+    game.alarm_event_ids
+        .retain(|id| !quest_event_ids.iter().any(|event_id| event_id == id));
     let standings_text = standings
         .iter()
         .enumerate()
@@ -2223,7 +2236,7 @@ fn manager_advice(game: &GameState) -> ManagerAdvice {
                 "manager_advice_missing_title",
                 "You should get a Manager asap",
                 "manager_advice_missing_message",
-                "Your next step {target} relies on manager-arranged sponsorship covering {coverage}% of its estimated season costs.",
+                "Championships like {target} rely on manager-arranged sponsorship covering most of its estimated season costs.",
             )
     } else if current_manager.is_some() && !current_reaches && better_exists {
         (
@@ -2232,7 +2245,7 @@ fn manager_advice(game: &GameState) -> ManagerAdvice {
                 "manager_advice_better_title",
                 "You should get a better Manager asap",
                 "manager_advice_better_message",
-                "Your next step {target} needs manager access beyond your current manager. A better manager could arrange sponsorship covering {coverage}% of its estimated season costs.",
+                "Championships like {target} rely on manager-arranged sponsorship covering most of its estimated season costs. A better manager could unlock more.",
             )
     } else {
         (false, "", "", "", "", "")
@@ -7775,7 +7788,30 @@ fn read_save_payload(path: &Path) -> Result<String, String> {
         .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| {
             row.get::<_, String>(0)
         })
-        .map_err(|error| format!("Cannot read save: {error}"))
+        .map_err(|error| {
+            let text = error.to_string();
+            if text.contains("no such table") {
+                "Save file is empty or is not a valid save".to_string()
+            } else {
+                format!("Cannot read save: {text}")
+            }
+        })
+}
+
+/// True when the file opens as a save database and holds a game_state payload;
+/// used to skip stray, truncated, or non-save .db files in the saves folder.
+fn is_readable_save_database(path: &Path) -> bool {
+    Connection::open(path)
+        .ok()
+        .and_then(|connection| {
+            connection
+                .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| {
+                    row.get::<_, String>(0)
+                })
+                .ok()
+                .filter(|payload| !payload.trim().is_empty())
+        })
+        .is_some()
 }
 
 fn saved_dataset_revision_number(payload: &str) -> Result<u32, String> {
@@ -8061,13 +8097,19 @@ fn list_save_slots(dataset_path: String) -> Result<Vec<SaveSlot>, String> {
     let mut slots = std::fs::read_dir(saves)
         .map_err(|error| format!("Cannot read save folder: {error}"))?
         .filter_map(Result::ok)
-        .filter_map(|entry| -> Option<Result<SaveSlot, String>> {
+        .filter_map(|entry| -> Option<std::path::PathBuf> {
             let path = entry.path();
             if path.extension().and_then(|extension| extension.to_str()) != Some("db") {
                 return None;
             }
-            Some(save_slot_for_path(&path, current_revision_number))
+            // stray/truncated .db files (0 bytes, no game_state table) would
+            // fail every slot read and break the whole save list - skip them
+            if !is_readable_save_database(&path) {
+                return None;
+            }
+            Some(path)
         })
+        .map(|path| save_slot_for_path(&path, current_revision_number))
         .collect::<Result<Vec<_>, _>>()?;
     slots.sort_by(|left, right| left.name.cmp(&right.name));
     Ok(slots)
@@ -8093,6 +8135,7 @@ fn latest_save_slot(dataset_path: String) -> Result<Option<SaveSlot>, String> {
                 .and_then(|extension| extension.to_str())
                 == Some("db")
         })
+        .filter(|entry| is_readable_save_database(&entry.path()))
         .filter_map(|entry| {
             let modified = entry.metadata().ok()?.modified().ok()?;
             Some((modified, entry.path()))
@@ -8347,7 +8390,14 @@ fn load_game(state: State<'_, AppState>) -> Result<GameState, String> {
             .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| {
                 row.get::<_, String>(0)
             })
-            .map_err(|error| format!("Cannot read save database: {error}"))?;
+            .map_err(|error| {
+                let text = error.to_string();
+                if text.contains("no such table") {
+                    "Save file is empty or is not a valid save".to_string()
+                } else {
+                    format!("Cannot read save database: {text}")
+                }
+            })?;
         decode_save_payload_for_dataset(&payload, Some(&current_path))?
     } else {
         let path = save_file_path(&current_path)?;
@@ -17277,9 +17327,10 @@ mod tests {
         apply_event_effects, apply_numeric_modifier_target, backfill_achievement_history,
         build_owned_object, buy_object_for_sim, calculate_championship_standings,
         capture_frozen_definitions, championship_round_awards_points, characteristic_value,
-        compact_overlay_payload, configured_position_reward, consume_manager_sponsor_offer,
-        dataset_car_id, dynamic_cost_amount, event_allows_any_vehicle, event_entry_eligibility,
-        event_reward, event_stamina_cost_and_minimum, grant_championship_completion_objects,
+        compact_overlay_payload, complete_championship_season, configured_position_reward,
+        consume_manager_sponsor_offer, dataset_car_id, dynamic_cost_amount,
+        event_allows_any_vehicle, event_entry_eligibility, event_reward,
+        event_stamina_cost_and_minimum, grant_championship_completion_objects,
         grant_test_invitations, hydrate_overlay_payload, is_exhausted, legal_event_ids,
         mark_event_services_needed, mark_object_service_needed, missing_object_prerequisites,
         new_game_seeded, normalized, object_requirement_error, owned_matches_definition,
@@ -19708,6 +19759,41 @@ mod tests {
     }
 
     #[test]
+    fn completed_championship_clears_its_event_alarms() {
+        let mut game = new_game_seeded(dataset_path(), 1);
+        let quest = game
+            .catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == "hot_hatch_200_championship")
+            .cloned()
+            .expect("hh200 championship should exist in the dataset");
+        // joining a championship marks every event of the season as an alarm
+        let quest_event_ids: Vec<String> = game
+            .catalog
+            .events
+            .iter()
+            .filter(|event| event.quest_id == quest.id)
+            .map(|event| event.id.clone())
+            .collect();
+        assert!(!quest_event_ids.is_empty());
+        game.alarm_event_ids = quest_event_ids.clone();
+
+        complete_championship_season(&mut game, &quest, 1009, &[], Some(1));
+
+        let stale: Vec<String> = game
+            .alarm_event_ids
+            .iter()
+            .filter(|id| quest_event_ids.contains(id))
+            .cloned()
+            .collect();
+        assert!(
+            stale.is_empty(),
+            "alarms for a completed championship should be cleared, left: {stale:?}"
+        );
+    }
+
+    #[test]
     fn copied_angel_save_repairs_hh200_achievement_when_available() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gtr2career/saves/Angel.db");
         if !path.exists() {
@@ -20885,34 +20971,63 @@ mod manager_band_tests {
 
     #[test]
     fn manager_advice_identifies_missing_or_insufficient_manager() {
-        let path = Path::new(DATASET).join("saves").join("Angel.db");
-        let connection = Connection::open(&path).expect("save opens");
-        let raw: String = connection
-            .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| {
-                row.get(0)
-            })
-            .expect("payload");
-        let mut game = migrate_save_payload_to_state(&raw, DATASET).expect("save loads");
+        // built from the dataset, not a live savegame: dataset tuning (prices,
+        // priorities, layout) must not silently invalidate the expectations
+        let mut game = new_game_seeded(DATASET, 1);
+        game.player.name = "Angel".into();
         game.player
             .characteristics
             .insert("budget".into(), 1_000_000.0);
         game.player
             .inventory
             .retain(|object| object.definition_id != "manager_national_uk");
+        game.quest_memberships.push(super::QuestMembership {
+            joined_day: 100,
+            quest_id: "hot_hatch_300_championship".into(),
+        });
+
+        // the advice targets the highest-priority promotion edge of the
+        // current route; derived here so content tuning cannot break the test
+        let mut edges: Vec<_> = game
+            .catalog
+            .progression_edges
+            .iter()
+            .filter(|edge| edge.source_id == "hot_hatch_300_championship")
+            .collect();
+        edges.sort_by(|left, right| {
+            right
+                .priority
+                .cmp(&left.priority)
+                .then(left.target_id.cmp(&right.target_id))
+        });
+        let expected_target = edges
+            .first()
+            .expect("hh300 must have outgoing progression edges")
+            .target_id
+            .clone();
+        let expected_name = game
+            .catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == expected_target)
+            .map(|quest| quest.name.clone())
+            .unwrap_or_else(|| expected_target.clone());
 
         let without_manager = manager_advice(&game);
         assert!(without_manager.show);
         assert_eq!(without_manager.reason, "missing_manager");
-        assert_eq!(without_manager.target_id, "radical_sr3_championship");
+        assert_eq!(without_manager.target_id, expected_target);
         assert_eq!(without_manager.title, "You should get a Manager asap");
-        assert!(without_manager.message.contains("Radical SR3 Championship"));
-        assert!(without_manager.message.contains("72%"));
+        assert!(without_manager.message.contains(&expected_name));
+        assert!(without_manager
+            .message
+            .contains("most of its estimated season costs"));
         assert!(without_manager.best_coverage >= 0.6);
 
         buy_object_for_sim(&mut game, "manager_national_uk").expect("national manager");
         let with_manager = manager_advice(&game);
         assert!(!with_manager.show);
-        assert_eq!(with_manager.target_id, "radical_sr3_championship");
+        assert_eq!(with_manager.target_id, expected_target);
     }
 
     #[test]
