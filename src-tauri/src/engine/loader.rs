@@ -2025,7 +2025,145 @@ pub fn validate_dataset_directory<P: AsRef<Path>>(dir: P) -> DatasetValidationRe
         }
     }
 
+    validate_progression_sanity(&mut report, &catalog);
+
     report
+}
+
+/// Cross-table sanity checks for the career progression: edges must point at
+/// real championships, and within one championship the promotion priorities
+/// (which order suggestions, manager advice, and offers) should agree with how
+/// expensive each step is - the cheaper step is the one suggested first. The
+/// cost uses the same dominant terms as the season-cost model: the
+/// championship car, the join fee, and the round entry fees.
+fn validate_progression_sanity(report: &mut DatasetValidationReport, catalog: &GameCatalog) {
+    let quest_ids: HashSet<&str> = catalog
+        .quests
+        .iter()
+        .map(|quest| quest.id.as_str())
+        .collect();
+    for edge in &catalog.progression_edges {
+        if !quest_ids.contains(edge.source_id.trim()) {
+            report.errors.push(format!(
+                "Progression edge '{}' references missing source quest '{}'",
+                edge.id, edge.source_id
+            ));
+        }
+        if !quest_ids.contains(edge.target_id.trim()) {
+            report.errors.push(format!(
+                "Progression edge '{}' references missing target quest '{}'",
+                edge.id, edge.target_id
+            ));
+        }
+    }
+
+    let package_cost = |quest_id: &str| -> Option<f64> {
+        let quest = catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == quest_id.trim())?;
+        let mut car_price = 0.0_f64;
+        for event in catalog
+            .events
+            .iter()
+            .filter(|event| event.quest_id == quest.id)
+        {
+            for object_id in event
+                .required_object_ids
+                .split(';')
+                .map(str::trim)
+                .filter(|object_id| !object_id.is_empty())
+            {
+                if let Some(object) = catalog.objects.iter().find(|object| {
+                    object.id == object_id && object.object_type.eq_ignore_ascii_case("vehicle")
+                }) {
+                    car_price = car_price.max(object.price);
+                }
+            }
+        }
+        let entry_fees: f64 = catalog
+            .events
+            .iter()
+            .filter(|event| event.quest_id == quest.id)
+            .map(|event| event.entry_fee)
+            .sum();
+        Some(quest.join_fee + entry_fees + car_price)
+    };
+
+    let mut by_source: Vec<(&str, &str, Vec<&ProgressionEdgeData>)> = Vec::new();
+    for edge in &catalog.progression_edges {
+        match by_source.iter_mut().find(|(source, edge_type, _)| {
+            *source == edge.source_id.as_str() && *edge_type == edge.edge_type.as_str()
+        }) {
+            Some((_, _, edges)) => edges.push(edge),
+            None => by_source.push((edge.source_id.as_str(), edge.edge_type.as_str(), vec![edge])),
+        }
+    }
+    for (source, edge_type, edges) in &by_source {
+        for (index, edge) in edges.iter().enumerate() {
+            for other in edges.iter().skip(index + 1) {
+                if edge.priority == other.priority {
+                    report.warnings.push(format!(
+                        "Progression edges '{}' and '{}' both have priority {} from '{}' ({}); suggestion order falls back to the target id",
+                        edge.id, other.id, edge.priority, source, edge_type
+                    ));
+                }
+            }
+        }
+        // promotions are the routes the career pushes the player towards, so
+        // their priority order should agree with how expensive each step is
+        if *edge_type != "promotion" {
+            continue;
+        }
+        let mut ranked = edges.clone();
+        ranked.sort_by(|left, right| {
+            right
+                .priority
+                .cmp(&left.priority)
+                .then(left.target_id.cmp(&right.target_id))
+        });
+        for (index, edge) in ranked.iter().enumerate() {
+            let Some(cost) = package_cost(edge.target_id.trim()) else {
+                continue;
+            };
+            for weaker in ranked.iter().skip(index + 1) {
+                let Some(weaker_cost) = package_cost(weaker.target_id.trim()) else {
+                    continue;
+                };
+                if cost > weaker_cost + f64::EPSILON {
+                    report.warnings.push(format!(
+                        "Promotion edge '{}' (priority {}) suggests '{}' at an estimated {} cost, but lower-priority '{}' only costs {} - the cheaper step is ranked second",
+                        edge.id,
+                        edge.priority,
+                        edge.target_id,
+                        cost,
+                        weaker.id,
+                        weaker_cost
+                    ));
+                    break;
+                }
+            }
+        }
+    }
+
+    for quest in &catalog.quests {
+        if !quest.quest_type.eq_ignore_ascii_case("championship") {
+            continue;
+        }
+        let has_scoring_round = catalog.championship_rounds.iter().any(|round| {
+            round.championship_id == quest.id
+                && !matches!(
+                    round.points_awarded.trim().to_ascii_lowercase().as_str(),
+                    "" | "no" | "false" | "0" | "n"
+                )
+        });
+        if !has_scoring_round {
+            report.warnings.push(format!(
+                "Championship quest '{}' has no scoring rounds; its season can never complete",
+                quest.id
+            ));
+        }
+    }
 }
 
 fn find_unsupported_fields(base: &Path) -> Vec<UnsupportedField> {

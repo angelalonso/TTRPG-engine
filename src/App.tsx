@@ -1561,7 +1561,12 @@ export const App: React.FC = () => {
       && (membershipSeasonDone || !membershipQuest)
       && gameState.current_day - latestWin.achieved_day <= 60,
     );
-    const nextChallenge = celebrating ? nextGoalOptions.find((goal) => goal.edge)?.quest : undefined;
+    // next challenge: the highest-priority promotion target the player can
+    // actually join, falling back to the top edge target when none qualify
+    const nextChallenge = celebrating
+      ? (nextGoalOptions.find((goal) => goal.edge && questEligibility[goal.quest.id]?.can_join)
+        ?? nextGoalOptions.find((goal) => goal.edge))?.quest
+      : undefined;
     const nextChallengeOpener = nextChallenge
       ? catalog.events
         .filter((event) => event.quest_id === nextChallenge.id)

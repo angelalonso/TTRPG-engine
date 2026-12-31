@@ -20971,27 +20971,54 @@ mod manager_band_tests {
 
     #[test]
     fn manager_advice_identifies_missing_or_insufficient_manager() {
-        let path = Path::new(DATASET).join("saves").join("Angel.db");
-        let connection = Connection::open(&path).expect("save opens");
-        let raw: String = connection
-            .query_row("SELECT payload FROM game_state WHERE id = 1", [], |row| {
-                row.get(0)
-            })
-            .expect("payload");
-        let mut game = migrate_save_payload_to_state(&raw, DATASET).expect("save loads");
+        // built from the dataset, not a live savegame: dataset tuning (prices,
+        // priorities, layout) must not silently invalidate the expectations
+        let mut game = new_game_seeded(DATASET, 1);
+        game.player.name = "Angel".into();
         game.player
             .characteristics
             .insert("budget".into(), 1_000_000.0);
         game.player
             .inventory
             .retain(|object| object.definition_id != "manager_national_uk");
+        game.quest_memberships.push(super::QuestMembership {
+            joined_day: 100,
+            quest_id: "hot_hatch_300_championship".into(),
+        });
+
+        // the advice targets the highest-priority promotion edge of the
+        // current route; derived here so content tuning cannot break the test
+        let mut edges: Vec<_> = game
+            .catalog
+            .progression_edges
+            .iter()
+            .filter(|edge| edge.source_id == "hot_hatch_300_championship")
+            .collect();
+        edges.sort_by(|left, right| {
+            right
+                .priority
+                .cmp(&left.priority)
+                .then(left.target_id.cmp(&right.target_id))
+        });
+        let expected_target = edges
+            .first()
+            .expect("hh300 must have outgoing progression edges")
+            .target_id
+            .clone();
+        let expected_name = game
+            .catalog
+            .quests
+            .iter()
+            .find(|quest| quest.id == expected_target)
+            .map(|quest| quest.name.clone())
+            .unwrap_or_else(|| expected_target.clone());
 
         let without_manager = manager_advice(&game);
         assert!(without_manager.show);
         assert_eq!(without_manager.reason, "missing_manager");
-        assert_eq!(without_manager.target_id, "radical_sr3_championship");
+        assert_eq!(without_manager.target_id, expected_target);
         assert_eq!(without_manager.title, "You should get a Manager asap");
-        assert!(without_manager.message.contains("Radical SR3 Championship"));
+        assert!(without_manager.message.contains(&expected_name));
         assert!(without_manager
             .message
             .contains("most of its estimated season costs"));
@@ -21000,7 +21027,7 @@ mod manager_band_tests {
         buy_object_for_sim(&mut game, "manager_national_uk").expect("national manager");
         let with_manager = manager_advice(&game);
         assert!(!with_manager.show);
-        assert_eq!(with_manager.target_id, "radical_sr3_championship");
+        assert_eq!(with_manager.target_id, expected_target);
     }
 
     #[test]
