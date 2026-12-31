@@ -2236,7 +2236,7 @@ fn manager_advice(game: &GameState) -> ManagerAdvice {
                 "manager_advice_missing_title",
                 "You should get a Manager asap",
                 "manager_advice_missing_message",
-                "Your next step {target} relies on manager-arranged sponsorship covering {coverage}% of its estimated season costs.",
+                "Championships like {target} rely on manager-arranged sponsorship covering most of its estimated season costs.",
             )
     } else if current_manager.is_some() && !current_reaches && better_exists {
         (
@@ -2245,7 +2245,7 @@ fn manager_advice(game: &GameState) -> ManagerAdvice {
                 "manager_advice_better_title",
                 "You should get a better Manager asap",
                 "manager_advice_better_message",
-                "Your next step {target} needs manager access beyond your current manager. A better manager could arrange sponsorship covering {coverage}% of its estimated season costs.",
+                "Championships like {target} rely on manager-arranged sponsorship covering most of its estimated season costs. A better manager could unlock more.",
             )
     } else {
         (false, "", "", "", "", "")
@@ -20992,7 +20992,9 @@ mod manager_band_tests {
         assert_eq!(without_manager.target_id, "radical_sr3_championship");
         assert_eq!(without_manager.title, "You should get a Manager asap");
         assert!(without_manager.message.contains("Radical SR3 Championship"));
-        assert!(without_manager.message.contains("73%"));
+        assert!(without_manager
+            .message
+            .contains("most of its estimated season costs"));
         assert!(without_manager.best_coverage >= 0.6);
 
         buy_object_for_sim(&mut game, "manager_national_uk").expect("national manager");

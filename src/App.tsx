@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
-import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameState, ManagerAdvice, ObjectData, ObjectTransactionEligibility, QuestEntryPlan, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
+import type { ActivityData, ChampionshipCompetitor, EventData, EventEligibility, GameCatalog, GameState, ManagerAdvice, ObjectData, ObjectTransactionEligibility, QuestEntryPlan, QuestJoinEligibility, ServiceType, TimeSpeed, EncounterState, EncounterResult, SponsorData } from './types/game';
 import { sponsorFeederAllowed } from './utils/sponsorEligibility';
 import { getCharacteristic, getLabel } from './types/game';
 import { calendarDate, calendarMode, formatCalendarDay, formatEventDate, formatShortCalendarDay } from './utils/calendar';
@@ -1286,12 +1286,6 @@ export const App: React.FC = () => {
     </button>
   );
 
-  const roundAwardsPoints = (eventId: string, questId: string) => {
-    const round = catalog.championship_rounds?.find((entry) =>
-      entry.event_id === eventId && (!questId || entry.championship_id === questId));
-    if (!round) return true;
-    return !['', 'no', 'false', '0', 'n'].includes(round.points_awarded.trim().toLowerCase());
-  };
   const questLevel = (questId: string) =>
     catalog.quests.find((quest) => quest.id === questId)?.level || 0;
   const questFirstPrize = (questId: string) => {
@@ -1318,7 +1312,7 @@ export const App: React.FC = () => {
         event,
         daysUntil,
         ready: eligibility.some((option) => option.available || option.ready_apart_from_schedule),
-        scored: !event.quest_id || roundAwardsPoints(event.id, event.quest_id),
+        scored: !event.quest_id || roundAwardsPoints(catalog, event.id, event.quest_id),
       };
     })
     .sort((left, right) => left.daysUntil - right.daysUntil);
@@ -1437,7 +1431,7 @@ export const App: React.FC = () => {
     const membershipSeasonDone = Boolean(membershipQuest
       && catalog.events
         .filter((event) => event.quest_id === membershipQuest.id)
-        .filter((event) => roundAwardsPoints(event.id, membershipQuest.id))
+        .filter((event) => roundAwardsPoints(catalog, event.id, membershipQuest.id))
         .every((event) => gameState.event_history.some((history) => history.event_id === event.id)));
     const seasonActive = Boolean(membershipQuest && !membershipSeasonDone);
     const latestAchievement = [...(gameState.achievement_history || [])]
@@ -1484,7 +1478,7 @@ export const App: React.FC = () => {
       && progressionEdges.length > 0
       && !hasOutgoingPath(goalBaselineQuest.id),
     );
-    const nextGoals = catalog.quests
+    const nextGoalOptions = catalog.quests
       .filter((quest) => quest.type === 'championship' && quest.id !== goalBaselineQuest?.id)
       .map((quest) => {
         const level = quest.progression_step ?? quest.level ?? 1;
@@ -1505,7 +1499,8 @@ export const App: React.FC = () => {
         || right.level - left.level
         || right.firstPrize - left.firstPrize
         || right.paddockCred - left.paddockCred)
-      .slice(0, seasonActive ? 2 : 3)
+      .slice(0, seasonActive ? 2 : 3);
+    const nextGoals = nextGoalOptions
       .map(({ quest, level, firstPrize, paddockCred, edge }) => {
         const joined = gameState.quest_memberships.some((membership) => membership.quest_id === quest.id);
         const events = catalog.events.filter((event) => event.quest_id === quest.id);
@@ -1549,7 +1544,35 @@ export const App: React.FC = () => {
           detail: 'Current championship objective · finish or win this season before moving on',
         }, ...nextGoals]
       : nextGoals;
-    const openPulseEvent = () => {
+    // celebration: the most recent achievement is a win of the championship
+    // whose season just ended -> celebrate it and point at the next challenge
+    const achievementsByDay = [...(gameState.achievement_history || [])]
+      .sort((left, right) => right.achieved_day - left.achieved_day);
+    let winStreak = 0;
+    for (const entry of achievementsByDay) {
+      if (!entry.win) break;
+      winStreak += 1;
+    }
+    const latestWin = achievementsByDay.find((entry) => entry.win);
+    const celebrating = Boolean(
+      latestWin
+      && goalBaselineQuest
+      && latestWin.championship_id === goalBaselineQuest.id
+      && (membershipSeasonDone || !membershipQuest)
+      && gameState.current_day - latestWin.achieved_day <= 60,
+    );
+    const nextChallenge = celebrating ? nextGoalOptions.find((goal) => goal.edge)?.quest : undefined;
+    const nextChallengeOpener = nextChallenge
+      ? catalog.events
+        .filter((event) => event.quest_id === nextChallenge.id)
+        .sort((left, right) => left.day_of_year - right.day_of_year)[0]
+      : undefined;
+    const pulseClickable = celebrating || Boolean(nextUpcomingEvent);
+    const pulseOpen = () => {
+      if (celebrating) {
+        setTab('championships');
+        return;
+      }
       if (!nextUpcomingEvent) return;
       setPendingOpenEventId(nextUpcomingEvent.event.id);
       setTab('events');
@@ -1559,45 +1582,67 @@ export const App: React.FC = () => {
     <div className="dashboard-grid" style={styles.dashboardGrid}>
       <section
         className="dashboard-career-pulse"
-        style={{ ...styles.careerPulse, ...(nextUpcomingEvent ? styles.careerPulseClickable : {}) }}
-        role={nextUpcomingEvent ? 'button' : undefined}
-        tabIndex={nextUpcomingEvent ? 0 : undefined}
-        aria-label={nextUpcomingEvent ? `Open ${nextUpcomingEvent.event.name}` : undefined}
-        onClick={() => openPulseEvent()}
+        style={{ ...styles.careerPulse, ...(pulseClickable ? styles.careerPulseClickable : {}) }}
+        role={pulseClickable ? 'button' : undefined}
+        tabIndex={pulseClickable ? 0 : undefined}
+        aria-label={celebrating
+          ? 'Review championships'
+          : nextUpcomingEvent ? `Open ${nextUpcomingEvent.event.name}` : undefined}
+        onClick={() => pulseOpen()}
         onKeyDown={(event) => {
-          if (!nextUpcomingEvent) return;
+          if (!pulseClickable) return;
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
-            openPulseEvent();
+            pulseOpen();
           }
         }}
       >
         <div style={styles.pulseHeader}>
           <div>
             <span style={styles.eyebrow}>Career pulse</span>
-            <h2 style={nextUpcomingEvent ? styles.pulseEventTitle : styles.pulseTitle}>
-              {nextUpcomingEvent
-                ? `${nextUpcomingEvent.event.name} is ${nextUpcomingEvent.daysUntil === 0 ? 'today' : `in ${nextUpcomingEvent.daysUntil} day${nextUpcomingEvent.daysUntil === 1 ? '' : 's'}`}`
-                : 'Your next move is yours to choose'}
+            <h2 style={pulseClickable ? styles.pulseEventTitle : styles.pulseTitle}>
+              {celebrating
+                ? 'Championship won — the next challenge awaits'
+                : nextUpcomingEvent
+                  ? `${nextUpcomingEvent.event.name} is ${nextUpcomingEvent.daysUntil === 0 ? 'today' : `in ${nextUpcomingEvent.daysUntil} day${nextUpcomingEvent.daysUntil === 1 ? '' : 's'}`}`
+                  : 'Your next move is yours to choose'}
             </h2>
           </div>
         </div>
         <div style={styles.pulseGrid}>
           <div style={styles.pulseFeature}>
-            {nextUpcomingEvent?.event.image_path && (
-              <DatasetImage
-                path={nextUpcomingEvent.event.image_path}
-                alt=""
-                style={styles.pulseImage}
-              />
-            )}
+            {celebrating
+              ? (nextChallenge?.image_path && (
+                <DatasetImage
+                  path={nextChallenge.image_path}
+                  alt=""
+                  style={styles.pulseImage}
+                />
+              ))
+              : (nextUpcomingEvent?.event.image_path && (
+                <DatasetImage
+                  path={nextUpcomingEvent.event.image_path}
+                  alt=""
+                  style={styles.pulseImage}
+                />
+              ))}
             <div>
               <p style={styles.pulseCopy}>
-                {nextUpcomingEvent
-                  ? `${nextUpcomingEvent.event.tags.split(';').map((tag) => tag.trim()).filter(Boolean).join(' · ')} · Entry ${currency}${nextUpcomingEvent.event.entry_fee.toLocaleString()}`
-                  : 'Browse events, build your reputation, and decide what kind of career this becomes.'}
+                {celebrating
+                  ? (nextChallenge
+                    ? `You just won the ${latestWin?.championship_name || goalBaselineQuest?.name}. Next up: ${nextChallenge.name}.`
+                    : `You just won the ${latestWin?.championship_name || goalBaselineQuest?.name}. Browse the championships and pick where the story goes next.`)
+                  : nextUpcomingEvent
+                    ? `${nextUpcomingEvent.event.tags.split(';').map((tag) => tag.trim()).filter(Boolean).join(' · ')} · Entry ${currency}${nextUpcomingEvent.event.entry_fee.toLocaleString()}`
+                    : 'Browse events, build your reputation, and decide what kind of career this becomes.'}
               </p>
-              {nextUpcomingEvent && (
+              {celebrating && nextChallengeOpener ? (
+                <p style={styles.pulseReward}>
+                  {`Season opener: ${formatCalendarDay(nextChallengeOpener.day_of_year, gameState.days_per_year, catalog.labels.values)}`
+                    + ` — ${nextChallengeOpener.venue_name?.trim() || nextChallengeOpener.name}`
+                    + `${nextChallengeOpener.tags.split(';').map((tag) => tag.trim()).includes('test_day') ? ' (test day)' : ''}`}
+                </p>
+              ) : nextUpcomingEvent && (
                 <p style={styles.pulseReward}>
                   {nextUpcomingEvent.event.reward_pool > 0
                     ? `${getLabel(catalog, 'reward_name', 'Reward')} up to ${currency}${nextUpcomingEvent.event.reward_pool.toLocaleString()}`
@@ -1608,11 +1653,13 @@ export const App: React.FC = () => {
           </div>
           <div style={styles.pulseStatus}>
             <span
-              style={nextUpcomingEvent
-                ? (nextUpcomingEvent.ready ? styles.readyBadge : styles.pulsePreparation)
-                : styles.focusBadge}
+              style={celebrating || !nextUpcomingEvent
+                ? styles.focusBadge
+                : (nextUpcomingEvent.ready ? styles.readyBadge : styles.pulsePreparation)}
             >
-              {nextUpcomingEvent ? (nextUpcomingEvent.ready ? 'Ready to go' : 'Preparation needed') : 'Open career'}
+              {celebrating
+                ? 'New season ahead'
+                : nextUpcomingEvent ? (nextUpcomingEvent.ready ? 'Ready to go' : 'Preparation needed') : 'Open career'}
             </span>
           </div>
         </div>
@@ -1621,16 +1668,24 @@ export const App: React.FC = () => {
         <div>
           <span style={styles.eyebrow}>Momentum</span>
           <h2 style={styles.momentumTitle}>
-            {latestResult
-              ? latestResultSuccessful
-                ? `You just delivered at ${latestResultEvent?.name || 'your last event'}`
-                : `A setback at ${latestResultEvent?.name || 'your last event'} is part of the story`
-              : 'Your career starts with the first result'}
+            {celebrating
+              ? `You won the ${latestWin?.championship_name || goalBaselineQuest?.name}!`
+              : latestResult
+                ? latestResultSuccessful
+                  ? `You just delivered at ${latestResultEvent?.name || 'your last event'}`
+                  : `A setback at ${latestResultEvent?.name || 'your last event'} is part of the story`
+                : 'Your career starts with the first result'}
           </h2>
           <p style={styles.pulseCopy}>
-            {latestResult
-              ? `${latestResult.reward_awarded > 0 ? `+${currency}${latestResult.reward_awarded.toLocaleString()} earned` : 'No reward this time'}${latestResult.charisma_reward_awarded > 0 ? ` · +${latestResult.charisma_reward_awarded} ${getLabel(catalog, 'secondary_reward_name', 'progress')}` : ''}.`
-              : 'Pick an opportunity, take a risk, and give the season something to remember.'}
+            {celebrating
+              ? `That's ${winStreak} championship win${winStreak === 1 ? '' : 's'} in a row`
+                + (latestResult
+                  ? ` · ${latestResult.reward_awarded > 0 ? `+${currency}${latestResult.reward_awarded.toLocaleString()} earned` : 'no reward this time'}`
+                  : '')
+                + '.'
+              : latestResult
+                ? `${latestResult.reward_awarded > 0 ? `+${currency}${latestResult.reward_awarded.toLocaleString()} earned` : 'No reward this time'}${latestResult.charisma_reward_awarded > 0 ? ` · +${latestResult.charisma_reward_awarded} ${getLabel(catalog, 'secondary_reward_name', 'progress')}` : ''}.`
+                : 'Pick an opportunity, take a risk, and give the season something to remember.'}
           </p>
         </div>
         <div style={styles.momentumStats}>
@@ -4038,7 +4093,7 @@ export const App: React.FC = () => {
             };
             recordedResults.forEach((result) => {
               const event = races.find((candidate) => candidate.id === result.event_id);
-              if (!event || !roundAwardsPoints(event.id, quest.id)) return;
+              if (!event || !roundAwardsPoints(catalog, event.id, quest.id)) return;
               const playerName = player.name?.trim() || 'You';
               if (result.player_position > 0) {
                 addPoints(playerName, event, result.player_position, result.pole_position);
@@ -4264,9 +4319,15 @@ export const App: React.FC = () => {
               onClick={() => setSelectedDetail({
                 title: quest.name,
                 questId: quest.id,
-                descriptionPath: quest.description_html,
+                descriptionPath: '',
+                hideDescription: true,
                 imagePath: quest.image_path,
-                body: <QuestPlanChecklist questId={quest.id} currency={currency} />,
+                body: (
+                  <>
+                    <ChampionshipSummary questId={quest.id} catalog={catalog} daysPerYear={gameState.days_per_year} />
+                    <QuestPlanChecklist questId={quest.id} currency={currency} />
+                  </>
+                ),
                 footer: (
                   <>
                     <span>{progressText}</span>
@@ -4336,9 +4397,15 @@ export const App: React.FC = () => {
                   setSelectedDetail({
                     title: quest.name,
                     questId: quest.id,
-                    descriptionPath: quest.description_html,
+                    descriptionPath: '',
+                    hideDescription: true,
                     imagePath: quest.image_path,
-                    body: <QuestPlanChecklist questId={quest.id} currency={currency} />,
+                    body: (
+                      <>
+                        <ChampionshipSummary questId={quest.id} catalog={catalog} daysPerYear={gameState.days_per_year} />
+                        <QuestPlanChecklist questId={quest.id} currency={currency} />
+                      </>
+                    ),
                     footer: <span>{progressText}</span>,
                   });
                 }}
@@ -5249,7 +5316,84 @@ const QuestPlanChecklist: React.FC<{ questId: string; currency: string }> = ({ q
   );
 };
 
+// engine mirror: a championship round scores points unless points_awarded opts out
+const roundAwardsPoints = (
+  catalog: GameCatalog,
+  eventId: string,
+  questId?: string,
+) => {
+  const round = catalog.championship_rounds?.find((entry) =>
+    entry.event_id === eventId && (!questId || entry.championship_id === questId));
+  if (!round) return true;
+  return !['', 'no', 'false', '0', 'n'].includes(round.points_awarded.trim().toLowerCase());
+};
+
+const ordinalSuffix = (value: number): string => {
+  const remainder100 = value % 100;
+  if (remainder100 >= 11 && remainder100 <= 13) return `${value}th`;
+  switch (value % 10) {
+    case 1: return `${value}st`;
+    case 2: return `${value}nd`;
+    case 3: return `${value}rd`;
+    default: return `${value}th`;
+  }
+};
+
+// simple championship brief shown instead of the long description page:
+// licence requirement, points per race, and the day-by-track schedule
+const ChampionshipSummary: React.FC<{
+  questId: string;
+  catalog: GameCatalog;
+  daysPerYear: number;
+}> = ({ questId, catalog, daysPerYear }) => {
+  const quest = catalog.quests.find((entry) => entry.id === questId);
+  if (!quest) return null;
+  const events = catalog.events
+    .filter((event) => event.quest_id === questId)
+    .sort((left, right) => left.day_of_year - right.day_of_year);
+  const scoring = events.filter((event) => roundAwardsPoints(catalog, event.id, questId));
+  const maximumPoints = quest.success_points > 0 ? quest.success_points : Math.max(1, scoring.length);
+  const scoringPlaces = scoring.reduce((highest, event) => {
+    const places = event.position_rewards.split(';')
+      .map((entry) => Number(entry.split(':')[0]?.trim()))
+      .filter((value) => Number.isInteger(value) && value > 0);
+    return Math.max(highest, places.length > 0 ? Math.max(...places) : 1);
+  }, 1);
+  const pointsLine = Array.from({ length: scoringPlaces }, (_, index) => index + 1)
+    .map((position) => `${ordinalSuffix(position)}: ${Math.max(1, maximumPoints - position + 1)}`)
+    .join(' · ');
+  const licence = catalog.objects.find((object) => object.id === quest.required_license_id);
+  return (
+    <div style={styles.championshipBrief}>
+      <h3 style={styles.championshipBriefTitle}>Championship brief</h3>
+      <p style={styles.championshipBriefRow}>
+        <strong>Licence:</strong> {licence?.name?.trim() || 'none required'}
+      </p>
+      <p style={styles.championshipBriefRow}>
+        <strong>Points per race:</strong> {pointsLine}
+        {quest.pole_points && quest.pole_points > 0 ? ` · pole: ${quest.pole_points}` : ''}
+        <span style={styles.championshipBriefNote}> · test days and preludes do not score</span>
+      </p>
+      <p style={styles.championshipBriefRow}><strong>Schedule:</strong></p>
+      <ul style={styles.championshipBriefSchedule}>
+        {events.map((event) => (
+          <li key={event.id}>
+            {`${formatCalendarDay(event.day_of_year, daysPerYear, catalog.labels.values)}`
+              + ` — ${event.venue_name?.trim() || event.name}`
+              + `${event.tags.split(';').map((tag) => tag.trim()).includes('test_day') ? ' (test day)' : ''}`}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
 const styles: Record<string, React.CSSProperties> = {
+  championshipBrief: { display: 'grid', gap: '0.35rem', padding: '0.9rem 1rem', border: '1px solid var(--surface-border)', borderRadius: 10, background: 'var(--surface-background)' },
+  championshipBriefTitle: { margin: 0, fontSize: '1rem', textTransform: 'uppercase', letterSpacing: '0.06em' },
+  championshipBriefRow: { margin: 0 },
+  championshipBriefNote: { color: 'var(--subtle-text)' },
+  championshipBriefSchedule: { margin: 0, paddingLeft: '1.2rem' },
   questPlan: { display: 'grid', gap: '0.5rem', padding: '0.9rem 1rem', border: '1px solid var(--surface-border)', borderRadius: 10, background: 'var(--surface-background)' },
   questPlanTitle: { margin: 0 },
   questPlanReady: { margin: 0, color: 'var(--success-text)', fontWeight: 700 },
