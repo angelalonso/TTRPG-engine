@@ -322,7 +322,7 @@ rl-smoke: rl-build
 # ==============================================================================
 
 # Build Linux release bundle (.AppImage, .deb, .rpm)
-build-linux:
+build-linux: dataset-check
 	@echo "--> Compiling release bundle for Linux..."
 	$(TAURI) build --target x86_64-unknown-linux-gnu
 	@echo "--> Moving Linux packages to main directory..."
@@ -348,7 +348,7 @@ prepare-windows-webview2:
 		cp -R "$$runtime_source"/. "$(WINDOWS_WEBVIEW2_DIR)/"
 	@test -f "$(WINDOWS_WEBVIEW2_DIR)/msedgewebview2.exe" || { echo "ERROR: WebView2 runtime extraction did not produce msedgewebview2.exe." >&2; exit 1; }
 
-build-windows: setup-windows prepare-windows-webview2
+build-windows: dataset-check setup-windows prepare-windows-webview2
 	@echo "--> Compiling Windows release..."
 	@if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then \
 		echo "ERROR: x86_64-w64-mingw32-gcc is required for Windows GNU cross-compilation." >&2; \
@@ -412,15 +412,17 @@ setup-android:
 	fi
 
 # Build Android package (.apk / .aab)
-build-android: setup-android
+build-android: dataset-check setup-android
 	@echo "--> Compiling build for Android..."
 	$(TAURI) android build
 	@echo "--> Moving Android APK/AAB outputs to main directory..."
 	@find $(TAURI_DIR)/gen/android/app/build/outputs -type f \( -name "*.apk" -o -name "*.aab" \) -exec cp {} . \; 2>/dev/null || true
 	@echo "--> Android binary ready in main folder!"
 
-# Build native standalone executable (no packaging/bundling)
-build-desktop: frontend-deps
+# Build native standalone executable (no packaging/bundling).
+# The dataset is validated first so its warnings surface on every build and
+# dataset errors stop the build before the long compile.
+build-desktop: dataset-check frontend-deps
 	@echo "--> Compiling standalone executable..."
 	CARGO_TARGET_DIR="$(CARGO_TARGET_DIR)" $(TAURI) build --no-bundle
 	@echo "--> Copying executable to main directory..."
