@@ -1428,15 +1428,26 @@ export const App: React.FC = () => {
   const renderDashboard = () => {
     const currentMembership = [...gameState.quest_memberships]
       .sort((left, right) => right.joined_day - left.joined_day)[0];
+    const membershipQuest = currentMembership
+      ? catalog.quests.find((quest) => quest.id === currentMembership.quest_id)
+      : undefined;
+    // a championship whose scoring rounds have all been run is finished: the
+    // player is between seasons until they enrol somewhere new, so the
+    // progression goals lead instead of the old "complete X" objective
+    const membershipSeasonDone = Boolean(membershipQuest
+      && catalog.events
+        .filter((event) => event.quest_id === membershipQuest.id)
+        .filter((event) => roundAwardsPoints(event.id, membershipQuest.id))
+        .every((event) => gameState.event_history.some((history) => history.event_id === event.id)));
+    const seasonActive = Boolean(membershipQuest && !membershipSeasonDone);
     const latestAchievement = [...(gameState.achievement_history || [])]
       .sort((left, right) => right.achieved_day - left.achieved_day)[0];
-    const goalBaselineQuest = currentMembership
-      ? catalog.quests.find((quest) => quest.id === currentMembership.quest_id)
-      : latestAchievement
+    const goalBaselineQuest = membershipQuest
+      || (latestAchievement
         ? catalog.quests.find((quest) => quest.id === latestAchievement.championship_id)
         : latestChampionshipEvent
           ? catalog.quests.find((quest) => quest.id === latestChampionshipEvent.quest_id)
-          : undefined;
+          : undefined);
     const baselineLevel = goalBaselineQuest?.progression_step ?? goalBaselineQuest?.level ?? 0;
     const baselineFirstPrize = goalBaselineQuest ? questFirstPrize(goalBaselineQuest.id) : 0;
     const baselinePaddockCred = goalBaselineQuest ? questPaddockCred(goalBaselineQuest.id) : 0;
@@ -1494,7 +1505,7 @@ export const App: React.FC = () => {
         || right.level - left.level
         || right.firstPrize - left.firstPrize
         || right.paddockCred - left.paddockCred)
-      .slice(0, currentMembership ? 2 : 3)
+      .slice(0, seasonActive ? 2 : 3)
       .map(({ quest, level, firstPrize, paddockCred, edge }) => {
         const joined = gameState.quest_memberships.some((membership) => membership.quest_id === quest.id);
         const events = catalog.events.filter((event) => event.quest_id === quest.id);
@@ -1531,7 +1542,7 @@ export const App: React.FC = () => {
            detail: `${lateralNote}${edgeRequirement ? `${edgeRequirement} · ` : ''}${metrics}`,
         };
       });
-    const careerGoals = currentMembership && goalBaselineQuest
+    const careerGoals = seasonActive && goalBaselineQuest
       ? [{
           id: `current:${goalBaselineQuest.id}`,
           title: `Complete ${goalBaselineQuest.name}`,
