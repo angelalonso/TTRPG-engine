@@ -23,7 +23,10 @@ build_windows:
   stage: build
   image: rust:latest
   before_script:
-    - apt-get update && apt-get install -y mingw-w64 cabextract zip curl nodejs npm
+    # the validator (dataset-check) builds the engine for the host, which
+    # links the Tauri Linux stack (gdk/webkit) - the system libraries must be
+    # present for pkg-config to find them
+    - apt-get update && apt-get install -y mingw-w64 cabextract zip curl nodejs npm pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev build-essential
     - rustup target add x86_64-pc-windows-gnu
     - npm ci
   script:
