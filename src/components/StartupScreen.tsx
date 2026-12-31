@@ -178,7 +178,7 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
   const createGame = async () => {
     const name = playerName.trim();
     if (!selectedDataset) {
-      setError('Choose a dataset before starting a new game.');
+      setError('Set a dataset in Settings before starting a new game.');
       return;
     }
     if (!name) {
@@ -291,41 +291,6 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
                 </button>
               )}
             </label>
-            <h2>Choose a dataset</h2>
-            <div style={styles.datasetList}>
-              {datasets.map((path) => (
-                <div key={path} style={styles.datasetRow}>
-                  <button
-                    className={`startup-choice dataset-choice${path === selectedDataset ? ' dataset-choice-selected' : ''}`}
-                    style={path === selectedDataset ? styles.datasetSelected : styles.dataset}
-                    onClick={() => chooseNewDataset(path)}
-                    disabled={loading}
-                  >
-                    {path}
-                  </button>
-                  <button
-                    className="startup-choice danger-ghost"
-                    type="button"
-                    style={styles.removeDataset}
-                    onClick={() => {
-                      forgetDatasetPath(path);
-                      setDatasets((current) => {
-                        const next = current.filter((entry) => entry !== path);
-                        if (selectedDataset === path) setSelectedDataset(next[0] || '');
-                        return next;
-                      });
-                    }}
-                    disabled={loading}
-                    aria-label={`Remove ${path} from the dataset list`}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-            </div>
-            <button className="startup-choice" style={styles.secondaryButton} onClick={() => void addDataset()} disabled={loading}>
-              Add dataset from file browser
-            </button>
             <div style={styles.newGameActions}>
               <button className="startup-choice danger-ghost" style={styles.secondaryButton} onClick={() => setMode('menu')} disabled={loading}>
                 Back
@@ -381,7 +346,18 @@ export const StartupScreen: React.FC<StartupScreenProps> = ({ onStarted, onEdito
             onClick={(event) => event.stopPropagation()}
           >
             <h2 style={{ textAlign: 'center' }}>Settings</h2>
+            <p style={styles.settingsDataset} title={selectedDataset || undefined}>
+              Dataset: {selectedDataset || 'none set'}
+            </p>
             <div style={styles.settingsActions}>
+              <button
+                className="startup-choice"
+                style={styles.secondaryButton}
+                onClick={() => void addDataset()}
+                disabled={loading}
+              >
+                Set dataset folder
+              </button>
               <button
                 className="danger-ghost"
                 style={styles.secondaryButton}
@@ -460,10 +436,8 @@ const styles: Record<string, React.CSSProperties> = {
   choice: { minHeight: 58, padding: '1rem', border: '1px solid var(--control-border)', borderRadius: '10px', background: 'var(--control-background)', color: 'var(--primary-text)', cursor: 'pointer', fontSize: '1.05rem', fontWeight: 700 },
   newGame: { display: 'grid', gap: '0.75rem', marginTop: '1.5rem' },
   datasetList: { display: 'grid', gap: '0.5rem', maxHeight: 220, overflowY: 'auto' },
-  datasetRow: { display: 'flex', gap: '0.5rem', alignItems: 'center' },
   dataset: { padding: '0.75rem', textAlign: 'left', cursor: 'pointer' },
   datasetSelected: { padding: '0.75rem', textAlign: 'left', cursor: 'pointer', border: '2px solid var(--primary-accent)' },
-  removeDataset: { padding: '0.35rem 0.5rem', cursor: 'pointer', color: 'var(--danger-text)' },
   nameField: { display: 'grid', gap: '0.4rem' },
   nameLabel: { fontWeight: 700, fontSize: '1.1rem' },
   nameInput: { height: '3.5rem', padding: '0.5rem 0.65rem', boxSizing: 'border-box' },
@@ -474,6 +448,7 @@ const styles: Record<string, React.CSSProperties> = {
   profilePreview: { width: 140, height: 140, objectFit: 'cover', borderRadius: '10px', border: '1px solid var(--surface-border)' },
   settingsOverlay: { position: 'fixed', inset: 0, zIndex: 2200, display: 'grid', placeItems: 'center', padding: '1rem', background: 'var(--modal-overlay)' },
   settingsModal: { width: 'min(420px, 94vw)', padding: '1.5rem', background: 'var(--surface-background)', border: '1px solid var(--control-border)', borderRadius: '10px', color: 'var(--primary-text)' },
+  settingsDataset: { margin: '0.9rem 0 0', color: 'var(--muted-text)', fontSize: '0.9rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   settingsActions: { display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem' },
   error: { background: 'var(--error-background)', border: '1px solid var(--error-border)', borderRadius: '8px', padding: '0.75rem', color: 'var(--error-light-text)' },
 };
