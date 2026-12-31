@@ -8,7 +8,7 @@ ROOT = Path(__file__).parents[1]
 
 class RequestedEventBehaviorTests(unittest.TestCase):
     def test_social_events_have_no_object_requirements_or_random_results(self):
-        with (ROOT / "gtr2career/events.csv").open(newline="", encoding="utf-8") as handle:
+        with (ROOT / "brokefast/events.csv").open(newline="", encoding="utf-8") as handle:
             events = list(csv.DictReader(handle))
         social = [row for row in events if "social" in row["tags"].split(";")]
         self.assertTrue(social)
@@ -17,15 +17,15 @@ class RequestedEventBehaviorTests(unittest.TestCase):
             expected_objects = "honda_civic_cup_eg9" if event["id"] == "honda_civic_enthusiasts_meet" else ""
             self.assertEqual(event["required_object_ids"], expected_objects)
 
-        with (ROOT / "gtr2career/event_results.csv").open(newline="", encoding="utf-8") as handle:
+        with (ROOT / "brokefast/event_results.csv").open(newline="", encoding="utf-8") as handle:
             results = list(csv.DictReader(handle))
         self.assertFalse(any("social" in row["event_tags"].split(";") for row in results))
 
     def test_race_entry_and_result_ui_contracts_are_wired(self):
-        with (ROOT / "gtr2career/events.csv").open(newline="", encoding="utf-8") as handle:
+        with (ROOT / "brokefast/events.csv").open(newline="", encoding="utf-8") as handle:
             race_events = [row for row in csv.DictReader(handle) if "race" in row["tags"].split(";")]
         for event in race_events:
-            page = ROOT / "gtr2career/html" / f"{event['id']}_gtr2.html"
+            page = ROOT / "brokefast/html" / f"{event['id']}_gtr2.html"
             self.assertTrue(page.is_file())
             text = page.read_text(encoding="utf-8")
             self.assertIn("GTR2 instructions for most fidelity", text)

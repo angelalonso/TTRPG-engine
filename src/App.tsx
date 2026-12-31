@@ -714,7 +714,7 @@ export const App: React.FC = () => {
   const applyLoadedState = async (state: GameState, showIntro = false) => {
     const datasetPath = typeof state.dataset_path === 'string' && state.dataset_path.trim()
       ? state.dataset_path
-      : 'gtr2career';
+      : 'brokefast';
     const stateWithDatasetPath = { ...state, dataset_path: datasetPath };
     rememberDatasetPath(datasetPath);
     if (showIntro) {
@@ -1380,7 +1380,7 @@ export const App: React.FC = () => {
 
   const openSaveModal = async (mode: 'save' | 'load') => {
     try {
-      setSaveSlots(await listSaveSlots(gameState?.dataset_path || './gtr2career'));
+      setSaveSlots(await listSaveSlots(gameState?.dataset_path || './brokefast'));
       setSaveModal(mode);
     } catch (error) {
       showMessage(String(error));

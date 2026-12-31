@@ -2,7 +2,7 @@
 
 There are two layers of colour configuration:
 
-1. **Dataset theme colours** in `gtr2career/colors.csv`. These become CSS
+1. **Dataset theme colours** in `brokefast/colors.csv`. These become CSS
    variables such as `--primary-accent` and `--link-text` at runtime.
 2. **Interaction colours** in `public/plugin.css` under `:root`. These control
    hover states and other behaviours that are not part of the dataset theme.
@@ -43,7 +43,7 @@ transparent background and border with `--blue-ghost-text` at rest, then the
 
 ## Dataset theme tokens
 
-The active dataset supplies these through `gtr2career/colors.csv`. The app maps
+The active dataset supplies these through `brokefast/colors.csv`. The app maps
 each `element_id` to `--element-id` on `document.documentElement`.
 
 | Theme token | Current value | Main use |

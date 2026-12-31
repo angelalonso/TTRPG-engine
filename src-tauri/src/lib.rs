@@ -123,7 +123,7 @@ fn default_popup_categories() -> Vec<String> {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            dataset_path: "gtr2career".to_string(),
+            dataset_path: "brokefast".to_string(),
             fullscreen: false,
             window_width: 1440,
             window_height: 900,
@@ -1327,12 +1327,12 @@ fn run_race_results_plugin_with_file(
             .map_err(|error| format!("Declared plugin returned an invalid race result: {error}"));
     }
     let configured_path = std::env::var("TTRPG_RACE_RESULTS_PLUGIN")
-        .unwrap_or_else(|_| "gtr2career/plugins/race_results.py".into());
+        .unwrap_or_else(|_| "brokefast/plugins/race_results.py".into());
     let configured_path = PathBuf::from(configured_path);
     let plugin_path = if configured_path.exists() {
         configured_path
     } else {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../gtr2career/plugins/race_results.py")
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../brokefast/plugins/race_results.py")
     };
     if !plugin_path.is_file() {
         return Err(format!(
@@ -3410,15 +3410,15 @@ fn default_dataset_dialog_path() -> String {
 
     for candidate in candidates {
         for directory in candidate.ancestors() {
-            if directory.join("gtr2career").is_dir() {
-                return directory.join("gtr2career").to_string_lossy().into_owned();
+            if directory.join("brokefast").is_dir() {
+                return directory.join("brokefast").to_string_lossy().into_owned();
             }
         }
     }
 
     std::env::current_dir()
         .map(|directory| {
-            let dataset = directory.join("gtr2career");
+            let dataset = directory.join("brokefast");
             if dataset.is_dir() {
                 dataset.to_string_lossy().into_owned()
             } else {
@@ -3899,8 +3899,8 @@ fn adjust_characteristic(game: &mut GameState, id: &str, amount: f64) {
     let role_id = resource_id(game, id).to_string();
     let amount = if normalized(&role_id) == "xp"
         && amount > 0.0
-        && (game.dataset_path.ends_with("/gtr2career")
-            || game.dataset_path.ends_with("\\gtr2career"))
+        && (game.dataset_path.ends_with("/brokefast")
+            || game.dataset_path.ends_with("\\brokefast"))
     {
         (amount * 0.75).ceil()
     } else {
@@ -4510,7 +4510,7 @@ fn round_up_to_integer(value: f64) -> f64 {
 }
 
 fn round_calculated_value(game: &GameState, value: f64) -> f64 {
-    if game.dataset_path.ends_with("/gtr2career") || game.dataset_path.ends_with("\\gtr2career") {
+    if game.dataset_path.ends_with("/brokefast") || game.dataset_path.ends_with("\\brokefast") {
         round_up_to_five(value)
     } else {
         value
@@ -5722,7 +5722,7 @@ fn event_tags(event: &EventData) -> Vec<String> {
 }
 
 fn create_initial_state() -> GameState {
-    let dataset_path = std::env::var("DATASET_PATH").unwrap_or_else(|_| "gtr2career".to_string());
+    let dataset_path = std::env::var("DATASET_PATH").unwrap_or_else(|_| "brokefast".to_string());
     // The startup screen does not need a catalog. Loading it here caused the
     // default dataset to be parsed again when the user started a new game.
     let catalog = GameCatalog::default();
@@ -10839,7 +10839,7 @@ fn run_quiz_plugin(
 #[tauri::command]
 fn corner_timing_scenario() -> Result<String, String> {
     let plugin_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../gtr2career/plugins/corner_timing_game.py");
+        .join("../brokefast/plugins/corner_timing_game.py");
     if !plugin_path.is_file() {
         return Err(format!(
             "Corner timing plugin was not found at '{}'.",
@@ -10872,7 +10872,7 @@ fn run_corner_timing_page(mode: Option<String>) -> Result<String, String> {
     // hub embeds it in an iframe so the player gets the full tuned game and
     // the app keeps the levels separate.
     let plugin_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../gtr2career/plugins/corner_timing_game.py");
+        .join("../brokefast/plugins/corner_timing_game.py");
     if !plugin_path.is_file() {
         return Err(format!(
             "Corner timing plugin was not found at '{}'.",
@@ -17077,8 +17077,8 @@ fn embed_description_assets(
             .parent()
             .unwrap_or(dataset_base)
             .join(&source);
-        let asset_path = if source.starts_with("gtr2career/") {
-            dataset_base.join(source.trim_start_matches("gtr2career/"))
+        let asset_path = if source.starts_with("brokefast/") {
+            dataset_base.join(source.trim_start_matches("brokefast/"))
         } else {
             description_relative
         };
@@ -17375,7 +17375,7 @@ mod tests {
 
     #[test]
     fn progression_alerts_use_stable_ids_and_deduplicate_pending_entries() {
-        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 1);
+        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"), 1);
         queue_progression_alert(
             &mut game,
             "achievement_test",
@@ -17634,7 +17634,7 @@ mod tests {
 
     #[test]
     fn expired_manager_sponsor_offers_are_cleared_before_refresh() {
-        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 1);
+        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"), 1);
         game.player
             .characteristics
             .insert("budget".into(), 10_000.0);
@@ -17652,7 +17652,7 @@ mod tests {
 
     #[test]
     fn blocked_purchase_reports_insufficient_money() {
-        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 1);
+        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"), 1);
         game.player.characteristics.insert("budget".into(), 1.0);
 
         let error = buy_object_for_sim(&mut game, "manager_regional")
@@ -17666,7 +17666,7 @@ mod tests {
 
     #[test]
     fn accepting_the_last_manager_sponsor_offer_starts_a_thirty_day_cooldown() {
-        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 1);
+        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"), 1);
         game.current_day = 20;
         game.manager_sponsor_offer_ids = vec!["act_sponsor_fia_gt".into()];
         game.manager_sponsor_offer_expires_day = 50;
@@ -17680,7 +17680,7 @@ mod tests {
 
     #[test]
     fn championship_test_days_require_their_configured_vehicle() {
-        let game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 1);
+        let game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"), 1);
         let event = game
             .catalog
             .events
@@ -17698,7 +17698,7 @@ mod tests {
 
     #[test]
     fn fiesta_sponsor_activity_is_legal_after_enrollment() {
-        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 1);
+        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"), 1);
         game.player
             .characteristics
             .insert("budget".into(), 10_000.0);
@@ -17732,7 +17732,7 @@ mod tests {
 
     #[test]
     fn deterministic_fiesta_sponsor_resolution_grants_loaned_car() {
-        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 1);
+        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"), 1);
         game.player
             .characteristics
             .insert("budget".into(), 10_000.0);
@@ -17789,7 +17789,7 @@ mod tests {
 
     #[test]
     fn layered_save_restores_owned_definition_and_purchase_price() {
-        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast");
         let mut game = new_game_seeded(dataset_path, 1);
         let definition = game.catalog.objects[0].clone();
         let owned = build_owned_object(&definition, &mut game, false, 0);
@@ -17837,7 +17837,7 @@ mod tests {
 
     #[test]
     fn layered_save_repairs_dynamic_trophy_definition() {
-        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast");
         let mut game = new_game_seeded(dataset_path, 3);
         let mut trophy = game
             .catalog
@@ -17896,7 +17896,7 @@ mod tests {
 
     #[test]
     fn one_time_work_jobs_complete_without_active_quit_state_and_are_stamina_limited() {
-        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast");
         for event_id in [
             "event_staffing_shift",
             "temporary_job",
@@ -17925,7 +17925,7 @@ mod tests {
 
     #[test]
     fn loading_removes_stale_one_time_work_job_active_entries() {
-        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast");
         let mut game = new_game_seeded(dataset_path, 5);
         game.player.active_events.push(ActiveEvent {
             event_id: "small_repair_service".into(),
@@ -17943,7 +17943,7 @@ mod tests {
 
     #[test]
     fn saved_insurance_remains_active_after_overlay_hydration() {
-        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast");
         let mut game = new_game_seeded(dataset_path, 2);
         game.player
             .characteristics
@@ -17983,7 +17983,7 @@ mod tests {
 
     #[test]
     fn cost_transactions_round_fractional_values_up_to_whole_currency() {
-        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast");
         let mut game = new_game_seeded(dataset_path, 3);
         game.player.characteristics.insert("budget".into(), 1_000.0);
         buy_object_for_sim(&mut game, "gloves").expect("gloves should be acquirable");
@@ -18000,7 +18000,7 @@ mod tests {
 
     #[test]
     fn honda_enthusiasts_meet_accepts_only_honda_civic() {
-        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+        let dataset_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast");
         let mut game = new_game_seeded(dataset_path, 4);
         game.current_day = 110;
         game.player
@@ -18063,7 +18063,7 @@ mod tests {
 
     #[test]
     fn snetterton_third_place_uses_the_third_place_purse() {
-        let game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 1);
+        let game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"), 1);
         let event = game
             .catalog
             .events
@@ -18484,7 +18484,7 @@ mod tests {
     }
 
     fn dataset_path() -> &'static str {
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career")
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast")
     }
 
     #[test]
@@ -19795,7 +19795,7 @@ mod tests {
 
     #[test]
     fn copied_angel_save_repairs_hh200_achievement_when_available() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../gtr2career/saves/Angel.db");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../brokefast/saves/Angel.db");
         if !path.exists() {
             return;
         }
@@ -19960,7 +19960,7 @@ mod tests {
 mod artificial_saves {
     use super::*;
 
-    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast");
 
     fn base_game(seed: u64) -> GameState {
         let mut game = new_game_seeded(DATASET, seed);
@@ -20612,7 +20612,7 @@ mod artificial_saves {
 mod manager_view_plugin_tests {
     use super::*;
 
-    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast");
 
     #[test]
     fn manager_view_plugin_renders_every_artificial_save() {
@@ -20876,7 +20876,7 @@ mod manager_view_plugin_tests {
 mod manager_band_tests {
     use super::*;
 
-    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast");
 
     #[test]
     fn national_manager_offers_prioritize_configured_next_steps() {
@@ -21163,7 +21163,7 @@ mod manager_band_tests {
 mod manager_preview_tests {
     use super::*;
 
-    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast");
 
     #[test]
     fn unowned_manager_preview_uses_its_own_coverage() {
@@ -21264,7 +21264,7 @@ mod manager_preview_tests {
 mod manager_scope_tests {
     use super::*;
 
-    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career");
+    const DATASET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast");
 
     #[test]
     fn manager_out_of_band_reach_comes_from_dataset() {

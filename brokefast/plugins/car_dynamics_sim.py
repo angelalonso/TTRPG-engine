@@ -26,11 +26,11 @@ angle growing faster => understeer).
 
 Standalone play opens the HTML5 canvas page in a browser:
 
-    python3 gtr2career/plugins/car_dynamics_sim.py --html --open
+    python3 brokefast/plugins/car_dynamics_sim.py --html --open
 
 Headless driving (for tests / the in-game plugin protocol):
 
-    python3 gtr2career/plugins/car_dynamics_sim.py --simulate throttle=1.0,steer=0.35,duration=8
+    python3 brokefast/plugins/car_dynamics_sim.py --simulate throttle=1.0,steer=0.35,duration=8
 """
 
 from __future__ import annotations

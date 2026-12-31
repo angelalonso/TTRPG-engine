@@ -12,7 +12,7 @@
 
 ## Current state of the working tree
 Modified/staged file:
-- `gtr2career/plugins/corner_timing_game.py`
+- `brokefast/plugins/corner_timing_game.py`
   - `min_arc_offset` added to maneuver metrics.
   - New adaptive line geometry in `reset()` (lead/peak/unwind formulas).
   - `_calibrate()` replaced with continuation/scan/bisection solver from `/tmp/opencode/calibrate_method.py` (grid starts at `bd=1.0`).

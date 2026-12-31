@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 
 
-DATASET = Path(__file__).resolve().parents[1] / "gtr2career"
+DATASET = Path(__file__).resolve().parents[1] / "brokefast"
 APP = Path(__file__).resolve().parents[1] / "src" / "App.tsx"
 EVENT_HTML_PREFIXES = (
     "amateur_",

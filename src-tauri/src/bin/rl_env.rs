@@ -83,7 +83,7 @@ fn run() -> Result<(), String> {
             ));
         }
     }
-    let dataset = argument(&args, "--dataset", "gtr2career");
+    let dataset = argument(&args, "--dataset", "brokefast");
     let goal = argument(&args, "--goal", "charisma>=100");
     let max_days = argument(&args, "--max-days", "7300")
         .parse::<u32>()

@@ -40,7 +40,7 @@ traversal, unknown root files, and minified HTML are rejected.
   "name": "Japanese Progression",
   "version": "1.0",
   "description": "Adds a Japanese car and track progression.",
-  "base_dataset_id": "gtr2career",
+  "base_dataset_id": "brokefast",
   "base_dataset_revision": 1
 }
 ```

@@ -36,7 +36,7 @@ build_windows:
     # the documented way to hand the tag to the release job
     - VERSION=$(node -p "require('./package.json').version")
     - echo "TAG=v${VERSION}-${CI_COMMIT_SHORT_SHA}" >> build.env
-    - 'curl --fail --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file gtr2career_win.zip "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/ttrpg-engine/v${VERSION}-${CI_COMMIT_SHORT_SHA}/gtr2career_win.zip"'
+    - 'curl --fail --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file brokefast_win.zip "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/ttrpg-engine/v${VERSION}-${CI_COMMIT_SHORT_SHA}/brokefast_win.zip"'
   cache:
     key:
       files:
@@ -45,10 +45,10 @@ build_windows:
       - .cargo/
       - .cache/webview2/
   artifacts:
-    name: 'gtr2career_win-$CI_COMMIT_SHORT_SHA'
+    name: 'brokefast_win-$CI_COMMIT_SHORT_SHA'
     expire_in: 7 days
     paths:
-      - gtr2career_win.zip
+      - brokefast_win.zip
     reports:
       dotenv: build.env
 
@@ -61,10 +61,10 @@ publish_release:
   release:
     tag_name: '$TAG'
     ref: '$CI_COMMIT_SHA'
-    name: 'gtr2career $TAG'
+    name: 'brokefast $TAG'
     description: 'Windows build of commit $CI_COMMIT_SHORT_SHA on $CI_COMMIT_REF_NAME.'
     assets:
       links:
-        - name: 'gtr2career_win.zip'
-          url: '${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/ttrpg-engine/$TAG/gtr2career_win.zip'
+        - name: 'brokefast_win.zip'
+          url: '${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/ttrpg-engine/$TAG/brokefast_win.zip'
           link_type: 'package'

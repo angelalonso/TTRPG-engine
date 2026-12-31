@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "gtr2career" / "plugins"))
+sys.path.insert(0, str(Path(__file__).parents[1] / "brokefast" / "plugins"))
 
 import car_dynamics_sim as cds
 
@@ -158,7 +158,7 @@ class CarDynamicsProtocolTests(unittest.TestCase):
     def test_simulate_cli_without_gui_prints_json(self):
         result = json.loads(subprocess.check_output(
             [sys.executable,
-             str(Path(__file__).parents[1] / "gtr2career" / "plugins" / "car_dynamics_sim.py"),
+             str(Path(__file__).parents[1] / "brokefast" / "plugins" / "car_dynamics_sim.py"),
              "--simulate", "1.0,0.35,6"],
             text=True,
         ))
@@ -168,7 +168,7 @@ class CarDynamicsProtocolTests(unittest.TestCase):
     def test_scenario_cli_prints_params(self):
         result = json.loads(subprocess.check_output(
             [sys.executable,
-             str(Path(__file__).parents[1] / "gtr2career" / "plugins" / "car_dynamics_sim.py"),
+             str(Path(__file__).parents[1] / "brokefast" / "plugins" / "car_dynamics_sim.py"),
              "--scenario"],
             text=True,
         ))

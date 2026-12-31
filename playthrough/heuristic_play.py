@@ -28,13 +28,13 @@ def send(process: subprocess.Popen[str], request: dict) -> dict:
 
 
 def dataset_objects() -> dict[str, dict[str, str]]:
-    with (ROOT / "gtr2career" / "objects.csv").open(newline="", encoding="utf-8") as handle:
+    with (ROOT / "brokefast" / "objects.csv").open(newline="", encoding="utf-8") as handle:
         return {row["id"]: row for row in csv.DictReader(handle)}
 
 
 def championship_requirements() -> dict[str, list[str]]:
     requirements: dict[str, list[str]] = {}
-    with (ROOT / "gtr2career" / "events.csv").open(newline="", encoding="utf-8") as handle:
+    with (ROOT / "brokefast" / "events.csv").open(newline="", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
             quest_id = row["quest_id"]
             if not quest_id or "championship" not in row["tags"].split(";"):
@@ -49,7 +49,7 @@ def championship_requirements() -> dict[str, list[str]]:
 
 def championship_ids() -> list[str]:
     ids: list[str] = []
-    with (ROOT / "gtr2career" / "quests.csv").open(newline="", encoding="utf-8") as handle:
+    with (ROOT / "brokefast" / "quests.csv").open(newline="", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
             quest_id = row["id"]
             if row["type"] == "championship" and quest_id not in ids:
@@ -58,7 +58,7 @@ def championship_ids() -> list[str]:
 
 
 def championship_metadata() -> dict[str, dict[str, str]]:
-    with (ROOT / "gtr2career" / "quests.csv").open(newline="", encoding="utf-8") as handle:
+    with (ROOT / "brokefast" / "quests.csv").open(newline="", encoding="utf-8") as handle:
         return {
             row["id"]: row
             for row in csv.DictReader(handle)
@@ -68,7 +68,7 @@ def championship_metadata() -> dict[str, dict[str, str]]:
 
 def championship_first_days() -> dict[str, int]:
     first_days: dict[str, int] = {}
-    with (ROOT / "gtr2career" / "events.csv").open(newline="", encoding="utf-8") as handle:
+    with (ROOT / "brokefast" / "events.csv").open(newline="", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
             quest_id = row["quest_id"]
             if not quest_id or "championship" not in row["tags"].split(";"):
@@ -80,7 +80,7 @@ def championship_first_days() -> dict[str, int]:
 
 def championship_event_days() -> dict[str, list[int]]:
     event_days: dict[str, list[int]] = {}
-    with (ROOT / "gtr2career" / "events.csv").open(newline="", encoding="utf-8") as handle:
+    with (ROOT / "brokefast" / "events.csv").open(newline="", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
             quest_id = row["quest_id"]
             if not quest_id or "championship" not in row["tags"].split(";"):
@@ -420,7 +420,7 @@ def main() -> None:
         raise SystemExit(f"RL bridge not found at {binary}; rerun with --build")
     dataset_revision = next(
         row["value"].strip()
-        for row in csv.DictReader((ROOT / "gtr2career" / "config.csv").open(
+        for row in csv.DictReader((ROOT / "brokefast" / "config.csv").open(
             newline="", encoding="utf-8"
         ))
         if row["variable"].strip() == "dataset_revision"
@@ -436,7 +436,7 @@ def main() -> None:
     process = subprocess.Popen(
         [
             str(binary),
-            "--dataset", "gtr2career",
+            "--dataset", "brokefast",
             "--goal", goal,
             "--max-days", str(args.max_days),
             "--max-steps", str(args.max_steps),

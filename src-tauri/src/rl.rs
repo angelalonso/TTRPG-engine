@@ -1231,7 +1231,7 @@ mod tests {
     };
 
     fn dataset_path() -> &'static str {
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career")
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast")
     }
 
     #[test]

@@ -1,7 +1,7 @@
 # Autonomous playthrough journal
 
 This folder contains reproducible observations from an autonomous playthrough
-of the `gtr2career` dataset. It is intentionally separate from save data and
+of the `brokefast` dataset. It is intentionally separate from save data and
 training artifacts.
 
 The playthrough will cover:
@@ -30,7 +30,7 @@ python3 playthrough/heuristic_play.py \
 ```
 
 `all-championships` is expanded from the championship events currently
-configured in `gtr2career/events.csv`. To run a different experiment, change
+configured in `brokefast/events.csv`. To run a different experiment, change
 the seed, limits, goal, and output path. The script records the resolved goal,
 dataset revision, current git build, action catalogue version, and full
 step trace. The same `src-tauri/target/release/rl_env` binary can be driven by

@@ -1017,7 +1017,7 @@ mod tests {
 
     #[test]
     fn accident_bill_threshold_uses_the_safety_risk_reason() {
-        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 7);
+        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"), 7);
         game.player
             .characteristics
             .insert("budget".into(), 1_000_000.0);
@@ -1050,7 +1050,7 @@ mod tests {
 
     #[test]
     fn championship_join_reports_when_the_current_season_has_no_future_event() {
-        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 1);
+        let mut game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"), 1);
         game.current_day = 350;
         let eligibility = quest_join_eligibility(&game, "fiesta_st_cup");
         assert!(!eligibility.can_join);
@@ -1068,7 +1068,7 @@ mod tests {
 
     #[test]
     fn championship_calendar_boundaries_preserve_next_year_planning_without_membership() {
-        let game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 1);
+        let game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"), 1);
         let championship_ids = game
             .catalog
             .quests
@@ -1135,7 +1135,7 @@ mod tests {
 
     #[test]
     fn dataset_preparation_groups_include_dependencies_and_report_funding_separately() {
-        let game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"), 42);
+        let game = new_game_seeded(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"), 42);
         let before = serde_json::to_value(&game).unwrap();
         let plan = quest_entry_plan(&game, "honda_civic_championship").unwrap();
         let option = plan.events[0]

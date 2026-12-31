@@ -65,10 +65,10 @@ def referenced_names() -> set[str]:
         names.add(f"{base}.jpeg")
         names.add(f"thumb_{base}.jpeg")
 
-    objects = table_rows(ROOT / "gtr2career/objects.csv")
-    events = table_rows(ROOT / "gtr2career/events.csv")
-    quests = table_rows(ROOT / "gtr2career/quests.csv")
-    config = table_rows(ROOT / "gtr2career/config.csv")
+    objects = table_rows(ROOT / "brokefast/objects.csv")
+    events = table_rows(ROOT / "brokefast/events.csv")
+    quests = table_rows(ROOT / "brokefast/quests.csv")
+    config = table_rows(ROOT / "brokefast/config.csv")
 
     for row in objects:
         path = row.get("image_path", "").strip()
@@ -99,7 +99,7 @@ def referenced_names() -> set[str]:
             names.add(asset_name(value))
 
     names.update({
-        "race_driver_grey.jpeg", "gtr2career_1.gif", "gtr2career_2.gif",
+        "race_driver_grey.jpeg", "brokefast_1.gif", "brokefast_2.gif",
         "pause.svg", "normal.svg", "fast.svg", "fastest.svg", "save.svg",
         "load.svg", "settings.svg",
     })
@@ -112,7 +112,7 @@ def referenced_names() -> set[str]:
 
 def unused_images(names: set[str]) -> list[Path]:
     unused = []
-    for directory in (ROOT / "gtr2career/img", ROOT / "img"):
+    for directory in (ROOT / "brokefast/img", ROOT / "img"):
         for path in directory.rglob("*"):
             if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES and path.name not in names:
                 unused.append(path)

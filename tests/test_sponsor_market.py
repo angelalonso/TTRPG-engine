@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).parents[1]
-sys.path.insert(0, str(ROOT / "gtr2career" / "plugins"))
+sys.path.insert(0, str(ROOT / "brokefast" / "plugins"))
 
 from sponsor_market import (
     SponsorMarket,
@@ -15,7 +15,7 @@ from sponsor_market import (
 class SponsorMarketTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.market = SponsorMarket(str(ROOT / "gtr2career"))
+        cls.market = SponsorMarket(str(ROOT / "brokefast"))
 
     def test_visibility_calculates_from_event_data(self):
         event = self.market.events["hh300_championship_round_1"]

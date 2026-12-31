@@ -17,7 +17,7 @@ machine consuming stdout as JSON. The Rust host mirrors plugin stderr with a
 For a verbose standalone trace:
 
 ```sh
-TTRPG_LOG_DEST=stdout python3 gtr2career/plugins/race_results.py
+TTRPG_LOG_DEST=stdout python3 brokefast/plugins/race_results.py
 ```
 
 ## Requirements
@@ -30,10 +30,10 @@ python3 --version
 
 The default commands use:
 
-- plugin: `gtr2career/plugins/sponsor_negotiator.py`
-- race-results plugin: `gtr2career/plugins/race_results.py`
-- sponsor data: `gtr2career/sponsors.csv`
-- dataset directory: `gtr2career`
+- plugin: `brokefast/plugins/sponsor_negotiator.py`
+- race-results plugin: `brokefast/plugins/race_results.py`
+- sponsor data: `brokefast/sponsors.csv`
+- dataset directory: `brokefast`
 
 Standalone runs should provide the player's highest owned licence level with
 `--license-level`. The game host supplies this automatically; for a fully
@@ -44,7 +44,7 @@ unlocked standalone test use `--license-level 7`.
 Start a cold call with no manager:
 
 ```sh
-python3 gtr2career/plugins/sponsor_negotiator.py --json --dataset-path gtr2career --race-tier local --scope race --results 60 --podiums 3 --wins 1 --seed 42
+python3 brokefast/plugins/sponsor_negotiator.py --json --dataset-path brokefast --race-tier local --scope race --results 60 --podiums 3 --wins 1 --seed 42
 ```
 
 The first JSON line is the matchmaking state. It includes the available
@@ -80,8 +80,8 @@ immediately or terminate with a charisma penalty.
 For a visual smoke test, run:
 
 ```sh
-python3 gtr2career/plugins/sponsor_negotiator.py \
-  --dataset-path gtr2career --race-tier local --scope race \
+python3 brokefast/plugins/sponsor_negotiator.py \
+  --dataset-path brokefast --race-tier local --scope race \
   --results 60 --podiums 3 --wins 1 --poles 1
 ```
 
@@ -97,9 +97,9 @@ regional sponsors, National UK reaches national sponsors, and International
 reaches world sponsors:
 
 ```sh
-python3 gtr2career/plugins/sponsor_negotiator.py \
+python3 brokefast/plugins/sponsor_negotiator.py \
   --json \
-  --dataset-path gtr2career \
+  --dataset-path brokefast \
   --has-agent \
   --agent-level 3 \
   --race-tier national \
@@ -195,8 +195,8 @@ python3 tools/sponsor_bulk_test.py \
 To test a selected sponsor, a counteroffer, and the ZOPA logic manually:
 
 ```sh
-python3 gtr2career/plugins/sponsor_negotiator.py \
-  --json --dataset-path gtr2career --sponsor local_repairmen \
+python3 brokefast/plugins/sponsor_negotiator.py \
+  --json --dataset-path brokefast --sponsor local_repairmen \
   --race-tier local --scope championship --results 80 \
   --podiums 8 --wins 4 --championships-won 1 --poles 3 --seed 42 <<'EOF'
 {"action_id":"counter_proposal","proposal":{"initial_money":12000,"monthly_payment":1200,"maintenance":true,"entry_fees":true,"gear":true,"car":false,"result_bonus":1500,"dnf_penalty":500}}
@@ -219,7 +219,7 @@ Compile-check both the plugin and the bulk harness:
 
 ```sh
 python3 -m py_compile \
-  gtr2career/plugins/sponsor_negotiator.py \
+  brokefast/plugins/sponsor_negotiator.py \
   tools/sponsor_bulk_test.py
 ```
 

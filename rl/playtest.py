@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from gtr2career_env import Gtr2CareerEnv
+from brokefast_env import Gtr2CareerEnv
 from workflow import add_environment_arguments, check_model_contract, environment_config, positive_int
 from translate_playtest import action_name
 

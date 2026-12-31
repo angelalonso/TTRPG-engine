@@ -1,7 +1,7 @@
 # GUI requirements and current state
 
 This document describes the current user interface and the boundary between
-the reusable program and the active `gtr2career/` dataset.
+the reusable program and the active `brokefast/` dataset.
 
 The program supplies the screens, controls, interaction patterns, validation,
 loading states, error handling, modal behavior, and generic rendering logic.
@@ -10,7 +10,7 @@ categories, colors, calendar labels, requirements, and the content displayed
 by those screens.
 
 The interface must remain usable with another dataset. Racing-specific names
-and assumptions belong in `gtr2career/`, not in the generic React components.
+and assumptions belong in `brokefast/`, not in the generic React components.
 
 ## 1. Startup and dataset selection
 
@@ -44,7 +44,7 @@ The startup screen provides up to five choices in this order:
      ordinary buttons use the same interaction hover tokens as the main
      startup screen.
    - Validates the save's dataset identity before loading. The current
-     `gtr2career` dataset revision is **1**, the public baseline. Legacy saves
+     `brokefast` dataset revision is **1**, the public baseline. Legacy saves
      without a revision number are adopted by that baseline. Pre-baseline saves
      must be converted once with
      `tools/convert_save_to_dataset_baseline.py`; the tool preserves the
@@ -120,8 +120,8 @@ gradient (`--app-background-gradient`) rather than a separate flat overlay
 colour.
 
 After the welcome card the intro plays three story slides, each with a GIF and
-a caption, in order: `gtr2career_0.gif` ("Your parents aren't billionaires…
-"), `gtr2career_1.gif` ("…back to square one…"), and `gtr2career_2.gif`
+a caption, in order: `brokefast_0.gif` ("Your parents aren't billionaires…
+"), `brokefast_1.gif` ("…back to square one…"), and `brokefast_2.gif`
 ("Step 1: get a car. Step 2: drive it"). Continue and Skip buttons appear on
 every story slide, and Escape closes the intro from anywhere.
 
@@ -188,7 +188,7 @@ when focus is not inside a text input or other editable field.
 ### 3.1 Visual theme and intro imagery
 
 The selected dataset supplies the GUI theme tokens. For the active
-`gtr2career/` dataset, controls use the same visual language as the top-right
+`brokefast/` dataset, controls use the same visual language as the top-right
 icon buttons: graphite/grey surfaces and borders, cream/tan highlights, and
 muted red primary and danger actions. Red remains visually distinct for
 primary actions, errors, and danger states rather than being replaced by
@@ -583,7 +583,7 @@ Event details distinguish between:
   entry.
 
 Dataset-configured vehicle requirements are shown exactly as defined. The
-`gtr2career` Honda Civic Enthusiasts Meet accepts only a Honda Civic.
+`brokefast` Honda Civic Enthusiasts Meet accepts only a Honda Civic.
 
 The UI reports unmet requirements such as:
 
@@ -614,7 +614,7 @@ top levels. A championship round missed because of insufficient stamina must be
 presented as a missed round/DNF, and the dashboard or results view must make it
 clear that the round was lost rather than silently skipped.
 
-Zero stamina does not end the campaign in the `gtr2career` dataset. It produces
+Zero stamina does not end the campaign in the `brokefast` dataset. It produces
 an **exhausted** state: the player cannot enter events, rent cars, or start
 stamina-consuming activities until stamina recovers. The next two overnight
 recoveries are halved. The UI must show the exhausted reason on blocked actions
@@ -907,10 +907,10 @@ actions for name, join fee, licence requirement, level, reward expression, and
 description. Both sections update stable references, generated HTML, optional
 images, and dataset content metadata while preserving existing championship
 round rows. Generated pages use the editable templates in
-`gtr2career/html/templates/car.html`, `race.html`, and
+`brokefast/html/templates/car.html`, `race.html`, and
 `championship.html`; saving a race also regenerates its `_gtr2.html` guidance
 page from `html/templates/race_gtr2.html`. Saving an entity regenerates its
-corresponding `gtr2career/html/<id>.html` file from the applicable template
+corresponding `brokefast/html/<id>.html` file from the applicable template
 without incrementing the save-compatibility `dataset_revision`. Vehicle pages,
 including editor-generated and fallback-template pages, use the
 `catalog-page vehicle-page` body class so the vehicle image fills the available
@@ -1127,12 +1127,12 @@ GTR2 installation folder. Empty paths are displayed as not configured and
 are not checked.
 
 The program supplies parsing, display, path validation, and external-link
-opening. `gtr2career/requirements.txt` supplies the actual GTR2 dependency
+opening. `brokefast/requirements.txt` supplies the actual GTR2 dependency
 list.
 
 When an event has no dedicated `html/<event_id>_gtr2.html`, the GTR2 guidance
 screen uses the dataset label `gtr2_default_instructions`. The default
-`gtr2career` template uses the following placeholders:
+`brokefast` template uses the following placeholders:
 
 ```text
 {track} {class} {car} {qualifying} {distance}
@@ -1216,8 +1216,8 @@ player-facing sponsor budgets, negotiation room, walkaway limit, expiry, and
 activation date. Accepted terms and any pending offer state must use the
 persistence compatibility rules.
 
-The Windows packaging target must use `gtr2career_win.zip` as its base archive
-name, producing matching split volumes named `gtr2career_win.z*`.
+The Windows packaging target must use `brokefast_win.zip` as its base archive
+name, producing matching split volumes named `brokefast_win.z*`.
 
 ## 18. Dataset authoring safeguards
 
@@ -1271,13 +1271,13 @@ change without starting an unbounded all-championship run.
 Independent sponsor smoke tests include:
 
 ```sh
-python3 gtr2career/plugins/sponsor_negotiator.py \
+python3 brokefast/plugins/sponsor_negotiator.py \
   --race-tier national --scope championship --results 0 --charisma 20 \
   --seed 7 --json
 ```
 
 ```sh
-python3 gtr2career/plugins/sponsor_negotiator.py \
+python3 brokefast/plugins/sponsor_negotiator.py \
   --race-tier national --scope championship --championships-won 3 \
   --has-agent --agent-level 3 --results 20 --wins 3 --charisma 80 \
   --target-name "Honda Civic Championship" --seed 7 --json

@@ -12,8 +12,8 @@ from typing import Any
 
 
 ROOT = Path(__file__).parents[1]
-DEFAULT_PLUGIN = ROOT / "gtr2career" / "plugins" / "sponsor_negotiator.py"
-DEFAULT_DATASET = ROOT / "gtr2career"
+DEFAULT_PLUGIN = ROOT / "brokefast" / "plugins" / "sponsor_negotiator.py"
+DEFAULT_DATASET = ROOT / "brokefast"
 TERMINAL = {"SIGNED", "REJECTED", "BANNED"}
 
 

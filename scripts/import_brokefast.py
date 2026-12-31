@@ -41,13 +41,13 @@ def update_table(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv_file", type=Path)
-    parser.add_argument("--dataset", type=Path, default=Path("gtr2career"))
+    parser.add_argument("--dataset", type=Path, default=Path("brokefast"))
     parser.add_argument("--yes", action="store_true", help="skip the overwrite prompt")
     args = parser.parse_args()
 
     headers, rows = read_csv(args.csv_file)
     kind = args.csv_file.name
-    if kind == "gtr2career_vehicles.csv":
+    if kind == "brokefast_vehicles.csv":
         confirm(args.csv_file, [args.dataset / "objects.csv"], args.yes)
         for row in rows:
             for index in range(1, 16):
@@ -55,10 +55,10 @@ def main() -> None:
                 if configured_id in row:
                     row[f"cost_{index}"] = row[configured_id]
         update_table(args.dataset / "objects.csv", rows)
-    elif kind == "gtr2career_moneymakers.csv":
+    elif kind == "brokefast_moneymakers.csv":
         confirm(args.csv_file, [args.dataset / "events.csv"], args.yes)
         update_table(args.dataset / "events.csv", rows)
-    elif kind == "gtr2career_races_championships.csv":
+    elif kind == "brokefast_races_championships.csv":
         event_rows = [row for row in rows if row.get("record_type") == "race"]
         quest_rows = [row for row in rows if row.get("record_type") == "championship"]
         targets = [args.dataset / "events.csv", args.dataset / "quests.csv"]
@@ -69,8 +69,8 @@ def main() -> None:
             update_table(args.dataset / "quests.csv", quest_rows)
     else:
         raise SystemExit(
-            "CSV filename must be gtr2career_vehicles.csv, "
-            "gtr2career_races_championships.csv, or gtr2career_moneymakers.csv"
+            "CSV filename must be brokefast_vehicles.csv, "
+            "brokefast_races_championships.csv, or brokefast_moneymakers.csv"
         )
 
 

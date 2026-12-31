@@ -146,10 +146,10 @@ def main() -> None:
         "paths",
         nargs="*",
         type=Path,
-        help="HTML files or directories. Defaults to gtr2career/html.",
+        help="HTML files or directories. Defaults to brokefast/html.",
     )
     args = parser.parse_args()
-    roots = args.paths or [Path("gtr2career/html")]
+    roots = args.paths or [Path("brokefast/html")]
     paths: list[Path] = []
     for root in roots:
         if root.is_dir():

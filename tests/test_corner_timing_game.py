@@ -6,7 +6,7 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "gtr2career" / "plugins"))
+sys.path.insert(0, str(Path(__file__).parents[1] / "brokefast" / "plugins"))
 
 import corner_timing_game as ctg
 
@@ -733,7 +733,7 @@ class CornerTimingGameTest(unittest.TestCase):
 
     def test_cli_scripted_run(self):
         out = subprocess.run(
-            [sys.executable, "gtr2career/plugins/corner_timing_game.py", "--scripted"],
+            [sys.executable, "brokefast/plugins/corner_timing_game.py", "--scripted"],
             capture_output=True, text=True, cwd=ROOT, check=True)
         data = json.loads(out.stdout)
         self.assertEqual(data["verdict"], "win")
@@ -741,7 +741,7 @@ class CornerTimingGameTest(unittest.TestCase):
     def test_cli_html_mode_generates_the_minigame_page(self):
         # the Tauri minigames hub embeds the page produced by ``--html --mode``
         out = subprocess.run(
-            [sys.executable, "gtr2career/plugins/corner_timing_game.py",
+            [sys.executable, "brokefast/plugins/corner_timing_game.py",
              "--html", "--mode", "0"],
             capture_output=True, text=True, cwd=ROOT, check=True)
         self.assertIn("CORNER ATTACK", out.stdout)
@@ -754,7 +754,7 @@ class CornerTimingGameTest(unittest.TestCase):
         request = {"protocol_version": 1, "plugin_id": "corner_timing",
                    "payload": {"plan": {}}}
         out = subprocess.run(
-            [sys.executable, "gtr2career/plugins/corner_timing_game.py", "--json"],
+            [sys.executable, "brokefast/plugins/corner_timing_game.py", "--json"],
             input=json.dumps(request), capture_output=True, text=True, cwd=ROOT, check=True)
         data = json.loads(out.stdout)
         self.assertEqual(next(r for r in data["results"] if r["id"] == "attempt")["value"]["verdict"],

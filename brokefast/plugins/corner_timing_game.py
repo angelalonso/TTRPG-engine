@@ -32,11 +32,11 @@ inside at the apex and outside again on the exit.
 
 Standalone play opens the HTML5 canvas page in a browser:
 
-    python3 gtr2career/plugins/corner_timing_game.py --html --open
+    python3 brokefast/plugins/corner_timing_game.py --html --open
 
 Headless run with scripted press offsets (for tests / calibration):
 
-    python3 gtr2career/plugins/corner_timing_game.py --scripted direction=1
+    python3 brokefast/plugins/corner_timing_game.py --scripted direction=1
 """
 
 from __future__ import annotations

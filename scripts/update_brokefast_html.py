@@ -25,7 +25,7 @@ def write_page(dataset: Path, relative_path: str, content: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", type=Path, default=Path("gtr2career"))
+    parser.add_argument("--dataset", type=Path, default=Path("brokefast"))
     args = parser.parse_args()
 
     _, objects = read_csv(args.dataset / "objects.csv")

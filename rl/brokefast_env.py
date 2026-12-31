@@ -29,7 +29,7 @@ _GymEnv = gym.Env if gym is not None else object
 
 @dataclass
 class RustEnvConfig:
-    dataset: str = "gtr2career"
+    dataset: str = "brokefast"
     seed: int = 1
     goal: str = "charisma>=100"
     max_days: int = 7300

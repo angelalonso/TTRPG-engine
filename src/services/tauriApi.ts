@@ -657,7 +657,7 @@ export const resolveEncounterTurn = (actionId?: string) =>
   invoke<EncounterState | EncounterResult>('resolve_encounter_turn', { actionId });
 export const retreatEncounter = () => invoke<EncounterResult>('retreat_encounter');
 
-export async function selectDatasetFolder(defaultPath = './gtr2career'): Promise<string | null> {
+export async function selectDatasetFolder(defaultPath = './brokefast'): Promise<string | null> {
   const selected = await open({
     directory: true,
     multiple: false,

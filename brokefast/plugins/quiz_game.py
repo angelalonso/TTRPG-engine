@@ -5,10 +5,10 @@ mechanics and drivers.
 Standalone play opens a themed HTML5 page in the browser (question, four
 answers, per-question countdown timer, scoring and explanations):
 
-    python3 gtr2career/plugins/quiz_game.py --html --open
+    python3 brokefast/plugins/quiz_game.py --html --open
 
 Headless use follows the same form as the other plugins under
-``gtr2career/plugins/``:
+``brokefast/plugins/``:
 
 * ``--json``      one plugin-protocol JSON request on stdin, one response,
                   for the later engine integration (``new_session`` /
@@ -16,7 +16,7 @@ Headless use follows the same form as the other plugins under
 * ``--session``   print the JSON of a generated quiz session for inspection;
 * ``-inputlist``  print the structured input list understood by the plugin.
 
-Questions come from ``gtr2career/quiz_questions.csv`` (category, difficulty,
+Questions come from ``brokefast/quiz_questions.csv`` (category, difficulty,
 question, four options, correct answer, explanation).  A session is a
 step-up random sample of the bank: options are re-shuffled per question, the
 per-question timer is fixed, and scoring rewards a correct answer plus a

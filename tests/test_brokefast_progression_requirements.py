@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 
-DATASET = Path(__file__).resolve().parents[1] / "gtr2career"
+DATASET = Path(__file__).resolve().parents[1] / "brokefast"
 
 
 def rows(filename):

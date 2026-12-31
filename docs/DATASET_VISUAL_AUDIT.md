@@ -1,8 +1,8 @@
-# `gtr2career` visual consistency audit
+# `brokefast` visual consistency audit
 
 ## Scope
 
-This audit covers the active `gtr2career` dataset and checks:
+This audit covers the active `brokefast` dataset and checks:
 
 - missing image and HTML references;
 - placeholder and generic images;

@@ -4,7 +4,7 @@
   "engine_version": "0.1.0",
   "dataset_revision": "sha256:fixture",
   "dataset_revision_number": 1,
-  "dataset_path": "./gtr2career",
+  "dataset_path": "./brokefast",
   "player": {
     "name": "Driver",
     "age_days": 18,

@@ -12,17 +12,17 @@ type Scene = 'welcome' | 'requirements' | 'disclaimers' | 'story-0' | 'story-1' 
 const STORY_SCENES: Array<{ scene: Scene; image: string; text: string }> = [
   {
     scene: 'story-0',
-    image: '/img/gtr2career_0.gif',
+    image: '/img/brokefast_0.gif',
     text: "Your parents aren't billionaires, and you don't have the patience to survive dental school just to buy a seat.",
   },
   {
     scene: 'story-1',
-    image: '/img/gtr2career_1.gif',
+    image: '/img/brokefast_1.gif',
     text: "So it's back to square one: just you, a suitcase, a rent to pay and 0 FIA super license points.",
   },
   {
     scene: 'story-2',
-    image: '/img/gtr2career_2.gif',
+    image: '/img/brokefast_2.gif',
     text: 'Step 1: get a car. Step 2: drive it',
   },
 ];

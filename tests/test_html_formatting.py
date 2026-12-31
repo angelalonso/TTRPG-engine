@@ -12,7 +12,7 @@ from format_html import format_html_document  # noqa: E402
 
 class HtmlFormattingTests(unittest.TestCase):
     def test_dataset_html_is_human_readable_and_idempotent(self):
-        paths = sorted((ROOT / "gtr2career" / "html").rglob("*.html"))
+        paths = sorted((ROOT / "brokefast" / "html").rglob("*.html"))
         self.assertGreater(len(paths), 400)
         for path in paths:
             with self.subTest(filename=path.relative_to(ROOT).as_posix()):
@@ -20,7 +20,7 @@ class HtmlFormattingTests(unittest.TestCase):
                 self.assertEqual(format_html_document(source), source)
 
     def test_no_minified_element_runs_outside_raw_blocks(self):
-        paths = sorted((ROOT / "gtr2career" / "html").rglob("*.html"))
+        paths = sorted((ROOT / "brokefast" / "html").rglob("*.html"))
         for path in paths:
             with self.subTest(filename=path.relative_to(ROOT).as_posix()):
                 source = path.read_text(encoding="utf-8")

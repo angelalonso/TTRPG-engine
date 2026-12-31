@@ -48,8 +48,8 @@ def main() -> int:
     parser.add_argument(
         "dataset",
         nargs="?",
-        default="gtr2career",
-        help="Dataset folder whose saves should be converted (default: gtr2career)",
+        default="brokefast",
+        help="Dataset folder whose saves should be converted (default: brokefast)",
     )
     parser.add_argument(
         "--baseline",

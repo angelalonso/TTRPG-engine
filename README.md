@@ -242,7 +242,7 @@ make release VERSION=0.1.0
 ```
 
 The archive and its SHA-256 checksum are written to `release/`. The package
-contains the application executable, the `gtr2career` dataset without local
+contains the application executable, the `brokefast` dataset without local
 saves, bundled plugins, and the README. Override `RELEASE_VERSION`,
 `RELEASE_PLATFORM`, or `RELEASE_DIR` when needed.
 
@@ -291,7 +291,7 @@ are not instrumented or slowed down:
 
 ```sh
 cargo run --manifest-path src-tauri/Cargo.toml --release --bin performance -- \
-  --dataset gtr2career --iterations 20 --warmup 2 --days 365 \
+  --dataset brokefast --iterations 20 --warmup 2 --days 365 \
   --output performance-results.json
 ```
 
@@ -352,7 +352,7 @@ python3 rl/translate_playtest.py rl/data/playtest-decisions.json
 For scripting a live, non-UI game process, run:
 
 ```sh
-DATASET_PATH=gtr2career cargo run --manifest-path src-tauri/Cargo.toml --bin game_api
+DATASET_PATH=brokefast cargo run --manifest-path src-tauri/Cargo.toml --bin game_api
 curl http://127.0.0.1:8787/state
 curl http://127.0.0.1:8787/events
 curl http://127.0.0.1:8787/transactions
@@ -381,9 +381,9 @@ For non-mutating dataset checks and authoring diagnostics, run:
 
 ```sh
 cargo run --manifest-path src-tauri/Cargo.toml --bin dataset_preview -- \
-  --dataset gtr2career --validate
+  --dataset brokefast --validate
 cargo run --manifest-path src-tauri/Cargo.toml --bin dataset_preview -- \
-  --dataset gtr2career --capabilities
+  --dataset brokefast --capabilities
 ```
 
 ## Dataset authoring
@@ -409,7 +409,7 @@ manifest plus optional CSV rows and `html/`, `img/`, or `fonts/` assets. See
 `dataset_editor.py` remains as a legacy guided authoring library for helper
 compatibility tests; it is not connected to the game UI.
 
-The same tool also has a Colors step. It edits `gtr2career/colors.csv` (or the
+The same tool also has a Colors step. It edits `brokefast/colors.csv` (or the
 selected export folder's `colors.csv`) using `element_id`, `label`,
 `hex_color`, `category`, and `default_hex` columns. `hex_color` and
 `default_hex` must be six-digit `#RRGGBB` values. The tool creates the file
@@ -431,14 +431,14 @@ efficient for race-result imports and other occasional operations; long-lived
 or high-frequency systems should use a persistent process or a native Rust
 implementation instead.
 
-The first plugin is `gtr2career/plugins/race_results.py`. It normalizes race results,
+The first plugin is `brokefast/plugins/race_results.py`. It normalizes race results,
 validates championship finishing positions, and calculates championship
 standings from the current catalog and previous results. Rust remains
 authoritative for rewards, event history, trophies, and saved game state.
 Configure a different implementation with:
 
 ```sh
-TTRPG_RACE_RESULTS_PLUGIN=/path/to/gtr2career/plugins/race_results.py \
+TTRPG_RACE_RESULTS_PLUGIN=/path/to/brokefast/plugins/race_results.py \
 TTRPG_PYTHON=/path/to/python3 \
 cargo tauri dev
 ```
@@ -463,7 +463,7 @@ GT seat entitlement and programme. The Ferrari 575 factory programme is instead
 fed by a Ferrari N-GT win, while the Prodrive/Ferrari 550 programme uses the
 invitation-test path.
 
-The dataset also includes `gtr2career/plugins/sponsor_negotiator.py`, a
+The dataset also includes `brokefast/plugins/sponsor_negotiator.py`, a
 data-driven sponsor matchmaking and negotiation plugin. `sponsors.csv`
 contains the sponsor tier (`local`, `regional`, `national`, `continental`, or
 `world`), the race tiers each sponsor may consider, and the base value of
@@ -503,11 +503,11 @@ maintenance, entry fees, result bonuses, and DNF penalties.
 
 The line-delimited `--json` mode is used by tests and external callers. A
 one-shot versioned plugin request is also accepted when the plugin is declared
-through `gtr2career/plugins.csv`; it returns the initial matchmaking state using
+through `brokefast/plugins.csv`; it returns the initial matchmaking state using
 the standard plugin response envelope. Standalone execution opens the
 compatibility Tk window.
 
-The dataset also includes `gtr2career/plugins/manager_advisor.py`, a read-only
+The dataset also includes `brokefast/plugins/manager_advisor.py`, a read-only
 manager progression view. The host invokes it through the generic
 `provide_companion_detail` capability and supplies the authoritative current
 route, eligible progression edges, offers, promises, player status/results, and

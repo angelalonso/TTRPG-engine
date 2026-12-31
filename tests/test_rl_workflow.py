@@ -11,7 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "rl"))
 
-import gtr2career_env as adapter
+import brokefast_env as adapter
 from translate_playtest import episode_lines, observation_changes
 
 
@@ -180,7 +180,7 @@ class BridgeTests(unittest.TestCase):
             reward = Path(directory) / "reward.json"
             reward.write_text('{"day": -2, "step": -0.25, "progress_scale": 0, "low_stamina_penalty": 0, "low_budget_penalty": 0}')
             env = adapter.Gtr2CareerEnv(adapter.RustEnvConfig(
-                binary=str(self.binary), dataset=str(ROOT / "gtr2career"),
+                binary=str(self.binary), dataset=str(ROOT / "brokefast"),
                 max_steps=1, reward_config=str(reward),
             ))
             try:
@@ -199,7 +199,7 @@ class BridgeTests(unittest.TestCase):
 
     def test_success_status_and_initial_resource_info_over_real_bridge(self):
         env = adapter.Gtr2CareerEnv(adapter.RustEnvConfig(
-            binary=str(self.binary), dataset=str(ROOT / "gtr2career"),
+            binary=str(self.binary), dataset=str(ROOT / "brokefast"),
             goal="budget>=100",
         ))
         try:
@@ -233,7 +233,7 @@ class BridgeTests(unittest.TestCase):
         ):
             with self.subTest(reward_config=reward_config):
                 env = adapter.Gtr2CareerEnv(adapter.RustEnvConfig(
-                    binary=str(self.binary), dataset=str(ROOT / "gtr2career"),
+                    binary=str(self.binary), dataset=str(ROOT / "brokefast"),
                     goal="championships:level=1,count=1", max_steps=6,
                     reward_config=reward_config,
                 ))
@@ -302,7 +302,7 @@ class BridgeTests(unittest.TestCase):
     def test_invalid_goal_and_reward_settings_fail_explicitly(self):
         for goal in ("typo>=100", "charisma>=oops"):
             result = subprocess.run([
-                str(self.binary), "--dataset", str(ROOT / "gtr2career"), "--goal", goal,
+                str(self.binary), "--dataset", str(ROOT / "brokefast"), "--goal", goal,
             ], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("RL configuration error", result.stderr)

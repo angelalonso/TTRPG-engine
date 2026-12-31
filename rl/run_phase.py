@@ -146,7 +146,7 @@ def main() -> int:
     parser.add_argument("--timesteps", type=int, default=100_000)
     parser.add_argument("--episodes", type=int, default=20)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--dataset", default="gtr2career")
+    parser.add_argument("--dataset", default="brokefast")
     parser.add_argument("--binary", default=str(DEFAULT_BINARY))
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--resume", help="Resume this model for the selected phase")

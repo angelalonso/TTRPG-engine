@@ -39,7 +39,7 @@ dependencies are installed.
 
 ```sh
 printf '%s\n' '{"op":"actions"}' '{"op":"observation"}' '{"op":"step","action_id":0}' \
-  | src-tauri/target/release/rl_env --dataset gtr2career --seed 42
+  | src-tauri/target/release/rl_env --dataset brokefast --seed 42
 ```
 
 ## EXPERIENCE.txt phase experiments

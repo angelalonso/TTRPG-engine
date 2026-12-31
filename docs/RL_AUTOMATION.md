@@ -16,7 +16,7 @@ requirements, schedules, transactions, encounters, and goal checks.
 - `RlEnvironment` can be cloned through its underlying headless state for
   future beam-search/MCTS work.
 - The JSON-lines `rl_env` process is a dependency-free local bridge.
-- `rl/gtr2career_env.py` adapts the bridge to Gymnasium.
+- `rl/brokefast_env.py` adapts the bridge to Gymnasium.
 - `rl/train.py` and `rl/evaluate.py` provide the optional masked-PPO path.
 - Manual and masked-random play use the same `rl/playtest.py` episode runner.
 - Reset refreshes the adapter's cached legal mask; Rust PascalCase statuses
@@ -48,9 +48,9 @@ audits; `scripts/run_automatic_gameplay.sh` is its documented wrapper.
 For the deterministic full-career audit, use:
 
 ```sh
-CHECKPOINT=/tmp/gtr2career.checkpoint.json CHECKPOINT_EVERY=250 \
+CHECKPOINT=/tmp/brokefast.checkpoint.json CHECKPOINT_EVERY=250 \
 MAX_DAYS=6000 MAX_STEPS=6000 \
-OUTPUT=/tmp/gtr2career.json \
+OUTPUT=/tmp/brokefast.json \
 scripts/run_automatic_gameplay.sh
 ```
 
@@ -60,7 +60,7 @@ actions to CSV with:
 
 ```sh
 python3 scripts/export_automatic_gameplay_csv.py \
-  /tmp/gtr2career.json /tmp/gtr2career-progress.csv
+  /tmp/brokefast.json /tmp/brokefast-progress.csv
 ```
 
 `playtest-manual`, `playtest-random`, `playtest-report` and `playtest-tests`

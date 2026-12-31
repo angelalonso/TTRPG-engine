@@ -94,7 +94,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
     try {
       await onPopupCategoriesChange?.(draftPopupCategories);
       await saveAppConfig({
-        dataset_path: currentPath || './gtr2career',
+        dataset_path: currentPath || './brokefast',
         game_directory: draftGameDirectory.trim(),
         results_directory: draftResultsDirectory.trim(),
         fullscreen: draftFullscreen,

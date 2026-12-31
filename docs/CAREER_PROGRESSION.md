@@ -4,7 +4,7 @@
 
 Career Goals should recommend the player's next meaningful step, not simply
 display every championship with a higher prize or level. The system must work
-with the current `gtr2career` roster and with future expansion packs that add
+with the current `brokefast` roster and with future expansion packs that add
 new championships, cars, teams, or manufacturer pathways.
 
 The progression model should answer three separate questions:

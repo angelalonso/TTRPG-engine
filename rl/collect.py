@@ -8,7 +8,7 @@ import random
 from contextlib import closing
 from pathlib import Path
 
-from gtr2career_env import Gtr2CareerEnv
+from brokefast_env import Gtr2CareerEnv
 from workflow import add_environment_arguments, environment_config, positive_int
 
 

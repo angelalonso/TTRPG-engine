@@ -1,4 +1,4 @@
-"""Train a masked PPO policy for gtr2career.
+"""Train a masked PPO policy for brokefast.
 
 This script is optional and requires rl/requirements.txt. The Rust simulator
 remains the source of truth; this process only learns an action policy.
@@ -13,7 +13,7 @@ import statistics
 import sys
 import time
 
-from gtr2career_env import Gtr2CareerEnv
+from brokefast_env import Gtr2CareerEnv
 from workflow import (
     add_environment_arguments, check_model_contract, environment_config,
     positive_int, save_model,
@@ -65,7 +65,7 @@ def main() -> None:
         default=10,
         help="print success rate and mean game days after this many episodes",
     )
-    parser.add_argument("--output", default="rl/models/gtr2career-ppo")
+    parser.add_argument("--output", default="rl/models/brokefast-ppo")
     args = parser.parse_args()
     if args.n_steps < 2 or args.batch_size < 2 or args.batch_size > args.n_steps or args.n_steps % args.batch_size:
         parser.error("--n-steps must be >= 2 and divisible by --batch-size (which must be >= 2)")

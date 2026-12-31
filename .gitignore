@@ -18,10 +18,16 @@ ttrpg-engine.exe
 ttrpg-engine
 brokefast
 brokefast.exe
-gtr2career_win.z*
-gtr2career_win.zip
+brokefast_win.z*
+brokefast_win.zip
 First_Overview.webm
 playtest-required.out
-gtr2career/saves/*.bak
+brokefast/saves/*.bak
 playthrough/heuristic-route-*.json
 opencode.json
+
+# release build artifacts (current and legacy names)
+brokefast_win.zip
+brokefast_win.z*
+gtr2career_win.zip
+gtr2career_win.z*

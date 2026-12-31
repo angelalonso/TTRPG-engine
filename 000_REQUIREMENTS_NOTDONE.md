@@ -12,7 +12,7 @@ folder; the engine should remain generic.
 - The dashboard forecast now shows the required current/end budget and stamina
   table and exposes a validated 1–365 day horizon; a dataset default is
   provided by `forecast_days`.
-- Asset prefixing is incomplete across legacy `gtr2career` event and object
+- Asset prefixing is incomplete across legacy `brokefast` event and object
   assets. Existing dataset references continue to support the current names.
 - Dataset-defined event/calendar visibility selection is not implemented.
 - The requirements screen supports configured relative paths and installation
@@ -41,11 +41,11 @@ folder; the engine should remain generic.
 
 - The requested 12-championship calendar, test days, preludes, race events,
   fee/prize tiers, and machine-readable export are now present in
-  `gtr2career`.
+  `brokefast`.
 - Several high-tier vehicle descriptions and visual assets remain generic or
   placeholder content.
 - Vehicle weight and maximum-power metadata are now optional generic object
   fields (`weight_kg` and `max_power_hp`) and are populated for the current
   vehicle catalog.
-- The machine-readable `gtr2career/championships.csv` export covers the
+- The machine-readable `brokefast/championships.csv` export covers the
   requested championship calendar.

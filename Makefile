@@ -9,7 +9,7 @@ WINDOWS_TARGET ?= x86_64-pc-windows-gnu
 ANDROID_SDK ?= $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT))
 WINDOWS_BUNDLES ?= none
 WINDOWS_PACKAGE_DIR ?= ttrpg-engine-windows
-WINDOWS_ARCHIVE ?= gtr2career_win.zip
+WINDOWS_ARCHIVE ?= brokefast_win.zip
 # split size for the Windows archive; "none" (or empty) produces one plain zip
 WINDOWS_ARCHIVE_SPLIT ?= 50m
 WINDOWS_PYTHON_DIR ?=
@@ -17,7 +17,7 @@ WINDOWS_WEBVIEW2_VERSION ?= 154.0.4258.62
 WINDOWS_WEBVIEW2_CAB_URL ?= https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/b92cd7d9-6976-4f34-9708-47e80937c287/Microsoft.WebView2.FixedVersionRuntime.$(WINDOWS_WEBVIEW2_VERSION).x64.cab
 WINDOWS_WEBVIEW2_CACHE ?= .cache/webview2/$(WINDOWS_WEBVIEW2_VERSION)
 WINDOWS_WEBVIEW2_DIR ?= src-tauri/webview2-runtime
-DATASET_PATH ?= ./gtr2career
+DATASET_PATH ?= ./brokefast
 BINARY_NAME ?= brokefast
 WINDOWS_BINARY_NAME ?= $(BINARY_NAME).exe
 RL_MODEL ?= rl/models/ppo-baseline
@@ -133,7 +133,7 @@ release-help:
 	@echo "  RELEASE_VERSION=...     Defaults to package.json version"
 	@echo "  RELEASE_PLATFORM=...    Defaults to uname platform and architecture"
 	@echo "  RELEASE_DIR=...         Defaults to release/"
-	@echo "  DATASET_PATH=...        Dataset to include; defaults to ./gtr2career"
+	@echo "  DATASET_PATH=...        Dataset to include; defaults to ./brokefast"
 
 # ==============================================================================
 # Quality Assurance (Lint & Test)
@@ -368,7 +368,7 @@ build-windows: dataset-check setup-windows prepare-windows-webview2
 		mkdir -p "$(WINDOWS_PACKAGE_DIR)"; \
 		cp "$$release_dir/ttrpg-engine.exe" "$(WINDOWS_PACKAGE_DIR)/$(WINDOWS_BINARY_NAME)"; \
 		cp "$$release_dir/WebView2Loader.dll" "$(WINDOWS_PACKAGE_DIR)/"; \
-		cp -R "$(DATASET_PATH)" "$(WINDOWS_PACKAGE_DIR)/gtr2career"; \
+		cp -R "$(DATASET_PATH)" "$(WINDOWS_PACKAGE_DIR)/brokefast"; \
 		mkdir -p "$(WINDOWS_PACKAGE_DIR)/plugins"; \
 		cp plugins/plugin_logging.py "$(WINDOWS_PACKAGE_DIR)/plugins/"; \
 		if [ -n "$(WINDOWS_PYTHON_DIR)" ]; then \
@@ -461,8 +461,8 @@ release:
 	rm -rf "$$stage"; \
 	mkdir -p "$$stage"; \
 	cp "$$binary" "$$stage/$$output_name"; \
-	cp -R "$(DATASET_PATH)" "$$stage/gtr2career"; \
-	rm -rf "$$stage/gtr2career/saves"; \
+	cp -R "$(DATASET_PATH)" "$$stage/brokefast"; \
+	rm -rf "$$stage/brokefast/saves"; \
 	if [ -d plugins ]; then cp -R plugins "$$stage/"; fi; \
 	find "$$stage" -type d -name __pycache__ -prune -exec rm -rf {} +; \
 	cp README.md "$$stage/"; \

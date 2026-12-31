@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared CSV and HTML helpers for the gtr2career catalog tools."""
+"""Shared CSV and HTML helpers for the brokefast catalog tools."""
 
 from __future__ import annotations
 

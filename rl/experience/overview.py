@@ -27,7 +27,7 @@ import run_phase as runner  # noqa: E402
 
 DEFAULT_TIMESTEPS = 100_000
 DEFAULT_EPISODES = 20
-DATASET = "gtr2career"
+DATASET = "brokefast"
 
 
 def confirm(prompt: str, default: bool = True) -> bool:

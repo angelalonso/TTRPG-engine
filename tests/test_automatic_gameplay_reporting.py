@@ -13,7 +13,7 @@ ROOT = Path(__file__).parents[1]
 class AutomaticGameplayReportingTests(unittest.TestCase):
     def test_windows_archive_uses_requested_base_name(self):
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
-        self.assertIn("WINDOWS_ARCHIVE ?= gtr2career_win.zip", makefile)
+        self.assertIn("WINDOWS_ARCHIVE ?= brokefast_win.zip", makefile)
 
     def test_progress_export_contains_progress_defining_actions(self):
         with tempfile.TemporaryDirectory() as directory:

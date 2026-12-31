@@ -8,7 +8,7 @@ HTML pages.
 1) Sponsor activity logos — completed
 
 All manager/sponsor activity rows now have dedicated `logo_image_path` values
-and real logo files in `gtr2career/img/`:
+and real logo files in `brokefast/img/`:
 
 - act_sponsor_honda_civic_national — ./img/act_sponsor_honda_civic_national_logo.jpeg
 - act_sponsor_honda_civic_club — ./img/act_sponsor_honda_civic_club_logo.jpeg
@@ -82,6 +82,6 @@ logos, invitation objects, test championships/events, and supplier artwork:
 All active events now use concrete image paths; `events.csv` no longer
 references `event_placeholder.svg`. Generated event HTML pages referenced by
 active events have been updated to the same images. A number of old,
-unreferenced HTML files under `gtr2career/html/` still contain
+unreferenced HTML files under `brokefast/html/` still contain
 `event_placeholder.svg`; they are legacy authoring leftovers, not runtime
 dataset entries, and can be cleaned up separately if desired.

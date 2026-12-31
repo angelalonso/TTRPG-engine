@@ -2,7 +2,7 @@
 """Generate 240x180 JPEG thumbnails beside dataset images.
 
 Usage:
-    python3 scripts/generate_thumbnails.py gtr2career/img dataset_w_more/img
+    python3 scripts/generate_thumbnails.py brokefast/img dataset_w_more/img
 """
 
 from __future__ import annotations

@@ -10,7 +10,7 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gtr2career" / "plugins"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "brokefast" / "plugins"))
 
 from sponsor_negotiation_model import (  # noqa: E402
     CoreConfig,

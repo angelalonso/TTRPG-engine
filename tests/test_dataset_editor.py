@@ -90,7 +90,7 @@ class DatasetEditorTests(unittest.TestCase):
         source = (ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")
 
         for template in ("car.html", "race.html", "championship.html", "race_gtr2.html"):
-            self.assertTrue((ROOT / "gtr2career/html/templates" / template).is_file())
+            self.assertTrue((ROOT / "brokefast/html/templates" / template).is_file())
             self.assertIn(template, source)
         self.assertIn("load_editor_html_template", source)
         self.assertIn("render_editor_html_template", source)
@@ -138,7 +138,7 @@ class DatasetEditorTests(unittest.TestCase):
     def test_reward_pool_remains_supported(self):
         frontend = (ROOT / "src/components/DatasetEditor.tsx").read_text(encoding="utf-8")
         backend = (ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")
-        events_header = (ROOT / "gtr2career/events.csv").read_text(encoding="utf-8").splitlines()[0]
+        events_header = (ROOT / "brokefast/events.csv").read_text(encoding="utf-8").splitlines()[0]
         self.assertIn("reward_pool", frontend)
         self.assertIn("reward_pool", backend)
         self.assertIn("reward_pool", events_header)

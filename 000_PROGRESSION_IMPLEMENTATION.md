@@ -79,7 +79,7 @@ Edges should define:
 The current dataset stores these relationships in:
 
 ```text
-gtr2career/progression_edges.csv
+brokefast/progression_edges.csv
 ```
 
 The Dataset Editor provides a visual map and relationship authoring. Changes

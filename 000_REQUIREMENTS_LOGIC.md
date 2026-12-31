@@ -1,7 +1,7 @@
 # Logic requirements and current state
 
 This document describes the generic game engine, its persistence contract, and
-the content currently supplied by `gtr2career/`.
+the content currently supplied by `brokefast/`.
 
 The program must remain dataset-agnostic. It owns state transitions,
 requirements evaluation, time advancement, transactions, save/load, migration,
@@ -76,7 +76,7 @@ Characteristics may define minimum and maximum values, display names, ranges,
 progress bars, and modifiers. Generic logic handles resource changes,
 validation, costs, recovery, terminal conditions, and forecast calculations.
 
-`gtr2career/` supplies the racing-specific characteristics, labels, starting
+`brokefast/` supplies the racing-specific characteristics, labels, starting
 values, living costs, XP behavior, paddock credibility, licences, and stamina
 rules.
 
@@ -292,7 +292,7 @@ the existing maintenance rows continue to resolve to the current catalog costs.
 Instance IDs, purchase prices, loan state, expiry, and service flags remain
 unchanged.
 
-The current `gtr2career` dataset uses vehicle-specific cost IDs and
+The current `brokefast` dataset uses vehicle-specific cost IDs and
 price-scaled values rather than shared generic vehicle maintenance IDs.
 Race-tagged tyre and oil costs are required for the HH200 and HH300 hot-hatch
 race events; an active sponsor may still cover the service through its
@@ -315,7 +315,7 @@ charged through living costs.
 ### Vehicle purchase-price evidence
 
 Revision 49 updates all 42 configured vehicle purchase prices in
-`gtr2career/objects.csv` and the read-only `gtr2career_vehicles.csv` export.
+`brokefast/objects.csv` and the read-only `brokefast_vehicles.csv` export.
 These are conservative **2026 GBP acquisition prices** for the game, not
 collector valuations. The Scirocco, Fiesta ST150, Fiat 500 Abarth, and Honda
 Civic are treated as road/track-converted cars. Every other vehicle is treated
@@ -325,7 +325,7 @@ comparable race-car class estimate rather than a rare-car premium.
 Sources were checked on 1 November 2026. `Racecarsdirect` listings are asking
 prices or comparable listings; `proxy` means a class-based estimate:
 
-The prices below are synchronized with the current `gtr2career/objects.csv`.
+The prices below are synchronized with the current `brokefast/objects.csv`.
 Where the documented value differed from the CSV, it was updated **to make
 game more playable**.
 
@@ -530,7 +530,7 @@ Championship position scoring is dataset-configured. A configured
 `pole_points` value is added when the persisted result records pole position.
 Older saves without the pole field load as not pole. Each scoring event in a
 multi-race schedule is an independently scored championship round.
-`gtr2career/championships.csv` can mark rounds with `points_awarded=no`; those
+`brokefast/championships.csv` can mark rounds with `points_awarded=no`; those
 rounds (test days, preludes) are excluded from standings, scoring denominators,
 and championship prizes. If no round row exists for an event, it awards points
 by default.
@@ -579,7 +579,7 @@ history or undismissed milestone state is added to persisted campaign data.
 
 The requested GTR2 championship calendar, test days, preludes, race events,
 entry fees, round prizes, final prizes, and championship export are stored in
-`gtr2career/`, not in engine code.
+`brokefast/`, not in engine code.
 
 The GUI may derive a short-term action layer from these generic quest
 definitions. Career pulse prefers the next point-scoring race in a joined
@@ -668,7 +668,7 @@ This is the intended balance: lower-level racing can be combined with work,
 semi-professional racing becomes exhausting, and professional/top-level racing
 requires the driver to prioritise racing over a normal working week.
 
-Reaching zero stamina does not end the career in the `gtr2career` dataset.
+Reaching zero stamina does not end the career in the `brokefast` dataset.
 `terminal_recovery_at_or_below_zero` is configured to `false`. While stamina is
 zero the player is exhausted: event entry, rentals, and stamina-consuming
 activities are blocked until recovery. Exhaustion also applies a recovery
@@ -725,7 +725,7 @@ the term mix is preserved, falling back to the sponsor's own package mix only
 when the requested support alone already exceeds the sponsor's limit.
 
 The bargaining formula is isolated in
-`gtr2career/plugins/sponsor_negotiation_model.py` (`NegotiationCore`): the
+`brokefast/plugins/sponsor_negotiation_model.py` (`NegotiationCore`): the
 package value function, fit and fit factor, reservations, openings, and the
 counter/accept/walk-away loop live there as pure functions with no dataset or
 protocol access. `sponsor_negotiator.py` is the structural adapter — JSON
@@ -973,7 +973,7 @@ discarded or treated as successful.
 
 ## 12. GTR2 dependency manifest
 
-`gtr2career/requirements.txt` is a structured dependency manifest:
+`brokefast/requirements.txt` is a structured dependency manifest:
 
 ```text
 type|name|expected relative file path|download URL
@@ -1038,7 +1038,7 @@ a real image for the same stable ID, loading uses the current image path while
 keeping the captured rules and rewards. A later dataset revision changes prices and rules for future
 acquisitions and newly joined content without rewriting those snapshots.
 
-The current `gtr2career` dataset is revision **1**. It is the public baseline;
+The current `brokefast` dataset is revision **1**. It is the public baseline;
 the historical revision chain is no longer maintained. Saves from legacy
 revision 0 are adopted by revision 1 without changing campaign state.
 Pre-baseline saves created before the reset must be converted once with
@@ -1190,7 +1190,7 @@ files are written as stable `<id>_organizer.jpeg` assets. Position rewards
 remain serialized in the existing semicolon-delimited
 `position:amount` fields, while the editor exposes them as repeatable rows.
 
-## 16. What belongs in `gtr2career/`
+## 16. What belongs in `brokefast/`
 
 The active dataset contains:
 
@@ -1215,11 +1215,11 @@ The active dataset contains:
 - `html/templates/race_gtr2.html`: the shared generated GTR2 guidance page;
 - `addons/installed.json`: installed additive add-on pack registry;
 - `html/templates/job_template.html`: the shared generated work-activity page;
-- `gtr2career_vehicles_*.csv`, `gtr2career_events.csv`, and
-  `gtr2career_quests.csv` exports outside the dataset folder are
+- `brokefast_vehicles_*.csv`, `brokefast_events.csv`, and
+  `brokefast_quests.csv` exports outside the dataset folder are
   read-only/reporting exports and do not define runtime behavior. The quest
   export additionally flattens championship round/calendar details into one
-  row per quest. `gtr2career_events_quests.csv` combines both exports using a
+  row per quest. `brokefast_events_quests.csv` combines both exports using a
   `record_type` column.
 
 The active dataset contains the nine 1997 BTCC manufacturer cars (Audi, BMW,

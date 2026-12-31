@@ -1,7 +1,7 @@
-# `gtr2career` automatic gameplay audit
+# `brokefast` automatic gameplay audit
 
 This report records the supported automatic-play experiment against the
-`gtr2career` dataset. It uses the Rust RL environment and the deterministic
+`brokefast` dataset. It uses the Rust RL environment and the deterministic
 heuristic player; it does not modify campaign saves.
 
 ## Reproduction
@@ -44,33 +44,33 @@ python3 playthrough/heuristic_play.py \
   --goal championships:level=1,count=1 \
   --max-days 400 --max-steps 1000 \
   --fast-forward-days 20 \
-  --output /tmp/gtr2career-level1.json
+  --output /tmp/brokefast-level1.json
 ```
 
 The completed route can be exported as a compact progress trace:
 
 ```sh
 python3 scripts/export_automatic_gameplay_csv.py \
-  /tmp/gtr2career-fia-gated.json \
-  /tmp/gtr2career-progress.csv
+  /tmp/brokefast-fia-gated.json \
+  /tmp/brokefast-progress.csv
 ```
 
 For an interruptible run, enable periodic checkpoints:
 
 ```sh
-CHECKPOINT=/tmp/gtr2career.checkpoint.json \
+CHECKPOINT=/tmp/brokefast.checkpoint.json \
 CHECKPOINT_EVERY=250 \
 MAX_DAYS=6000 MAX_STEPS=6000 \
-OUTPUT=/tmp/gtr2career.json \
+OUTPUT=/tmp/brokefast.json \
 scripts/run_automatic_gameplay.sh
 ```
 
 Press `Ctrl-C` to save the latest checkpoint. Resume it with:
 
 ```sh
-RESUME=/tmp/gtr2career.checkpoint.json \
-CHECKPOINT=/tmp/gtr2career.checkpoint.json \
-OUTPUT=/tmp/gtr2career-resumed.json \
+RESUME=/tmp/brokefast.checkpoint.json \
+CHECKPOINT=/tmp/brokefast.checkpoint.json \
+OUTPUT=/tmp/brokefast-resumed.json \
 scripts/run_automatic_gameplay.sh
 ```
 

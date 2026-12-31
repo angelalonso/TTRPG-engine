@@ -59,7 +59,7 @@ def validate_rewards(values: dict[str, float]) -> None:
 
 @dataclass
 class Settings:
-    dataset: str = "gtr2career"
+    dataset: str = "brokefast"
     goal: str = "championships:level=1,count=1"
     python: str = ".venv/bin/python"
     binary: str = "src-tauri/target/release/rl_env"

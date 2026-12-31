@@ -902,7 +902,7 @@ export const App: React.FC = () => {
 
   const openSaveModal = async (mode: 'save' | 'load') => {
     try {
-      setSaveSlots(await listSaveSlots(gameState?.dataset_path || './gtr2career'));
+      setSaveSlots(await listSaveSlots(gameState?.dataset_path || './brokefast'));
       setSaveModal(mode);
     } catch (error) {
       showMessage(String(error));

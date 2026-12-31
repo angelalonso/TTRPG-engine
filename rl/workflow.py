@@ -10,7 +10,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from gtr2career_env import Gtr2CareerEnv, RustEnvConfig
+from brokefast_env import Gtr2CareerEnv, RustEnvConfig
 
 
 def positive_int(value: str) -> int:
@@ -21,7 +21,7 @@ def positive_int(value: str) -> int:
 
 
 def add_environment_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--dataset", default="gtr2career")
+    parser.add_argument("--dataset", default="brokefast")
     parser.add_argument("--goal", default="charisma>=100")
     parser.add_argument("--max-days", type=positive_int, default=7300)
     parser.add_argument("--max-steps", type=positive_int, default=14600)

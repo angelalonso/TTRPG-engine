@@ -2563,9 +2563,9 @@ mod tests {
     fn dataset_objects_are_loadable() {
         let objects: Vec<ObjectData> = parse_csv_file(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../gtr2career/objects.csv"
+            "/../brokefast/objects.csv"
         ))
-        .expect("gtr2career/objects.csv should match ObjectData");
+        .expect("brokefast/objects.csv should match ObjectData");
         assert!(!objects.is_empty());
     }
 
@@ -2595,7 +2595,7 @@ mod tests {
 
         let catalog = super::GameCatalog::load_from_directory(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../gtr2career"
+            "/../brokefast"
         ));
         assert!(catalog
             .events
@@ -2620,7 +2620,7 @@ mod tests {
     fn legacy_object_policy_defaults_preserve_racing_behavior() {
         let catalog = super::GameCatalog::load_from_directory(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../gtr2career"
+            "/../brokefast"
         ));
         let licence = catalog
             .objects
@@ -2657,7 +2657,7 @@ mod tests {
     fn explicit_object_policy_is_loaded_and_validated() {
         let catalog = super::GameCatalog::load_from_directory(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../gtr2career"
+            "/../brokefast"
         ));
         let object = catalog
             .objects
@@ -2670,7 +2670,7 @@ mod tests {
         assert_eq!(object.policy().max_owned, 0);
         assert_eq!(object.policy().consume_policy, "never");
         let report =
-            validate_dataset_directory(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"));
+            validate_dataset_directory(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"));
         assert!(report.is_valid());
         assert!(
             report
@@ -2690,7 +2690,7 @@ mod tests {
     fn empty_cost_rule_numeric_fields_default_to_zero() {
         let catalog = super::GameCatalog::load_from_directory(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../gtr2career"
+            "/../brokefast"
         ));
         let rule = catalog
             .cost_rules
@@ -2810,7 +2810,7 @@ mod tests {
     fn encounter_schema_is_loadable() {
         let catalog = super::GameCatalog::load_from_directory(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../gtr2career"
+            "/../brokefast"
         ));
         assert_eq!(catalog.encounter_configs.len(), 1);
         assert!(!catalog.encounter_actions.is_empty());
@@ -2824,7 +2824,7 @@ mod tests {
     fn activities_unify_scheduled_and_player_started_entries() {
         let catalog = super::GameCatalog::load_from_directory(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../gtr2career"
+            "/../brokefast"
         ));
         assert_eq!(catalog.activities.len(), catalog.events.len());
         assert!(catalog
@@ -2840,7 +2840,7 @@ mod tests {
     #[test]
     fn default_dataset_passes_validation() {
         let report =
-            validate_dataset_directory(concat!(env!("CARGO_MANIFEST_DIR"), "/../gtr2career"));
+            validate_dataset_directory(concat!(env!("CARGO_MANIFEST_DIR"), "/../brokefast"));
         assert!(report.is_valid(), "{:?}", report.errors);
     }
 

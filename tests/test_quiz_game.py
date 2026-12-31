@@ -5,12 +5,12 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "gtr2career" / "plugins"))
+sys.path.insert(0, str(Path(__file__).parents[1] / "brokefast" / "plugins"))
 
 import quiz_game as qg
 
-PLUGIN = Path(__file__).parents[1] / "gtr2career" / "plugins" / "quiz_game.py"
-BANK = Path(__file__).parents[1] / "gtr2career" / "quiz_questions.csv"
+PLUGIN = Path(__file__).parents[1] / "brokefast" / "plugins" / "quiz_game.py"
+BANK = Path(__file__).parents[1] / "brokefast" / "quiz_questions.csv"
 
 
 class BankTests(unittest.TestCase):
@@ -397,14 +397,14 @@ class ProtocolTests(unittest.TestCase):
 
 class PluginRegistrationTests(unittest.TestCase):
     def test_quiz_plugin_is_declared_in_the_dataset(self):
-        plugins_csv = Path(__file__).parents[1] / "gtr2career" / "plugins.csv"
+        plugins_csv = Path(__file__).parents[1] / "brokefast" / "plugins.csv"
         with plugins_csv.open(newline="", encoding="utf-8") as handle:
             rows = list(csv.DictReader(handle))
         row = next((row for row in rows if row["id"] == "pit_lane_quiz"), None)
         self.assertIsNotNone(row, "pit_lane_quiz missing from plugins.csv")
         self.assertEqual(row["capability"], "provide_result")
         self.assertEqual(row["protocol_version"], "1")
-        entrypoint = Path(__file__).parents[1] / "gtr2career" / Path(row["entrypoint"])
+        entrypoint = Path(__file__).parents[1] / "brokefast" / Path(row["entrypoint"])
         self.assertTrue(entrypoint.is_file(), entrypoint)
 
 

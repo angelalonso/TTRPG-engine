@@ -73,7 +73,7 @@ Place this slot wherever the dataset wants the live guidance:
 </section>
 ```
 
-For gtr2career it lives in the right-hand aside on all championship pages.
+For brokefast it lives in the right-hand aside on all championship pages.
 Styles belong to the dataset's stylesheet. The existing sandbox remains;
 the engine inserts text/DOM nodes, not dataset scripts or executable HTML.
 The stable `data-quest-id` must match the quest, never its display name.

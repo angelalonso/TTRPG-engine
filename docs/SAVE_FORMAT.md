@@ -1,6 +1,6 @@
 # Save format and compatibility
 
-The current `gtr2career` dataset revision is **2**. Revision 2 replaces the
+The current `brokefast` dataset revision is **2**. Revision 2 replaces the
 five numeric manager levels with three manager types: Regional, National UK and
 International. Existing manager inventory entries migrate to the closest new
 type, and duplicate managers of the same type collapse to the highest old level.
@@ -9,7 +9,7 @@ Saves from legacy revision 0 are adopted by revision 1 and then migrated to
 revision 2. Saves created before the baseline reset must be converted once with:
 
 ```sh
-python3 tools/convert_save_to_dataset_baseline.py gtr2career
+python3 tools/convert_save_to_dataset_baseline.py brokefast
 ```
 
 The converter rewrites only the stored `dataset_revision_number` to 1 and

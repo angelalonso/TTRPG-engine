@@ -522,7 +522,7 @@ class PlaytestGui:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", default="gtr2career")
+    parser.add_argument("--dataset", default="brokefast")
     parser.add_argument("--goal", default="championships:level=1,count=1")
     parser.add_argument("--python", default=".venv/bin/python")
     parser.add_argument("--binary", default="src-tauri/target/release/rl_env")

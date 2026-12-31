@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn recorder_keeps_initial_state_and_transition_hashes() {
-        let mut state = new_game_seeded("gtr2career", 42);
+        let mut state = new_game_seeded("brokefast", 42);
         let before = state.clone();
         let mut recorder = Recorder::default();
         recorder.start(&state);

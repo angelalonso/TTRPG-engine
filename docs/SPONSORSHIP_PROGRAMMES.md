@@ -2,7 +2,7 @@
 
 ## Status
 
-This is a design document for the current `gtr2career` dataset and sponsor
+This is a design document for the current `brokefast` dataset and sponsor
 negotiation flow. It describes sponsorship combinations that can be represented
 by adapting the existing event, sponsor, manager, contract, and negotiation
 systems. It is not yet a binding engine requirement and does not add sponsors

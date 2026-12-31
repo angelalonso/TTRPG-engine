@@ -4,7 +4,7 @@ import unittest
 
 
 ROOT = Path(__file__).parents[1]
-DATASET = ROOT / "gtr2career"
+DATASET = ROOT / "brokefast"
 
 
 class JobDatasetTests(unittest.TestCase):
@@ -48,7 +48,7 @@ class JobDatasetTests(unittest.TestCase):
         self.assertTrue(set(work_obligations).issubset(jobs))
 
     def test_old_job_ids_and_paths_are_not_runtime_references(self):
-        for path in (DATASET / "events.csv", DATASET / "obligations.csv", ROOT / "gtr2career_moneymakers.csv"):
+        for path in (DATASET / "events.csv", DATASET / "obligations.csv", ROOT / "tests/fixtures/moneymakers.csv"):
             text = path.read_text(encoding="utf-8")
             for old_id in ("act_work", "act_work_b", "act_part_time", "act_event_staffing",
                            "act_delivery_courier", "act_repair_service", "act_work_temp"):

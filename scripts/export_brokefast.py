@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export one selected section of the gtr2career catalog."""
+"""Export one selected section of the brokefast catalog."""
 
 from __future__ import annotations
 
@@ -119,7 +119,7 @@ def choose_export() -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", type=Path, default=Path("gtr2career"))
+    parser.add_argument("--dataset", type=Path, default=Path("brokefast"))
     parser.add_argument("--output-dir", type=Path, default=Path("."))
     parser.add_argument(
         "--export",
@@ -138,12 +138,12 @@ def main() -> None:
     cost_map = {row["id"]: row for row in costs}
     if export_kind == "cars":
         car_headers, car_rows = car_export_rows(objects, cost_map)
-        write_csv(args.output_dir / "gtr2career_vehicles.csv", car_headers, car_rows)
+        write_csv(args.output_dir / "brokefast_vehicles.csv", car_headers, car_rows)
         return
 
     if export_kind == "race_gear":
         gear_headers, gear_rows = object_export_rows(objects, "equipment")
-        write_csv(args.output_dir / "gtr2career_race_gear.csv", gear_headers, gear_rows)
+        write_csv(args.output_dir / "brokefast_race_gear.csv", gear_headers, gear_rows)
         return
 
     combined_headers = union_headers(
@@ -164,7 +164,7 @@ def main() -> None:
         championship_rows.append(championship_export_row(row, championships))
     if export_kind == "races_championships":
         write_csv(
-            args.output_dir / "gtr2career_races_championships.csv",
+            args.output_dir / "brokefast_races_championships.csv",
             combined_headers,
             race_rows + championship_rows,
         )
@@ -176,7 +176,7 @@ def main() -> None:
         if row.get("type") in MONEYMAKER_TYPES
     ]
     write_csv(
-        args.output_dir / "gtr2career_moneymakers.csv",
+        args.output_dir / "brokefast_moneymakers.csv",
         union_headers(["record_type"], event_headers),
         money_rows,
     )

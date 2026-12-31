@@ -26,7 +26,7 @@ struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            dataset: "gtr2career".into(),
+            dataset: "brokefast".into(),
             iterations: 10,
             warmup: 1,
             days: 365,

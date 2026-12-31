@@ -436,7 +436,7 @@ mod tests {
         let migrated = migrate_payload(payload).expect("schema version 3 save should migrate");
 
         assert_eq!(migrated["schema_version"], CURRENT_SCHEMA_VERSION);
-        assert_eq!(migrated["dataset_path"], "/old-machine/gtr2career");
+        assert_eq!(migrated["dataset_path"], "/old-machine/brokefast");
     }
 
     #[test]
